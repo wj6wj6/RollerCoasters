@@ -89,6 +89,13 @@ struct CoastArea
 };
 std::vector<float> coastField(const CoastArea &area = CoastArea());
 
+// Expedition colour after tone mapping. No depth or wake texture reads.
+struct EraGrade
+{
+    bool on = false;
+    float warmth = 0, mist = 0, aurora = 0, shade = 0;
+};
+
 // ADR 0045: a map that sleeps in grey until light is brought to it. What of
 // it is awake: circles (x, z, radius, how soft their edge is), each with a
 // rim of light (its colour, how strong), and how much of the sky's colour is

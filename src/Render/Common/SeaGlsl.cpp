@@ -1519,6 +1519,8 @@ uniform float uEntry;      // lens crossing the surface, from air to clear water
 // how strong), and for what has been woken before (uWakeMap, over a square:
 // its middle, 1 / its side, whether there is one); uWakeOn 0 in every other
 // world.
+uniform int uEraOn;
+uniform vec4 uEra; // warmth, mist, aurora, tunnel shade
 uniform int uWakeOn;
 uniform float uWakeSky; // how awake the sky is, 0 to 1
 uniform vec4 uWake[4];
@@ -1562,7 +1564,14 @@ void main()
     c = aces(c * uExposure);
     c = pow(c, vec3(1.0 / 2.2));
     c = clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uVibrance), 0.0, 1.0);
-    if (uWakeOn != 0) {
+    if (uEraOn != 0) {
+        // Preserve local colour. Cool, diffuse light gives way to warm
+        // highlights as towns return. Keep the underwater grade separate.
+        vec3 lit = c * mix(vec3(0.90, 0.96, 1.01), vec3(1.055, 1.015, 0.955), uEra.x);
+        lit = mix(lit, vec3(0.62, 0.70, 0.77), uEra.y);
+        lit += vec3(0.005, 0.065, 0.045) * uEra.z * (1.0 - c);
+        c = mix(lit, c, uUnder);
+    } else if (uWakeOn != 0) {
         float depth = texture2D(uDepth, uv).r;
         float awake = uWakeSky;
         vec3 rim = vec3(0.0);
@@ -1626,6 +1635,8 @@ void main()
     // Subtle 8-bit IGN dithering to eliminate banding in smooth sky gradients.
     float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     c = clamp(c + (dither - 0.5) / 255.0, 0.0, 1.0);
+    if (uEraOn != 0)
+        c *= 1.0 - uEra.w;
     gl_FragColor = vec4(c, 1.0);
 }
 )GLSL";

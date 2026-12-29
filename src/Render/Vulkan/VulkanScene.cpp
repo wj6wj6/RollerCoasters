@@ -7,6 +7,7 @@
 #include "VulkanScene.h"
 
 #include "BlockMesh.h"
+#include "LandMoving.h"
 #include "MatrixMath.h"
 #include "SeaPlan.h"
 #include "TrackRenderer.H"
@@ -89,7 +90,11 @@ void VulkanScene::choose(const Setup &setup)
     m_world.setTexturePack(m_pack);
     m_ocean.setTexturePack(m_pack);
     if (m_setup.archipelago && !m_isles)
+    {
         m_isles = std::make_unique<Archipelago>();
+        if (m_expedition.grade.on)
+            m_isles->lighting = m_expedition.lighting;
+    }
 }
 
 bool VulkanScene::startPieces(VulkanRenderer &renderer, std::string &error)
@@ -326,11 +331,13 @@ bool VulkanScene::startIsles(std::string &error)
     if (!m_terrain.beginStream(kStreamVertices, m_isles->pieceCount() + kExtraPieces, kStreamQuads,
                                error))
         return false;
-    const auto put = [&](const std::vector<Archipelago::Mesh> &meshes) {
-        for (const Archipelago::Mesh &mesh : meshes)
+    const auto put = [&](std::vector<Archipelago::Mesh> meshes) {
+        for (Archipelago::Mesh &mesh : meshes)
         {
             if (m_cancel)
                 return false;
+            if (Archipelago::pieceOf(mesh.number).level == 0)
+                m_isles->land().tagSails(mesh.chunk);
             if (!m_terrain.putPiece(mesh.number, mesh.chunk) &&
                 (!m_terrain.copyNow(error) || !m_terrain.putPiece(mesh.number, mesh.chunk)))
                 return error.empty(); // (no room for more: what is there does)
@@ -353,14 +360,22 @@ void VulkanScene::streamIsles(const Frame &frame)
     while (!m_extraWaiting.empty() &&
            putExtraPiece(m_extraWaiting.front().first, m_extraWaiting.front().second))
         m_extraWaiting.erase(m_extraWaiting.begin());
+    const size_t first = m_newPieces.size();
     m_isles->take(m_newPieces, 16);
+    for (size_t i = first; i < m_newPieces.size(); ++i)
+        if (Archipelago::pieceOf(m_newPieces[i].number).level == 0)
+            m_isles->land().tagSails(m_newPieces[i].chunk);
     // Discard late work after a jump or an edit. A piece already resident
     // can be a replacement after carving; it must be invalidated if stale.
     m_newPieces.erase(std::remove_if(m_newPieces.begin(), m_newPieces.end(),
                                      [&](const Archipelago::Mesh &mesh) {
                                          if (m_isles->current(mesh, frame.eye))
                                              return false;
-                                         if (held(mesh.number))
+                                         // A stale replacement never removes the permanent
+                                         // coarse fallback or the sea lamps.
+                                         if (mesh.number < Archipelago::numberOf(
+                                                               {Archipelago::kStreamed, 0, 0}) &&
+                                             held(mesh.number))
                                              m_terrain.dropPiece(mesh.number);
                                          return true;
                                      }),
@@ -609,6 +624,8 @@ LightingFrame VulkanScene::sunFrame(const Frame &in, bool riding, bool sea) cons
         // camera under it only with the sea (and never from Top), HDR with
         // the sea's pictures
         LightingFrame frame = *in.lighting;
+        if (m_isles && m_expedition.grade.on)
+            frame.rain = in.rain;
         frame.guideCue = in.show;
         if (m_isles) // the coarse map again when other pieces are shown
             frame.staticSceneKey ^=
@@ -722,7 +739,7 @@ int VulkanScene::sampleOf(const Frame &in)
     const bool wanted = in.pathTracing && in.frozen && in.sun && m_sun.canTrace() &&
                         m_seaPiece.started() && m_seaPiece.averageError().empty() &&
                         in.pixelWidth > 0 && in.pixelHeight > 0 && in.points == nullptr &&
-                        !m_stone && !SeaPlan::orthographic(in.projection);
+                        !m_stone && m_ripples.empty() && !SeaPlan::orthographic(in.projection);
     if (!wanted)
         return m_still.next(false, in.projection, in.view, {});
     const auto flag = [](bool on) { return on ? 1.0f : 0.0f; };
@@ -760,6 +777,47 @@ int VulkanScene::sampleOf(const Frame &in)
                 rest.push_back(static_cast<float>(key >> (part * 16) & 0xffffu));
     }
     return m_still.next(true, in.projection, in.view, rest);
+}
+
+void VulkanScene::setEraLook(const EraLayer::Look &look, float rain, float fog, float clouds,
+                             float aurora, bool useEraGrading)
+{
+    if (!useEraGrading && !m_expedition.grade.on)
+        return;
+    m_expedition = {};
+    if (useEraGrading)
+    {
+        auto &lighting = m_expedition.lighting;
+        auto &grade = m_expedition.grade;
+        grade.on = true;
+        for (int i = 0; i < Realm::REGIONS; ++i)
+        {
+            const float glow = std::clamp(look.windowGlow[i], 0.0f, 1.0f);
+            lighting.regionGlow[static_cast<size_t>(i)] = glow;
+            lighting.windowEmission = (std::max)(lighting.windowEmission, glow);
+            grade.warmth += glow;
+            m_expedition.mechanismSpeed[static_cast<size_t>(i)] = look.mechanismSpeed[i];
+        }
+        // Continuous across region borders. Each pane still uses only its own region.
+        grade.warmth /= Realm::REGIONS;
+        m_expedition.rain = std::clamp(rain, 0.0f, 1.0f);
+        grade.mist = 0.09f * (1.0f - grade.warmth) + 0.06f * m_expedition.rain +
+                     0.12f * std::clamp(fog, 0.0f, 1.0f) + 0.04f * std::clamp(clouds, 0.0f, 1.0f);
+        grade.aurora = std::clamp(aurora, 0.0f, 1.0f);
+        grade.shade = std::clamp(look.shade, 0.0f, 1.0f);
+    }
+    if (m_isles)
+        m_isles->lighting = m_expedition.lighting;
+}
+
+void VulkanScene::dropStoneAt(float worldX, float worldZ, float strength)
+{
+    if (!(strength > 0) || !std::isfinite(worldX) || !std::isfinite(worldZ) ||
+        m_ripples.size() >= 512)
+        return;
+    auto drop = WaterWaves::stone(worldX, worldZ);
+    drop.strength *= (std::min)(strength, 1.0f);
+    m_ripples.push_back(drop);
 }
 
 void VulkanScene::dropQueuedStone(const Frame &frame, const float viewProjection[16])
@@ -841,9 +899,29 @@ bool VulkanScene::showRide(const Frame &in)
 // LandWorld::draw is given it.
 void VulkanScene::placeMovers(const Frame &in)
 {
-    if (!m_moving)
+    if (!m_moving && !m_isles)
         return;
-    LandWorld::movingPacked(*m_moving, in.seconds, m_movingNow, in.show);
+    // Integrate the speed. Multiplying absolute time would make a mill
+    // jump backwards on stopping, then race through its entire idle time.
+    const float speed = m_expedition.mechanismSpeed[Realm::GLIMMER];
+    if (!m_expedition.grade.on)
+        m_mechanismTime = in.seconds;
+    else if (m_lastMotion < 0 || in.seconds < m_lastMotion)
+        m_mechanismTime = in.seconds * speed;
+    else
+        m_mechanismTime += (in.seconds - m_lastMotion) * speed;
+    m_lastMotion = in.seconds;
+    if (m_isles)
+    {
+        // All four south-facing mills are in Glimmer. Their blades are
+        // already part of the streamed blocks, including the reflection.
+        const auto &mills = m_isles->land().mills();
+        const float angle = m_expedition.grade.on ? 0.38f * m_mechanismTime : 0;
+        for (size_t i = 0; i < mills.size() && i < 4; ++i)
+            m_terrain.setMill(i, Land::centerOf(mills[i].x), Land::centerOf(mills[i].y), angle);
+        return;
+    }
+    Land::movingPacked(*m_moving, in.seconds, m_movingNow, in.show, m_mechanismTime);
     m_movers.setMoving(m_movingNow);
 }
 
@@ -900,7 +978,10 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &given,
     {
         streamIsles(in);
         m_terrain.setRegionGlow(m_isles->lighting.regionGlow, m_isles->lighting.windowEmission);
-        m_seaPiece.setWake(in.wake);
+        m_seaPiece.setEraGrade(m_expedition.grade);
+        m_seaPiece.setWake(m_expedition.wake(in.wake));
+        if (m_expedition.grade.on)
+            in.rain = m_expedition.rain;
         // (the map changes all the time: no shapes for rays are made of it)
         in.rayShadows = in.rayReflections = in.rayLight = false;
     }
@@ -925,6 +1006,12 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &given,
     // (TrainView::stirWater).
     if (m_sea)
     {
+        if (WaterWaves::usesGrid(in.waves))
+        {
+            for (const auto &ripple : m_ripples)
+                m_seaPiece.addDrop(ripple);
+            m_drops += static_cast<int>(m_ripples.size());
+        }
         std::vector<float> vehicles;
         if (riding && in.showRide && WaterWaves::usesGrid(in.waves))
             TrainModel::vehiclePositions(*in.track, m_spline, vehicles);
@@ -936,6 +1023,7 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &given,
             m_seaPiece.addDrop(drop);
         m_drops += static_cast<int>(drops.size());
     }
+    m_ripples.clear(); // (not kept for when the sea is shown again)
     if (m_sun.on())
         m_sun.set(sunFrame(in, riding, m_sea), in.eye);
     if (m_post)

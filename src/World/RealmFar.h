@@ -61,12 +61,24 @@ class FarLand
     // The highest there, at the finest of them: for a sight line.
     float top(float x, float z) const;
     size_t bytes() const;
+    void setBridgeBreaks(uint32_t mask)
+    {
+        m_broken = mask;
+    }
+    uint32_t bridgeMask(int level, int cx, int cz) const;
 
   private:
     struct Piece
     {
         int low = 0, tall = 0; // layers of cells; under them all is filled
         std::vector<unsigned char> cells;
+        // Only columns that actually differ after gathering. Each record
+        // is x, z, gap bit and tall bytes. Offsets are rebuilt on load.
+        std::vector<unsigned char> alternate;
+        std::vector<uint32_t> offsets;
+        void add(int x, int z, uint32_t mask, const std::vector<unsigned char> &column);
+        bool index();
+        uint32_t mask(int x, int z) const;
     };
     static constexpr int kCells = 32;
     const Piece &piece(int level, int cx, int cz) const
@@ -75,7 +87,8 @@ class FarLand
     }
     // The cell of a level at (x, y, z), x and z counted from the map's corner;
     // a block, 0 for none.
-    int at(int level, int x, int y, int z) const;
+    int at(int level, int x, int y, int z, uint32_t broken = 0) const;
+    std::atomic<uint32_t> m_broken{0};
     void fromChunks(const Land3D &land, int cx, int cz);
     void fromBelow(int level, int cx, int cz);
     bool load(const std::string &key);

@@ -73,6 +73,7 @@ struct Frame
     // (none in every other world)
     float coast[4] = {0.0f, 0.0f, SeaPlan::kCoastSpan, 1.0f / SeaPlan::kCoastSize};
     SeaPlan::Wake wake;
+    SeaPlan::EraGrade era;
 
     // Continuous colour grading only. Visibility and refraction still
     // switch sides exactly at the water surface.

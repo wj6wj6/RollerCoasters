@@ -61,11 +61,13 @@ void addBox(std::vector<Vertex> &out, const float lo[3], const float hi[3])
 }
 
 // The sea lamps: a bracket out from the bridge, a post on it and the lantern.
-BlockMesh::PackedChunk lampMesh()
+BlockMesh::PackedChunk lampMesh(uint32_t broken)
 {
     Batches batches(LandTextures::TEXTURE_COUNT);
     for (const Archipelago::SeaLamp &lamp : Archipelago::seaLamps())
     {
+        if (lamp.gap & broken)
+            continue;
         const float x = lamp.at[0], y = lamp.at[1], z = lamp.at[2];
         const auto box = [&](int texture, float half, float from, float to) {
             const float lo[3] = {x - half, from, z - half}, hi[3] = {x + half, to, z + half};
@@ -124,6 +126,7 @@ const std::vector<Archipelago::SeaLamp> &Archipelago::seaLamps()
             lamp.at[1] = s.y + kHigh;
             lamp.at[2] = s.z + s.wayX * side;
             lamp.foot = s.y;
+            lamp.gap = Realm::Land3D::gapBit(RealmRails::gapAt(s));
             all.push_back(lamp);
         }
         return all;
@@ -151,6 +154,8 @@ float Archipelago::bareGround(float x, float z)
 Archipelago::Archipelago()
     : m_versions(static_cast<size_t>(pieceCount())), m_pending(m_versions.size())
 {
+    for (auto &version : m_versions)
+        version = 0;
     LandWorld::Footing footing;
     footing.top = [this](float x, float z, float from) { return m_land.footing(x, z, from); };
     footing.biome = Realm::Land3D::biomeAt;
@@ -200,6 +205,14 @@ bool Archipelago::prepare(const std::atomic<bool> &cancel)
     m_prepared = 1;
     if (!m_far.prepare(m_land, cancel))
         return false;
+    // Index only changes that survived the LOD reduction, including the
+    // seam on a neighbour. A tunnel flip never scans the far cell arrays.
+    m_farBridges.clear();
+    for (int level = 1; level < kLevels; ++level)
+        for (int x = 0; x < across(level); ++x)
+            for (int z = 0; z < across(level); ++z)
+                if (const uint32_t mask = m_far.bridgeMask(level, x, z))
+                    m_farBridges.push_back({numberOf({level, x, z}), mask});
     m_prepared = 2;
     // (the window's thread and the driver's want some too)
     const unsigned int cores = std::thread::hardware_concurrency();
@@ -222,10 +235,7 @@ std::vector<Archipelago::Mesh> Archipelago::widePieces() const
         for (int cx = 0; cx < across(level); ++cx)
             for (int cz = 0; cz < across(level); ++cz)
                 meshes.push_back(make({level, cx, cz}));
-    Mesh lamps;
-    lamps.number = pieceCount() - 1;
-    lamps.chunk = lampMesh();
-    meshes.push_back(std::move(lamps));
+    meshes.push_back(make(pieceOf(pieceCount() - 1)));
     return meshes;
 }
 
@@ -351,6 +361,11 @@ Archipelago::Mesh Archipelago::make(const Piece &piece) const
     Mesh mesh;
     mesh.number = numberOf(piece);
     mesh.version = m_versions[static_cast<size_t>(mesh.number)];
+    if (mesh.number == pieceCount() - 1)
+    {
+        mesh.chunk = lampMesh(bridgeBreaks());
+        return mesh;
+    }
     mesh.chunk = piece.level == 0
                      ? m_land.mesh(piece.cx + Realm::kFirstChunk, piece.cz + Realm::kFirstChunk)
                      : m_far.mesh(piece.level, piece.cx, piece.cz);
@@ -427,6 +442,34 @@ float Archipelago::ground(float x, float z) const
 //
 // * Making way for new track
 //========================================================================
+void Archipelago::setBridgeBreaks(uint32_t brokenMask)
+{
+    brokenMask &= kWeathered;
+    const uint32_t delta = brokenMask ^ bridgeBreaks();
+    if (!delta)
+        return;
+    std::vector<int> pieces;
+    m_land.setBridgeBreaks(brokenMask, pieces);
+    m_far.setBridgeBreaks(brokenMask);
+    if (m_ready)
+        for (const BridgePiece &piece : m_farBridges)
+            if (piece.mask & delta)
+                pieces.push_back(piece.number);
+    if (std::any_of(seaLamps().begin(), seaLamps().end(),
+                    [delta](const SeaLamp &lamp) { return (lamp.gap & delta) != 0; }))
+        pieces.push_back(pieceCount() - 1);
+
+    for (int number : pieces)
+        ++m_versions[static_cast<size_t>(number)];
+    if (m_ready)
+    {
+        m_bridgeEdits.insert(m_bridgeEdits.end(), pieces.begin(), pieces.end());
+        std::sort(m_bridgeEdits.begin(), m_bridgeEdits.end());
+        m_bridgeEdits.erase(std::unique(m_bridgeEdits.begin(), m_bridgeEdits.end()),
+                            m_bridgeEdits.end());
+    }
+}
+
 int Archipelago::carve(const std::vector<float> &path)
 {
     if (!m_ready || path.size() < 3)

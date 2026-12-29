@@ -26,6 +26,7 @@
 
 #include "RenderPlan.h"
 #include "Archipelago.h"
+#include "EraLayer.h"
 #include "LandWorld.h"
 #include "Materials.h"
 #include "OceanWorld.h"
@@ -270,6 +271,34 @@ class VulkanScene
     static constexpr int kExtraPieces = 512;
     void setExtraPiece(int number, const BlockMesh::PackedChunk &chunk);
 
+    struct ExpeditionLook
+    {
+        Archipelago::Lighting lighting;
+        SeaPlan::EraGrade grade;
+        std::array<float, Realm::REGIONS> mechanismSpeed{};
+        float rain = 0;
+
+        SeaPlan::Wake wake(const SeaPlan::Wake &legacy) const
+        {
+            return grade.on ? SeaPlan::Wake{} : legacy;
+        }
+    };
+    // Game thread, before frame(). Bridge repairs are separate from lighting.
+    void setEraLook(const EraLayer::Look &look, float rain, float fog, float clouds, float aurora,
+                    bool useEraGrading);
+    const ExpeditionLook &eraLook() const
+    {
+        return m_expedition;
+    }
+
+    // One is a full stone, smaller values stir the water while swimming.
+    // Queued until after setWaves(), which resets the grid on a model change.
+    void dropStoneAt(float worldX, float worldZ, float strength);
+    const std::vector<WaterWaves::Drop> &pendingRipples() const
+    {
+        return m_ripples;
+    }
+
     // B: a stone where the pixel (x, y; negative: the middle of the
     // picture) meets the sea, as TrainView::dropStone; dropped in the next
     // frame() that shows the sea.
@@ -450,6 +479,9 @@ class VulkanScene
         VulkanRide &m_ride;
     };
     std::unique_ptr<Archipelago> m_isles;
+    ExpeditionLook m_expedition;
+    std::vector<WaterWaves::Drop> m_ripples;
+    float m_lastMotion = -1.0f, m_mechanismTime = 0.0f;
     PieceCopies m_copies{m_terrain, m_ride};
     std::vector<int> m_shownPieces, m_droppedPieces;
     std::vector<Archipelago::Mesh> m_newPieces;

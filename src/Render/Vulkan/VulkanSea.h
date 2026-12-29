@@ -270,6 +270,10 @@ class VulkanSea : public VulkanRenderer::Overlay
     {
         m_coastArea = area; // (ADR 0045; the default one's else)
     }
+    void setEraGrade(const SeaPlan::EraGrade &era)
+    {
+        m_era = era;
+    }
     void setWake(const SeaPlan::Wake &wake)
     {
         m_wake = wake; // which parts of a sleeping map are awake
@@ -715,6 +719,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     VkSampler m_nearest = VK_NULL_HANDLE; // clamped: the depth (GL_NEAREST)
     SeaPlan::CoastArea m_coastArea;
     SeaPlan::Wake m_wake;
+    SeaPlan::EraGrade m_era;
     VulkanResources::Image m_coast; // SeaPlan::coastField, RGBA16F
     // ADR 0045: what has been woken (SeaPlan::Wake::painted), R8, and a
     // buffer for each frame to fill it from

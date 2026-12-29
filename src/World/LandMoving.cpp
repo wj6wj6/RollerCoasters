@@ -25,6 +25,7 @@
 #include "LandGrid.h"
 #include "LandTextures.h"
 #include "LandWorld.h"
+#include "LandMoving.h"
 #include "MatrixMath.h"
 #include "Mobs.h"
 #include "PixelArt.h"
@@ -469,6 +470,17 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
 
 void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, float show)
 {
+    Land::movingPacked(m, time, out, show, time);
+}
+
+void Land::movingPacked(const LandWorld::Moving &m, float time, LandWorld::PackedChunk &out,
+                        float show, float millTime)
+{
+    using Moving = LandWorld::Moving;
+    using PackedChunk = LandWorld::PackedChunk;
+    constexpr int kMovingTextures = LandWorld::kMovingTextures;
+    constexpr int kMovingWhite = LandWorld::kMovingWhite;
+    constexpr int kMovingSkins = LandWorld::kMovingSkins;
     BlockMesh::Batches batches(static_cast<size_t>(kMovingTextures));
     float model[16];
 
@@ -513,7 +525,7 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
         translation(m.mill[0], m.mill[1], m.mill[2], model);
         box(paint(batches, model, LandTextures::OAK_SIDE, 242, 242, 242), -0.5f, -0.5f, -3.4f, 0.5f,
             0.5f, 0.3f); // the shaft, back to the tower
-        rotate(model, time * 22.0f, 0.0f, 0.0f, 1.0f);
+        rotate(model, millTime * 22.0f, 0.0f, 0.0f, 1.0f);
         for (int blade = 0; blade < 4; ++blade)
         {
             float arm[16];

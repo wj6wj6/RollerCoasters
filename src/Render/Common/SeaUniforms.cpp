@@ -247,7 +247,11 @@ void composite(const Setter &to, const Frame &frame, bool bloom, const SeaPlan::
     to.number("uExposure", exposure);
     to.number("uVibrance", vibrance);
     to.number("uUnder", grade);
-    to.toggle("uWakeOn", frame.wake.on && !frame.underwater);
+    const auto &era = frame.era;
+    to.toggle("uEraOn", era.on);
+    const float gradeValues[] = {era.warmth, era.mist, era.aurora, era.shade};
+    to.floats("uEra", gradeValues, 4);
+    to.toggle("uWakeOn", !era.on && frame.wake.on && !frame.underwater);
     to.number("uWakeSky", frame.wake.sky);
     to.floats("uWake", frame.wake.circles[0], 4 * SeaPlan::Wake::kCircles);
     to.floats("uWakeRim", frame.wake.rims[0], 4 * SeaPlan::Wake::kCircles);

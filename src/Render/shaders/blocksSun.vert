@@ -19,8 +19,7 @@ layout(set = 0, binding = 0) uniform Frame
 {
     mat4 viewProjection; // world to clip space, already flipped for Vulkan
     vec4 ambient;
-    vec4 lightDirection[3];
-    vec4 lightDiffuse[3];
+    vec4 mills[4]; // unused fixed lights in this pass: hub xy, cos and sin
 } frame;
 
 // set 2, the sun's (VulkanSun::SunData); sun.frag describes it
@@ -94,6 +93,15 @@ vec3 landWaterMotion(float mark, vec3 p, float t, out float stirred)
 void main()
 {
     vec3 world = position;
+    vec3 faceNormal = normal.xyz;
+    // Only near windmill sails are tagged 8..11. One rotation for the
+    // whole rotor, even where its blocks straddle a chunk boundary.
+    if (normal.w > 7.5 / 127.0 && normal.w < 11.5 / 127.0) {
+        vec4 mill = frame.mills[int(round(normal.w * 127.0)) - 8];
+        mat2 turn = mat2(mill.z, mill.w, -mill.w, mill.z);
+        world.xy = mill.xy + turn * (world.xy - mill.xy);
+        faceNormal.xy = turn * faceNormal.xy;
+    }
     // Only what asks for it sways (kelp, sea grass, flowers), the tips most.
     float sway = extraIn.y;
     if (sway > 0.0)
@@ -125,7 +133,7 @@ void main()
     gl_ClipDistance[0] = world.y - sun.scene.x;
 #endif
     worldPosition = world;
-    worldNormal = normal.xyz;
+    worldNormal = faceNormal;
     colour = color;
     extra = extraIn;
     // Archipelago::make tags only lanterns (+) and window panes (-).
@@ -133,7 +141,9 @@ void main()
     if (normal.w != 0.0 && abs(normal.w) <= 7.5 / 127.0) {
         int region = int(round(abs(normal.w) * 127.0)) - 1;
         float gain = draw.regionGlow[region];
-        extra.x = (extra.x + (normal.w < 0.0 ? draw.windowEmission : 0.0)) * gain;
+        float pane = normal.w < 0.0 ? draw.windowEmission : 0.0;
+        extra.x = (extra.x + pane) * gain;
+        colour.rgb *= mix(vec3(1.0), vec3(1.0, 0.77, 0.44), pane * gain);
         extra.y *= gain;
     }
     swaying = sway > 0.0 ? 1.0 : 0.0;

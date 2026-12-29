@@ -29,6 +29,7 @@
 #include "BlockMesh.h"
 #include "LandGrid.h"
 #include "Realm.h"
+#include "RealmRails.h"
 
 namespace Realm
 {
@@ -114,14 +115,43 @@ struct Chunk
 class Land3D
 {
   public:
+    // South-facing sails of Windmill Hill and the wheat fields (RealmSites).
+    // Identify the hubs from the built blocks, including the local ground height.
+    struct Mill
+    {
+        int x, y, z;
+    };
+    const std::vector<Mill> &mills() const
+    {
+        return m_mills;
+    }
+    // Mark the near faces for blocksSun.vert on their way to the card.
+    void tagSails(BlockMesh::PackedChunk &chunk) const;
+
     // The sites, once (for a loading thread). False when cancelled.
     bool prepare(const std::atomic<bool> &cancel);
 
     std::shared_ptr<const Chunk> chunk(int cx, int cz) const;
-    // The same for one who goes through the whole map: made, and not kept.
-    std::shared_ptr<const Chunk> passing(int cx, int cz) const
+    // One bit per crossing. The bypasses stay overgrown even after the last
+    // repair. Zero is the intact railway.
+    static constexpr uint32_t kOvergrown = 1u << RealmRails::CROSSINGS;
+    static constexpr uint32_t kWeathered = 2 * kOvergrown - 1;
+    static uint32_t gapBit(int gap)
     {
-        return make(cx, cz);
+        return gap < 0 ? 0 : gap >= RealmRails::CROSSINGS ? kOvergrown : 1u << gap;
+    }
+    // Chunks containing a carrier, or also its light when making meshes.
+    static uint32_t bridgeMask(int cx, int cz, bool light = false);
+    void setBridgeBreaks(uint32_t mask, std::vector<int> &changed);
+    uint32_t bridgeBreaks() const
+    {
+        return m_broken;
+    }
+
+    // The same for one who goes through the whole map: made, and not kept.
+    std::shared_ptr<const Chunk> passing(int cx, int cz, uint32_t mask = 0) const
+    {
+        return make(cx, cz, mask);
     }
     // Only when it is there already.
     std::shared_ptr<const Chunk> held(int cx, int cz) const;
@@ -164,10 +194,11 @@ class Land3D
         std::vector<float> path;
         float lo[2], hi[2];
     };
-    std::shared_ptr<const Chunk> make(int cx, int cz) const;
+    std::shared_ptr<const Chunk> make(int cx, int cz, uint32_t mask) const;
     void touched(const Cut &cut, std::vector<int> &changed) const;
 
     std::vector<Stamp> m_stamps;
+    std::vector<Mill> m_mills;
     // Adjacent mesh workers need many of the same nine chunks. Serialize
     // misses of the same chunk without blocking collision lookups in held().
     mutable std::array<std::mutex, 64> m_buildLocks;
@@ -181,6 +212,7 @@ class Land3D
     mutable std::uint64_t m_clock = 0;
     std::map<int, std::shared_ptr<const Cut>> m_cuts;
     int m_nextCut = 0;
+    std::atomic<uint32_t> m_broken{0};
     int m_version = 0; // of m_cuts
 };
 

@@ -92,9 +92,9 @@ void gather(int low, int tall, int step, const Block &block, unsigned char *out)
 
 std::string saveKey()
 {
-    return std::string("realm " __DATE__ " " __TIME__ " | ") + landStamp() + " | " + sitesStamp() +
-           " | " + buildStamp() + " | " + RealmRails::buildStamp() + " | " + buildStamps() + " | " +
-           PixelArt::buildStamp();
+    return std::string("realm-bridges-2 " __DATE__ " " __TIME__ " | ") + landStamp() + " | " +
+           sitesStamp() + " | " + buildStamp() + " | " + RealmRails::buildStamp() + " | " +
+           buildStamps() + " | " + PixelArt::buildStamp();
 }
 
 template <class Work> void inParallel(int count, const std::atomic<bool> &cancel, const Work &work)
@@ -134,6 +134,7 @@ bool FarLand::prepare(const Land3D &land, const std::atomic<bool> &cancel)
                 }
                 else
                     fromBelow(level, i / side, i % side);
+                m_pieces[level][static_cast<size_t>(i)].index();
             });
             if (cancel)
                 return false;
@@ -144,14 +145,75 @@ bool FarLand::prepare(const Land3D &land, const std::atomic<bool> &cancel)
     return !cancel;
 }
 
+void FarLand::Piece::add(int x, int z, uint32_t bit, const std::vector<unsigned char> &column)
+{
+    const auto first = cells.begin() + (x * kCells + z) * tall;
+    if (std::equal(column.begin(), column.end(), first))
+        return;
+    alternate.push_back(static_cast<unsigned char>(x));
+    alternate.push_back(static_cast<unsigned char>(z));
+    alternate.push_back(static_cast<unsigned char>(bit));
+    alternate.insert(alternate.end(), column.begin(), column.end());
+}
+
+bool FarLand::Piece::index()
+{
+    if (alternate.empty())
+        return true;
+    offsets.assign(kCells * kCells, 0);
+    const size_t stride = static_cast<size_t>(tall) + 3;
+    if (alternate.size() % stride)
+        return false;
+    for (size_t i = 0; i < alternate.size(); i += stride)
+    {
+        const int x = alternate[i], z = alternate[i + 1];
+        if (x >= kCells || z >= kCells)
+            return false;
+        offsets[static_cast<size_t>(x * kCells + z)] = static_cast<uint32_t>(i + 2);
+    }
+    return true;
+}
+
+uint32_t FarLand::Piece::mask(int x, int z) const
+{
+    if (offsets.empty())
+        return 0;
+    const auto offset = offsets[static_cast<size_t>(x * kCells + z)];
+    return offset ? alternate[offset] : 0;
+}
+
+uint32_t FarLand::bridgeMask(int level, int cx, int cz) const
+{
+    const Piece &own = piece(level, cx, cz);
+    uint32_t mask = 0;
+    for (size_t i = 2; i < own.alternate.size(); i += static_cast<size_t>(own.tall) + 3)
+        mask |= own.alternate[i];
+    // A face at a seam depends on one column in the next piece.
+    for (int i = 0; i < kCells; ++i)
+    {
+        if (cx > 0)
+            mask |= piece(level, cx - 1, cz).mask(kCells - 1, i);
+        if (cz > 0)
+            mask |= piece(level, cx, cz - 1).mask(i, kCells - 1);
+        if (cx + 1 < across(level))
+            mask |= piece(level, cx + 1, cz).mask(0, i);
+        if (cz + 1 < across(level))
+            mask |= piece(level, cx, cz + 1).mask(i, 0);
+    }
+    return mask;
+}
+
 void FarLand::fromChunks(const Land3D &land, int cx, int cz)
 {
-    std::shared_ptr<const Chunk> chunks[2][2];
+    std::shared_ptr<const Chunk> chunks[2][2], broken[2][2];
     int low = INT_MAX, high = INT_MIN;
     for (int a = 0; a < 2; ++a)
         for (int c = 0; c < 2; ++c)
         {
             chunks[a][c] = land.passing(kFirstChunk + 2 * cx + a, kFirstChunk + 2 * cz + c);
+            const auto &chunk = *chunks[a][c];
+            if (Land3D::bridgeMask(chunk.cx, chunk.cz))
+                broken[a][c] = land.passing(chunk.cx, chunk.cz, Land3D::kWeathered);
             low = (std::min)(low, chunks[a][c]->low);
             high = (std::max)(high, chunks[a][c]->low + chunks[a][c]->tall - 1);
         }
@@ -159,6 +221,7 @@ void FarLand::fromChunks(const Land3D &land, int cx, int cz)
     to.low = floorDiv(low, 2);
     to.tall = floorDiv(high, 2) - to.low + 1;
     to.cells.resize(static_cast<size_t>(kCells) * kCells * static_cast<size_t>(to.tall));
+    std::vector<unsigned char> column(static_cast<size_t>(to.tall));
     for (int x = 0; x < kCells; ++x)
         for (int z = 0; z < kCells; ++z)
         {
@@ -169,6 +232,16 @@ void FarLand::fromChunks(const Land3D &land, int cx, int cz)
                     return from.get(2 * (x % 16) + a, j, 2 * (z % 16) + c);
                 },
                 &to.cells[static_cast<size_t>(x * kCells + z) * static_cast<size_t>(to.tall)]);
+            if (const auto &other = broken[x / 16][z / 16])
+            {
+                gather(
+                    to.low, to.tall, 2,
+                    [&](int a, int j, int c) {
+                        return other->get(2 * (x % 16) + a, j, 2 * (z % 16) + c);
+                    },
+                    column.data());
+                to.add(x, z, Land3D::bridgeMask(from.cx, from.cz), column);
+            }
         }
 }
 
@@ -185,17 +258,37 @@ void FarLand::fromBelow(int level, int cx, int cz)
     to.low = floorDiv(low, 2);
     to.tall = floorDiv(high, 2) - to.low + 1;
     to.cells.resize(static_cast<size_t>(kCells) * kCells * static_cast<size_t>(to.tall));
+    std::vector<unsigned char> column(static_cast<size_t>(to.tall));
     for (int x = 0; x < kCells; ++x)
         for (int z = 0; z < kCells; ++z)
+        {
             gather(
                 to.low, to.tall, 1 << level,
                 [&](int a, int j, int c) {
                     return at(level - 1, 2 * (cx * kCells + x) + a, j, 2 * (cz * kCells + z) + c);
                 },
                 &to.cells[static_cast<size_t>(x * kCells + z) * static_cast<size_t>(to.tall)]);
+            const Piece &from = piece(level - 1, 2 * cx + x / 16, 2 * cz + z / 16);
+            if (from.offsets.empty())
+                continue;
+            uint32_t mask = 0;
+            for (int a = 0; a < 2; ++a)
+                for (int c = 0; c < 2; ++c)
+                    mask |= from.mask(2 * (x % 16) + a, 2 * (z % 16) + c);
+            if (!mask)
+                continue;
+            gather(
+                to.low, to.tall, 1 << level,
+                [&](int a, int j, int c) {
+                    return at(level - 1, 2 * (cx * kCells + x) + a, j, 2 * (cz * kCells + z) + c,
+                              mask);
+                },
+                column.data());
+            to.add(x, z, mask, column);
+        }
 }
 
-int FarLand::at(int level, int x, int y, int z) const
+int FarLand::at(int level, int x, int y, int z, uint32_t broken) const
 {
     const int side = across(level) * kCells;
     if (x < 0 || z < 0 || x >= side || z >= side)
@@ -205,6 +298,11 @@ int FarLand::at(int level, int x, int y, int z) const
         return STONE;
     if (y >= in.low + in.tall)
         return 0;
+    if (broken && (in.mask(x % kCells, z % kCells) & broken))
+    {
+        const auto offset = in.offsets[static_cast<size_t>(x % kCells * kCells + z % kCells)];
+        return in.alternate[offset + 1 + static_cast<size_t>(y - in.low)];
+    }
     return in.cells[static_cast<size_t>(x % kCells * kCells + z % kCells) *
                         static_cast<size_t>(in.tall) +
                     static_cast<size_t>(y - in.low)];
@@ -220,7 +318,8 @@ float FarLand::top(float x, float z) const
         return -220.0f;
     const Piece &in = piece(1, cx / kCells, cz / kCells);
     int y = in.low + in.tall - 1;
-    while (y > in.low && at(1, cx, y, cz) == 0)
+    const uint32_t mask = m_broken;
+    while (y > in.low && at(1, cx, y, cz, mask) == 0)
         --y;
     return static_cast<float>(y + 1) * size;
 }
@@ -230,7 +329,8 @@ size_t FarLand::bytes() const
     size_t sum = 0;
     for (const std::vector<Piece> &level : m_pieces)
         for (const Piece &each : level)
-            sum += each.cells.size();
+            sum +=
+                each.cells.size() + each.alternate.size() + each.offsets.size() * sizeof(uint32_t);
     return sum;
 }
 
@@ -251,16 +351,17 @@ BlockMesh::PackedChunk FarLand::mesh(int level, int cx, int cz) const
     }
     int least = INT_MAX, most = INT_MIN;
     // What of a cell's face there is to see: its block, 0 for nothing.
+    const uint32_t mask = m_broken;
     const auto seen = [&](const Face &f, int x, int y, int z) {
-        const int b = at(level, x, y, z);
+        const int b = at(level, x, y, z, mask);
         if (b == 0)
             return 0;
         const int nx = x + f.normal[0], nz = z + f.normal[2];
-        if (at(level, nx, y + f.normal[1], nz) == 0)
+        if (at(level, nx, y + f.normal[1], nz, mask) == 0)
             return b;
         // (two cells down where the piece beside it begins)
         const bool border = nx < x0 || nz < z0 || nx >= x0 + kCells || nz >= z0 + kCells;
-        return border && at(level, nx, y + 2, nz) == 0 ? b : 0;
+        return border && at(level, nx, y + 2, nz, mask) == 0 ? b : 0;
     };
     // Faces alike side by side in one, along the way their picture repeats.
     for (const Face &f : kFaces)
@@ -362,6 +463,12 @@ bool FarLand::load(const std::string &key)
             each.cells.assign(all.begin() + static_cast<std::ptrdiff_t>(next),
                               all.begin() + static_cast<std::ptrdiff_t>(next + cells));
             next += cells;
+            uint32_t bytes = 0;
+            if (!save.number(bytes) || bytes > cells + 3 * kCells * kCells)
+                return false;
+            each.alternate.resize(bytes);
+            if (!save.layer(each.alternate) || !each.index())
+                return false;
         }
     }
     return save.done();
@@ -380,6 +487,11 @@ void FarLand::save(const std::string &key) const
             all.insert(all.end(), each.cells.begin(), each.cells.end());
         }
         save.layer(all);
+        for (const Piece &each : m_pieces[level])
+        {
+            save.number(static_cast<uint32_t>(each.alternate.size()));
+            save.layer(each.alternate);
+        }
     }
     save.finish("realm");
 }

@@ -15,6 +15,7 @@
 #include "shaders/SpirV.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <string>
@@ -717,6 +718,19 @@ void VulkanTerrain::setRegionGlow(const std::array<float, 7> &glow, float window
 {
     std::copy(glow.begin(), glow.end(), m_glow);
     m_glow[7] = windows;
+}
+
+void VulkanTerrain::setMill(size_t index, float x, float y, float angle)
+{
+    // Sun has its own lights. In that pass only, the first four unused
+    // fixed-light vectors carry the hubs and the planar rotation.
+    if (!m_streaming || !m_sun || !m_sun->on() || index >= 4)
+        return;
+    float *mill = index < 3 ? m_next.lightDirection[index] : m_next.lightDiffuse[0];
+    mill[0] = x;
+    mill[1] = y;
+    mill[2] = cosf(angle);
+    mill[3] = sinf(angle);
 }
 
 void VulkanTerrain::showPieces(const std::vector<int> &numbers)

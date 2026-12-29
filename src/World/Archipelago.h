@@ -53,9 +53,19 @@ class Archipelago
     struct SeaLamp
     {
         float at[3];
-        float foot; // the bridge's side they stand on
+        float foot;       // the bridge's side they stand on
+        uint32_t gap = 0; // bit of the crossing carrying this lamp
     };
     static const std::vector<SeaLamp> &seaLamps();
+    // Game thread. Zero for the Past, otherwise kOvergrown plus one bit
+    // (1u << crossing) for every EraLayer::broken(crossing).
+    static constexpr uint32_t kOvergrown = Realm::Land3D::kOvergrown;
+    static constexpr uint32_t kWeathered = Realm::Land3D::kWeathered;
+    void setBridgeBreaks(uint32_t brokenMask);
+    uint32_t bridgeBreaks() const
+    {
+        return m_land.bridgeBreaks();
+    }
     // Where the sea's rollers find a shore (SeaPlan::coastField).
     static SeaPlan::CoastArea coastArea();
     // The bare ground, the sea bed's too.
@@ -201,6 +211,15 @@ class Archipelago
     size_t m_making = 0;
     bool m_quit = false;
     std::vector<std::atomic<uint32_t>> m_versions; // carve() makes the old ones worthless
+    // Bridge edits invalidate all versions but only resident pieces need
+    // replacement. Unseen pieces will be made on demand in the new era.
+    struct BridgePiece
+    {
+        int number;
+        uint32_t mask;
+    };
+    std::vector<BridgePiece> m_farBridges;
+    std::vector<int> m_bridgeEdits;
     std::vector<Piece> m_wanted;
     std::vector<uint32_t> m_pending; // queued results, indexed by piece number
 };
@@ -269,6 +288,25 @@ void Archipelago::choose(const float eye[3], const Held &held, const Coming &com
         for (int number = 0; number < end; ++number)
             if (held(number))
                 consider(number);
+    }
+    if (!m_bridgeEdits.empty())
+    {
+        std::lock_guard<std::mutex> hold(m_lock);
+        for (int number : m_bridgeEdits)
+        {
+            if (!held(number))
+                continue;
+            const Piece piece = pieceOf(number);
+            if (piece.level < kStreamed &&
+                !finer(eye, {piece.level + 1, piece.cx / 2, piece.cz / 2}))
+                dropped.push_back(number);
+            else if (std::none_of(m_again.begin(), m_again.end(), [number](const Piece &other) {
+                         return numberOf(other) == number;
+                     }))
+                m_again.push_back(piece);
+        }
+        m_bridgeEdits.clear();
+        m_wake.notify_all();
     }
     ask(eye, m_wanted);
 }

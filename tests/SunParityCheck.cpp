@@ -30,6 +30,7 @@
 // --save <prefix> writes <prefix>-opengl-<n>.ppm, -vulkan-<n>.ppm, -noshadow.ppm, -nolamp.ppm
 // -nomaterials.ppm, and -opengl-Low.ppm, -vulkan-Ultra.ppm and so on.
 #include "AdvancedLighting.h"
+#include "VulkanScene.h"
 #include "BlockMesh.h"
 #include "CardMaker.h"
 #include "PictureCheck.h"
@@ -694,6 +695,144 @@ void checkPlan(const CTrack &track)
            "no fog under water, fog again for a frame from above it");
 }
 
+void checkEra()
+{
+    auto scene = std::make_unique<VulkanScene>();
+    SeaPlan::Wake wake;
+    wake.on = true;
+    EraLayer era;
+    const auto &look = scene->eraLook();
+    expect(!look.grade.on && look.wake(wake).on, "legacy wake by default");
+    scene->setEraLook(era.look(), 0, 0, 0, 0, true);
+    expect(!look.wake(wake).on && look.grade.on && look.grade.warmth == 1 &&
+               look.lighting.windowEmission == 1,
+           "Past replaces the wake mask with warm light");
+    era.begin(RegionEra::Reclaimed);
+    scene->setEraLook(era.look(), 1, 1, 1, 1, true);
+    expect(look.grade.mist > 0.25f && look.grade.aurora == 1 && look.grade.warmth == 0 &&
+               look.lighting.windowEmission == 0 && look.mechanismSpeed[Realm::GLIMMER] == 0,
+           "rain and fog over dark towns with stopped mills");
+    EraLayer::Look partial = era.look();
+    partial.shade = 1;
+    for (int i = 0; i < Realm::REGIONS; ++i)
+        partial.windowGlow[i] = static_cast<float>(i) / 8;
+    scene->setEraLook(partial, 0, 0, 0, 0, true);
+    expect(look.grade.shade == 1 && look.lighting.windowEmission == 0.75f &&
+               std::equal(look.lighting.regionGlow.begin(), look.lighting.regionGlow.end(),
+                          partial.windowGlow),
+           "the tunnel can close over seven independent window gains");
+    scene->setEraLook(partial, 0, 0, 0, 0, false);
+    expect(look.wake(wake).on && !look.grade.on && look.lighting.windowEmission == 0,
+           "leaving Expedition restores normal lighting");
+}
+
+void checkBridges()
+{
+    using namespace RealmRails;
+    using Realm::Land3D;
+    Realm::Land3D land;
+    std::atomic<bool> cancel{false};
+    expect(land.prepare(cancel) && land.mills().size() == 4,
+           "four Glimmer mill hubs found in the site blocks");
+    if (!land.mills().empty())
+    {
+        const auto hub = land.mills().front();
+        auto chunk = land.mesh(Land3D::chunkOf(Land::centerOf(hub.x)),
+                               Land3D::chunkOf(Land::centerOf(hub.z)));
+        land.tagSails(chunk);
+        expect(std::any_of(chunk.solid.memory.begin(), chunk.solid.memory.end(),
+                           [](const auto &v) { return v.normal[3] == 8; }),
+               "the first rotor is tagged on the near mesh");
+    }
+    Archipelago isles;
+    auto remote = isles.land().chunk(-39, -39);
+    int mixed = 0, affected = 0;
+    for (int x = -40; x < 40; ++x)
+        for (int z = -40; z < 40; ++z)
+        {
+            const auto mask = Land3D::bridgeMask(x, z);
+            if (Land3D::bridgeMask(x, z, true))
+                ++affected;
+            if (mask & (mask - 1))
+                ++mixed;
+        }
+    std::printf("Railway and light halo: %d of %d near chunks\n", affected,
+                Realm::kChunksAcross * Realm::kChunksAcross);
+    expect(affected > 0 && affected < Realm::kChunksAcross * Realm::kChunksAcross / 10,
+           "even all gaps together affect less than a tenth of the map");
+    expect(!mixed, "each far cache source chunk has at most one repair bit");
+    for (int i = 0; i < CROSSINGS; ++i)
+    {
+        // Choose an exposed section, away from both abutments and surviving piers.
+        const Gap &gap = crossings()[static_cast<size_t>(i)];
+        const Sample *test = nullptr;
+        float highest = -1e9f;
+        for (const auto &s : samples())
+            if (gapAt(s) == i && s.along > gap.begins + 12 && s.along < gap.ends - 12)
+            {
+                const float above = s.y - Archipelago::bareGround(s.x, s.z);
+                if (above > highest)
+                {
+                    highest = above;
+                    test = &s;
+                }
+            }
+        expect(test != nullptr, gap.name);
+        if (!test)
+            continue;
+        const auto &s = *test;
+        const int x = Land3D::chunkOf(s.x), z = Land3D::chunkOf(s.z);
+        const int bx = Land::blockOf(s.x) - x * Realm::kChunkBlocks;
+        const int bz = Land::blockOf(s.z) - z * Realm::kChunkBlocks;
+        const int y = Land::blockOf(s.y - Land::kCarveBelow - Land::kBlock * 0.5f);
+        const auto whole = isles.land().chunk(x, z);
+        const int deck = whole->get(bx, y, bz);
+        Archipelago::Mesh old;
+        old.number = Land3D::number(x, z);
+        const float eye[] = {s.x, s.y, s.z};
+        expect(isles.current(old, eye), "the old chunk is current before the break");
+        isles.setBridgeBreaks(1u << i);
+        const auto broken = isles.land().chunk(x, z);
+        std::printf("%s: %.1f above ground, deck %d -> %d\n", gap.name, highest, deck,
+                    broken->get(bx, y, bz));
+        expect(!isles.current(old, eye) && deck != Land::AIR && broken->get(bx, y, bz) == Land::AIR,
+               "old mesh rejected, no solid deck across the gap");
+        isles.setBridgeBreaks(1u << i);
+        expect(broken == isles.land().held(x, z), "same mask keeps the cached chunk");
+        isles.setBridgeBreaks(0);
+        expect(isles.land().chunk(x, z)->get(bx, y, bz) == deck, "repair restores the carrier");
+    }
+    isles.setBridgeBreaks(Archipelago::kWeathered);
+    // The submerged bypass stays gone even when every crossing is repaired.
+    bool testedTube = false;
+    for (const auto &s : samples())
+        if (s.carrier == GLASS && s.y < -60 && gapAt(s) >= CROSSINGS &&
+            Realm::inland(s.x, s.z) < -50 && std::fmod(s.along, 20.0f) < 2.5f)
+        {
+            const int x = Land3D::chunkOf(s.x), z = Land3D::chunkOf(s.z);
+            const int bx = Land::blockOf(s.x) - x * Realm::kChunkBlocks;
+            const int bz = Land::blockOf(s.z) - z * Realm::kChunkBlocks;
+            const int j = Land::blockOf(s.y + 10.0f);
+            isles.setBridgeBreaks(Archipelago::kOvergrown);
+            auto roof = [&] {
+                const auto tube = isles.land().chunk(x, z);
+                for (int y = j - 1; y <= j + 1; ++y)
+                    if (tube->get(bx, y, bz) == Land::WINDOW ||
+                        tube->get(bx, y, bz) == Land::IRON_BLOCK)
+                        return true;
+                return false;
+            };
+            const bool gone = !roof();
+            isles.setBridgeBreaks(0);
+            testedTube = gone && roof();
+            std::printf("Tube at %.1f, %.1f, %.1f: absent %d, restored %d\n", s.x, s.y, s.z, gone,
+                        roof());
+            break;
+        }
+    expect(testedTube, "the glass tube returns only in the Past");
+    expect(remote == isles.land().held(-39, -39), "a distant chunk survives all bridge edits");
+}
+
 // The weather's easing (SunLight::Weather, TrainView's and the Vulkan
 // preview's): the rain in 2 seconds, the ground wet in 6 and dry in 25, a
 // step at most half a second, the first none (no card).
@@ -846,6 +985,8 @@ int main(int argc, char **argv)
     checkPose(track);
     checkSunset(track);
     checkWeather();
+    checkEra();
+    checkBridges();
     checkLandWaterMotion();
     checkMaterialCount();
 

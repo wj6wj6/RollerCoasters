@@ -1021,6 +1021,7 @@ void VulkanSea::fillUniforms(int frame)
     scene.coast[2] = m_coastArea.span;
     scene.coast[3] = 1.0f / static_cast<float>(m_coastArea.size);
     scene.wake = m_wake;
+    scene.era = m_era;
     // the reflection's sky, the scene's
     SeaUniforms::sky(block(m_sky, frame, 0), plan.sky, m_projection, m_mirrorView, m_time,
                      m_cloudsPlan);
@@ -1340,7 +1341,9 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     // and under the water for the fog, and for the materials' traced
     // reflections, 10d; or by the god rays, step 9a; or tested by the
     // rain, 9c)
-    const bool readDepth = m_rayPlan.drawn || m_wake.on || m_dlss.active();
+    // Tonemap still writes the depth for world-space HUD occlusion when
+    // Expedition has disabled the legacy wake sampler.
+    const bool readDepth = m_rayPlan.drawn || m_wake.on || m_era.on || m_dlss.active();
     const bool rain = m_rainWanted > 0 && m_rainLines != VK_NULL_HANDLE;
     depth.storeOp = m_underwater || landWater || readDepth || rain || m_traced
                         ? VK_ATTACHMENT_STORE_OP_STORE

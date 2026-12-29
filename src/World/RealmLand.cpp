@@ -235,7 +235,7 @@ namespace
 struct OnRails
 {
     float side = 1.0e9f, along = 0.0f, y = 0.0f;
-    int carrier = 0;
+    int carrier = 0, sample = -1;
 };
 
 OnRails railsBy(const std::vector<int> &rails, float x, float z)
@@ -254,6 +254,7 @@ OnRails railsBy(const std::vector<int> &rails, float x, float z)
             out.along = s.along + dx * s.wayX + dz * s.wayZ;
             out.y = s.y;
             out.carrier = s.carrier;
+            out.sample = i;
         }
     }
     if (best < 1.0e8f)
@@ -325,7 +326,40 @@ int timberBridge(const OnRails &on, float side, int j, int deck)
     return AIR;
 }
 
-void oldRailway(Grid &g, const Plot &plot)
+// At either lip keep a short, ragged footing. The old landing points in
+// the strait and harbour still stand as isolated piers for new track.
+void remnant(Grid &g, const OnRails &on, int gap, int bx, int bz, int deck, int top)
+{
+    if (gap >= RealmRails::CROSSINGS || fabsf(on.side) > 5.9f)
+        return;
+    const auto &span = RealmRails::crossings()[static_cast<size_t>(gap)];
+    const float edge = fminf(on.along - span.begins, span.ends - on.along);
+    const bool lip = edge <= 4.0f + static_cast<float>(hash(bx, bz, 951u) % 4);
+    if (!lip)
+    {
+        const auto &line = RealmRails::lines()[static_cast<size_t>(span.line)];
+        bool pier = false;
+        for (int i : span.piers)
+        {
+            const auto p = RealmRails::at(line, i);
+            if (std::hypot(centerOf(bx) - p.x, centerOf(bz) - p.z) < 5.5f)
+                pier = true;
+        }
+        if (!pier)
+            return;
+    }
+    for (int j = (std::max)(g.y0, top + 1); j <= deck && j <= g.y1; ++j)
+    {
+        if (j < deck - 1 && fabsf(on.side) > 4.4f)
+            continue;
+        const bool wood = on.carrier == RealmRails::TIMBER;
+        const int stone = hash(bx + j, bz, 841u) % 3 == 0 ? COBBLE : MOSSY_BRICKS;
+        g.put(bx, j, bz, wood ? (j == deck ? SPRUCE_PLANKS : DARK_OAK_LOG) : stone);
+        g.plant[g.index(bx, j, bz)] = NO_PLANT;
+    }
+}
+
+void oldRailway(Grid &g, const Plot &plot, uint32_t mask)
 {
     if (plot.rails.empty())
         return;
@@ -338,6 +372,16 @@ void oldRailway(Grid &g, const Plot &plot)
             if (side > 22.0f)
                 continue;
             const int deck = deckLayer(on.y), top = plot.top(bx, bz);
+            if (mask && side <= 10.0f)
+            {
+                const int gap =
+                    RealmRails::gapAt(RealmRails::samples()[static_cast<size_t>(on.sample)]);
+                if (mask & Land3D::gapBit(gap))
+                {
+                    remnant(g, on, gap, bx, bz, deck, top);
+                    continue;
+                }
+            }
             const bool land = plot.at(bx, bz).region != 255;
             if (on.carrier == RealmRails::GLASS && !(land && on.y > 6.0f))
             {
@@ -425,6 +469,8 @@ void oldRailway(Grid &g, const Plot &plot)
     for (int i : plot.rails)
     {
         const RealmRails::Sample &at = all[static_cast<size_t>(i)];
+        if (mask && (mask & Land3D::gapBit(RealmRails::gapAt(at))))
+            continue;
         for (int bx = blockOf(at.x - kWide); bx <= blockOf(at.x + kWide); ++bx)
             for (int bz = blockOf(at.z - kWide); bz <= blockOf(at.z + kWide); ++bz)
             {
@@ -696,11 +742,117 @@ void growFlowers(Grid &g, const std::vector<Ground> &kinds, int lo[2])
 //
 // * Chunks
 //========================================================================
+uint32_t Land3D::bridgeMask(int cx, int cz, bool light)
+{
+    struct Coverage
+    {
+        uint32_t blocks = 0, mesh = 0;
+    };
+    static const auto coverage = [] {
+        std::vector<Coverage> out(kChunksAcross * kChunksAcross);
+        for (const auto &s : RealmRails::samples())
+        {
+            const uint32_t bit = gapBit(RealmRails::gapAt(s));
+            if (!bit)
+                continue;
+            // Glass tube, lamps, and the clearance at a junction.
+            const float reach = 10.0f, halo = reach + kLight * kBlock;
+            for (int x = chunkOf(s.x - halo); x <= chunkOf(s.x + halo); ++x)
+                for (int z = chunkOf(s.z - halo); z <= chunkOf(s.z + halo); ++z)
+                    if (onMap(x, z))
+                    {
+                        auto &at = out[static_cast<size_t>(number(x, z))];
+                        at.mesh |= bit;
+                        if (x >= chunkOf(s.x - reach) && x <= chunkOf(s.x + reach) &&
+                            z >= chunkOf(s.z - reach) && z <= chunkOf(s.z + reach))
+                            at.blocks |= bit;
+                    }
+        }
+        return out;
+    }();
+    const auto &at = coverage[static_cast<size_t>(number(cx, cz))];
+    return light ? at.mesh : at.blocks;
+}
+
+void Land3D::setBridgeBreaks(uint32_t mask, std::vector<int> &changed)
+{
+    changed.clear();
+    std::lock_guard<std::mutex> hold(m_lock);
+    const uint32_t delta = m_broken ^ (mask & kWeathered);
+    if (!delta)
+        return;
+    m_broken = mask & kWeathered;
+    for (int x = kFirstChunk; x < kFirstChunk + kChunksAcross; ++x)
+        for (int z = kFirstChunk; z < kFirstChunk + kChunksAcross; ++z)
+            if (bridgeMask(x, z, true) & delta)
+            {
+                changed.push_back(number(x, z));
+                if (bridgeMask(x, z) & delta)
+                    m_kept.erase(number(x, z));
+            }
+}
+
 bool Land3D::prepare(const std::atomic<bool> &cancel)
 {
     if (m_stamps.empty())
+    {
         m_stamps = buildSites(cancel);
+        if (cancel)
+            return false;
+        for (int site : {MILL_HILL, WHEAT_FIELDS})
+        {
+            const Stamp &stamp = m_stamps[static_cast<size_t>(site)];
+            const auto log = [&](int x, int y, int z) {
+                if (!stamp.over(x, z))
+                    return false;
+                const size_t c = stamp.column(x, z);
+                for (auto i = stamp.first[c]; i < stamp.first[c + 1]; ++i)
+                    if (stamp.cells[i].j == y)
+                        return stamp.cells[i].block == DARK_OAK_LOG;
+                return false;
+            };
+            // A shaft from the north and four diagonal oak arms.
+            for (int x = stamp.x0; x < stamp.x0 + stamp.wide; ++x)
+                for (int z = stamp.z0; z < stamp.z0 + stamp.deep; ++z)
+                {
+                    const size_t c = stamp.column(x, z);
+                    for (auto i = stamp.first[c]; i < stamp.first[c + 1]; ++i)
+                    {
+                        const int y = stamp.cells[i].j;
+                        if (stamp.cells[i].block == DARK_OAK_LOG && log(x, y, z - 1) &&
+                            log(x - 2, y - 2, z) && log(x + 2, y - 2, z) && log(x - 2, y + 2, z) &&
+                            log(x + 2, y + 2, z))
+                            m_mills.push_back({x, y, z});
+                    }
+                }
+        }
+    }
     return !cancel;
+}
+
+void Land3D::tagSails(BlockMesh::PackedChunk &chunk) const
+{
+    for (size_t i = 0; i < m_mills.size() && i < 4; ++i)
+    {
+        const auto &hub = m_mills[i];
+        if (centerOf(hub.z) < chunk.lo[2] || centerOf(hub.z) > chunk.hi[2] ||
+            centerOf(hub.x + 9) < chunk.lo[0] || centerOf(hub.x - 9) > chunk.hi[0])
+            continue;
+        for (size_t f = 0; f + 3 < chunk.solid.memory.size(); f += 4)
+        {
+            auto *v = chunk.solid.memory.data() + f;
+            const auto block = [&](int axis) {
+                return blockOf((v[0].pos[axis] + v[2].pos[axis]) * 0.5f -
+                               static_cast<float>(v->normal[axis]) * (kBlock * 0.5f / 127.0f));
+            };
+            if (block(2) != hub.z)
+                continue;
+            const int dx = std::abs(block(0) - hub.x), dy = std::abs(block(1) - hub.y);
+            if (dx >= 1 && dx <= 9 && (dy == dx || (dx > 2 && dy == dx - 1)))
+                for (int k = 0; k < 4; ++k)
+                    v[k].normal[3] = static_cast<signed char>(8 + i);
+        }
+    }
 }
 
 std::shared_ptr<const Chunk> Land3D::held(int cx, int cz) const
@@ -729,9 +881,10 @@ std::shared_ptr<const Chunk> Land3D::chunk(int cx, int cz) const
             std::lock_guard<std::mutex> hold(m_lock);
             version = m_version;
         }
-        made = make(cx, cz);
+        const uint32_t mask = m_broken & bridgeMask(cx, cz);
+        made = make(cx, cz, mask);
         std::lock_guard<std::mutex> hold(m_lock);
-        if (version != m_version)
+        if (version != m_version || mask != (m_broken & bridgeMask(cx, cz)))
             continue; // (rails were laid meanwhile, here perhaps)
         m_kept[number(cx, cz)] = {made, ++m_clock};
         if (m_kept.size() > static_cast<size_t>(kMostKept))
@@ -750,7 +903,7 @@ std::shared_ptr<const Chunk> Land3D::chunk(int cx, int cz) const
     }
 }
 
-std::shared_ptr<const Chunk> Land3D::make(int cx, int cz) const
+std::shared_ptr<const Chunk> Land3D::make(int cx, int cz, uint32_t mask) const
 {
     Extent extent;
     extent.x0 = cx * kChunkBlocks;
@@ -842,7 +995,7 @@ std::shared_ptr<const Chunk> Land3D::make(int cx, int cz) const
                     g.level[at] = cell.level;
                 }
             }
-    oldRailway(g, plot);
+    oldRailway(g, plot, mask);
     // the room of the player's own rails, before anything grows
     for (size_t i = 0; i + 2 < room.size(); i += 3)
     {

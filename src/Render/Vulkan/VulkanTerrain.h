@@ -193,6 +193,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     }
     // Seven per-region gains and the base light of window panes (blocksSun.vert).
     void setRegionGlow(const std::array<float, 7> &glow, float windows);
+    void setMill(size_t index, float x, float y, float angle);
     void showPieces(const std::vector<int> &numbers);
     // Copies what putPiece() took: in the frame's commands, before anything
     // is drawn; or here and now, waiting for the card (while it loads).

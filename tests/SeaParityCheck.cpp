@@ -66,6 +66,7 @@
 #include "WaterSurface.h"
 #include "WaterWaves.h"
 #include "VulkanRide.h"
+#include "VulkanScene.h"
 #include "VulkanSea.h"
 #include "VulkanSeaLife.h"
 #include "VulkanSun.h"
@@ -1311,6 +1312,28 @@ void checkOpenGlGlsl()
     std::filesystem::remove_all(folder, ignored);
 }
 
+void checkWorldDrops()
+{
+    auto scene = std::make_unique<VulkanScene>();
+    scene->dropStoneAt(-2325.5f, 1100.25f, 0.25f);
+    scene->dropStoneAt(-2310, 1110, 1);
+    scene->dropStoneAt(0, 0, 0);
+    const auto &drops = scene->pendingRipples();
+    const auto full = WaterWaves::stone(-2310, 1110);
+    expect(drops.size() == 2 && drops[0].x == -2325.5f && drops[0].z == 1100.25f &&
+               drops[0].strength == full.strength * 0.25f && drops[1].strength == full.strength,
+           "swimmer and stone retain world coordinates and strength without a camera");
+    WaterWaves::GridSchedule grid;
+    grid.setSleeps(true);
+    for (const auto &drop : drops)
+        grid.addDrop(drop);
+    grid.frame(0, -2320, 1100);
+    const auto step = grid.frame(0.05f, -2320, 1100);
+    expect(!grid.asleep() && step.drops.size() == 8 && step.drops[3] == full.strength * 0.25f &&
+               step.drops[7] == full.strength && step.drops[0] < step.drops[4],
+           "both world drops wake Blend on the translating grid");
+}
+
 // The numbers in kDetailWave and kDetailPhase (UnderwaterOptics.h) are the
 // twenty waves its rules give, worked out again here in float, as the
 // shaders worked them out before they were written down. No card needed.
@@ -1401,7 +1424,7 @@ void checkLayout()
         SeaGlsl::Program::Ssao,       SeaGlsl::Program::AoApply,   SeaGlsl::Program::Wet,
         SeaGlsl::Program::Materials};
     // the blocks' sizes as the shaders have them
-    const uint32_t sizes[] = {176, 880, 272, 32, 336, 80, 144, 176,
+    const uint32_t sizes[] = {176, 880, 288, 32, 336, 80, 144, 176,
                               16,  16,  96,  16, 144, 16, 368, 304};
     static_assert(sizeof(sizes) / sizeof(sizes[0]) == sizeof(programs) / sizeof(programs[0]),
                   "a size for each program");
@@ -1905,6 +1928,7 @@ int main(int argc, char **argv)
     checkShaders(writeShaders);
     checkOpenGlGlsl();
     checkDetailWaves();
+    checkWorldDrops();
     checkLayout();
     checkSeaData();
 
