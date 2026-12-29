@@ -165,6 +165,7 @@ add_library(RollerCoastersCore STATIC
     src/Render/Common/ClassicFrame.h
     src/Track/ControlPoint.H src/Track/ControlPoint.cpp
     src/Edit/ControlPointShape.h src/Edit/ControlPointShape.cpp
+    src/Edit/DroneBuilder.h src/Edit/DroneBuilder.cpp
     src/Edit/EditKeys.h src/Edit/EditKeys.cpp
     src/Edit/EditOverlay.h src/Edit/EditOverlay.cpp
     src/App/Folders.h src/App/Folders.cpp
@@ -204,6 +205,7 @@ add_library(RollerCoastersCore STATIC
     src/Perf/PerfOverlay.h src/Perf/PerfOverlay.cpp
     src/Perf/PerfStats.h src/Perf/PerfStats.cpp
     src/World/PixelArt.h src/World/PixelArt.cpp
+    src/Edit/PlayerController.h src/Edit/PlayerController.cpp
     src/Edit/PointEditor.h src/Edit/PointEditor.cpp
     src/Edit/SceneCameras.h src/Edit/SceneCameras.cpp src/Edit/SceneView.h
     src/Render/OpenGL/GlProgram.h src/Render/OpenGL/GlProgram.cpp

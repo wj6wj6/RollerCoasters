@@ -7,23 +7,40 @@
                   would go, laying and taking them away, and what they do to
                   the islands (JourneyBuild.cpp). The rules are JourneyGame's.
 
-                    Driving   W goes, S brakes (standing: back), A and D choose
-                              at a fork, R turns the train round where it
-                              stands; the mouse looks round, and the train
-                              goes on by itself. Left click lays rails from
-                              where its own end to where the crosshair points;
+                  One is in one Mode at a time: on the train (Ride), on foot
+                  (Foot), flying the engineering drone (Drone), or only looking
+                  round (Look). Drone and Look go back to where one's body is:
+                  the train, or on foot (m_afoot).
+
+                    Ride      W and S: the lever; X: hard brakes; A and D choose
+                              at a fork; C rolls freely; Shift: a rush of steam;
+                              H: the whistle; R turns the train round where it
+                              stands. The mouse looks round. Left click lays
+                              rails from where its own end to where the
+                              crosshair points, right click takes the last back;
                               F lets them follow the look by themselves
-                    B         out of the train and back: building anywhere,
-                              flying with the Fly camera's keys. Left click on
-                              rails or an anchor (their ends and forks) goes on
-                              from there, and the next one lays rails to where
-                              it points, or into the rails it points at. Right
-                              click takes away what is chosen and pointed at;
-                              elsewhere it lets go of it. Middle click chooses
-                              whatever it points at
+                              E steps off (slow, or at an anchor); Space, under
+                              way, jumps off with all the train's speed
+                    Foot      W A S D walk, Shift runs; Space jumps, and in the
+                              air opens the paraglider or puts it away
+                              (PlayerController). E at any rails the train can
+                              get to: aboard. R held calls the train to the
+                              nearest anchor, or brings a swimmer back there. F
+                              held shows an anchor, or the rails to it from the
+                              last one; let go, it is laid. B throws a stone into
+                              the water
+                    Tab       the drone, and back: W A S D, Space and Shift up
+                              and down, Ctrl faster, as far as the signal goes
+                              (DroneBuilder). Left click on rails or an anchor
+                              (their ends and forks) goes on from there, and the
+                              next one lays rails to where it points, or into the
+                              rails it points at. Right click takes away what is
+                              chosen and pointed at; elsewhere it lets go of it.
+                              Middle click chooses whatever it points at. (B
+                              does the same as Tab on the train)
                     Wheel     how high the new rails end
                     Ctrl+Z, Y undo and do again
-                    M         the map
+                    V, G, M   the view, looking round, the map; Esc: back
 
                   Where it has come to is kept (data/expedition.txt).
 
@@ -34,16 +51,19 @@
 *************************************************************************/
 #pragma once
 
+#include <future>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "Archipelago.h"
+#include "DroneBuilder.h"
 #include "EditOverlay.h"
 #include "JourneyGame.h"
 #include "JourneyMap.h"
 #include "JourneySound.h"
+#include "PlayerController.h"
 #include "SceneSettings.h"
 #include "SunLight.h"
 #include "TourAudio.h"
@@ -87,12 +107,13 @@ class JourneyPlay
     // True when used.
     bool key(const InputEvent &e);
     bool mouse(const InputEvent &e);
-    // Esc: out of the map, off building or flying. False: none of them is on,
-    // so it is the menu's.
+    // Esc: out of the map, back from the drone or from looking round, or no
+    // anchor after all. False: none of them, so it is the menu's.
     bool back();
     bool deeper() const // is one of them?
     {
-        return m_begun && (m_showsMap || m_laying || m_flying);
+        return m_begun &&
+               (m_showsMap || m_planting || m_mode == Mode::Drone || m_mode == Mode::Look);
     }
 
     // Over the scene, and over that.
@@ -107,8 +128,9 @@ class JourneyPlay
     {
         return m_game.wake();
     }
-    void light(LightingFrame &frame) const; // the small one on the train
-    // The one who gets on, while not in the train (after its parts).
+    void light(LightingFrame &frame) const; // the small one on the train, or in hand
+    // The one who gets on, while not in the train, and the player when they are
+    // seen (after its parts).
     void people(std::vector<TrainModel::Part> &parts) const;
     // The rails to draw: of a long line those round the train.
     const CTrack &shown() const
@@ -122,21 +144,32 @@ class JourneyPlay
     }
 
   private:
+    enum class Mode
+    {
+        Ride,
+        Foot,
+        Drone,
+        Look
+    };
     VulkanScene *scene() const;
     void begin();
-    void turn(int side); // the fork
-    void switchMode();   // building
-    void fly();          // looking round by itself
-    void leaveTrain();   // the camera, for one of them
-    void sitBack();      // the driving camera as it begins
-    void switchView();   // from behind the train, from its front
+    void turn(int side);  // the fork
+    void change(Mode to); // with the camera on its way there
+    Mode home() const     // where one's body is
+    {
+        return m_afoot ? Mode::Foot : Mode::Ride;
+    }
+    void sendDrone();  // and back
+    void lookRound();  // and back
+    void sitBack();    // the driving camera as it begins
+    void switchView(); // from behind the train, from its front; so on foot
     void say(const char *text, float seconds = 3.0f);
     void caption(int which);
     void demo(float seconds);
     void notice(); // what the game has news of
     void announce(const std::string &title, const std::string &under);
     void look(); // m_shape: the map's land
-    void keep(); // onto the disk
+    void keep(); // onto the disk, on a thread of its own
     // Out there, with the camera's own way of looking.
     void paintBeacon(EditOverlay::Painter &painter, const JourneyGame::Beacon &beacon) const;
     void layOutMarks(ui::Gui &gui) const;
@@ -148,17 +181,62 @@ class JourneyPlay
     float shines() const;
     bool measures() const; // are distances shown: for tests
     void moveCamera(float seconds);
+    void rideCamera(float seconds, const RailRoute::Place &middle);
+    void walkCamera(float seconds);
+    void lookBy(float dx, float dy); // the mouse, on foot and with the drone
+
+    // On foot
+    enum Held // keys
+    {
+        Ahead,
+        Back,
+        ToLeft,
+        ToRight,
+        Rise,
+        Sink,
+        Fast,
+        kHeld
+    };
+    static int heldBy(int key); // -1: none of them
+    void meetWorld();           // m_player's
+    bool step(int key);         // the keys on foot
+    void walk(float seconds);
+    void fly(float seconds); // the drone
+    void feelDeck(const Pnt3f &at);
+    bool standBeside(const Pnt3f &rails, const Pnt3f &forward, Pnt3f &feet);
+    void stepOff();
+    void jumpOff();
+    void afoot(); // the train is left standing
+    void board();
+    void call(); // the train; or back out of the water
+    void throwStone();
+    void ripple(float x, float z, float strength);
+    void paintGlider(EditOverlay::Painter &painter) const;
+    void paintThermals(EditOverlay::Painter &painter) const;
+    void paintSignal(EditOverlay::Painter &painter) const;
+    void layOutFoot(ui::Gui &gui) const;
+    void layOutDrone(ui::Gui &gui) const;
+    std::string keysLine() const;
     Pnt3f lampOnTrain() const;
     std::string help() const;
     void layOutBanner(ui::Gui &gui) const;
     void paintHalt(EditOverlay::Painter &painter) const;
 
     // Building (JourneyBuild.cpp)
-    void build();                        // left click
-    void lay();                          // m_plan
+    void build();       // left click
+    void lay();         // m_plan
+    bool builds() const // from m_from, not from the train's end
+    {
+        return m_mode == Mode::Drone || m_mode == Mode::Foot;
+    }
+    bool chooses() const // are anchors and rails marked, to be clicked?
+    {
+        return m_mode == Mode::Drone || m_planting;
+    }
+    void plant();                        // F let go
     void takeAway();                     // right click
     void pick();                         // middle click
-    void step(bool back);                // undo, or do again
+    void again(bool back);               // undo, or do again
     void raise(int steps);               // the wheel
     void railsChanged();                 // the land and the picture go with them
     void standRails();                   // the land makes way, and trestles
@@ -200,22 +278,45 @@ class JourneyPlay
     int m_railsLaid = -1;    // the route that m_Track is
     std::vector<int> m_near; // the rails in it
 
-    bool m_laying = false;
-    bool m_flying = false;            // only looking: the train goes on by itself
-    bool m_inside = false;            // seen from the train's front
-    float m_seat = 0.0f;              // ... 1: all of it
-    bool m_follows = false;           // the rails go where it looks, without a click
-    int m_byHand = 0;                 // pieces laid with a click
-    RailNetwork::Spot m_from, m_over; // chosen; and pointed at
-    float m_raise = 0.0f;             // the new rails' end over the ground
+    Mode m_mode = Mode::Ride;
+    bool m_afoot = false; // not on the train
+    // On foot, and the drone
+    PlayerController m_player;
+    std::vector<Pnt3f> m_deck; // the player's own rails near the feet: they carry
+    DroneBuilder m_drone;
+    std::vector<DroneBuilder::Stroke> m_edge; // of its signal, on the ground
+    Pnt3f m_edgeAt, m_edgeBody;               // ... as it was from there
+    int m_edgeOf = -1;                        // ... and of that net
+    float m_edgeWide = 0.0f;
+    RailLedger m_ledger;
+    TrainCall m_call;
+    std::vector<PlayerController::Thermal> m_thermals;
+    bool m_held[kHeld] = {};
+    float m_gaze = 0.0f, m_gazeUp = 0.0f; // where one looks (as m_heading)
+    float m_faces = 0.0f;                 // where the body does, seen from outside
+    float m_paces = 0.0f;                 // how far it has walked
+    bool m_behind = false;                // seen from behind
+    float m_behindBy = 0.0f;              // ... how far
+    float m_onFootFor = 0.0f;             // seconds, altogether
+    float m_calling = -1.0f;              // seconds R has been held; negative: is not
+    bool m_byRails = false;               // E would board
+    bool m_planting = false;              // F is held
+    int m_planted = -1;                   // the anchor set last on foot
+    bool m_inside = false;                // seen from the train's front
+    float m_seat = 0.0f;                  // ... 1: all of it
+    bool m_follows = false;               // the rails go where it looks, without a click
+    int m_byHand = 0;                     // pieces laid with a click
+    RailNetwork::Spot m_from, m_over;     // chosen; and pointed at
+    float m_raise = 0.0f;                 // the new rails' end over the ground
     RailNetwork::Plan m_plan;
-    Pnt3f m_target;             // where it points
-    bool m_points = false;      // ... at something
-    float m_looked = 0.0f;      // the way it looked when m_plan was made from afar
-    float m_aimedAt = 0.0f;     // and when
-    int m_aimed = -1;           // the net's version then
-    std::vector<Pnt3f> m_spark; // the way a light runs along
-    float m_sparked = 0.0f;     // ... how far
+    Pnt3f m_target;                // where it points
+    bool m_points = false;         // ... at something
+    const char *m_unfit = nullptr; // why no anchor can stand there by itself (null: it can)
+    float m_looked = 0.0f;         // the way it looked when m_plan was made from afar
+    float m_aimedAt = 0.0f;        // and when
+    int m_aimed = -1;              // the net's version then
+    std::vector<Pnt3f> m_spark;    // the way a light runs along
+    float m_sparked = 0.0f;        // ... how far
 
     // the cameras: where the picture is taken from now
     Pnt3f m_eye, m_forward = Pnt3f(0.0f, 0.0f, 1.0f);
@@ -246,6 +347,7 @@ class JourneyPlay
     std::vector<Cell> m_shape;
     bool m_kept = false; // there is a journey to go on with
     float m_keptAt = 0.0f;
+    std::future<void> m_keeping;
     int m_down = 0;        // the key held
     float m_driven = 0.0f; // seconds under way, since it was entered
     float m_puffed = 0.0f; // the engine's strokes, in puffs of steam
