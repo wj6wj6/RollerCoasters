@@ -117,7 +117,7 @@ Windows x64 的可選套件使用 [NVIDIA 官方 DLSS SDK](https://github.com/NV
 
 CMake 依序尋找 SDK，使用第一個檔案齊全的位置。Streamline 的 `ROLLERCOASTERS_SL_DIR` 與 `out/sl` 規則相同。
 
-1. CMake 變數 `ROLLERCOASTERS_NGX_DIR`，設成空字串會停用。
+1. CMake 變數 `ROLLERCOASTERS_NGX_DIR` 指定的其他資料夾。設成空字串會停用。
 2. 同名的環境變數。另外 clone 的資料夾可用它共用同一份 SDK。
 3. 目前資料夾的 `out/ngx`。
 4. 目前資料夾是 git worktree 時，主要 checkout 的 `out/ngx`。因此新 worktree 不必再放一份。

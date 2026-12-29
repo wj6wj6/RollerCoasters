@@ -10,12 +10,12 @@ constexpr const char *kNeedsImmediate = "Needs IMMEDIATE mode";
 #ifdef ROLLERCOASTERS_STREAMLINE
 #include "MatrixMath.h"
 #include "PerfStats.h"
+#include "VulkanDlss.h"
 #include "VulkanResources.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
 #include <windows.h>
 #include <sl.h>
 #include <sl_dlss_g.h>
@@ -39,16 +39,6 @@ constexpr auto colour = VK_IMAGE_ASPECT_COLOR_BIT;
 constexpr auto depthAspect = VK_IMAGE_ASPECT_DEPTH_BIT;
 const sl::ViewportHandle viewport{0};
 std::atomic<int> presentError{0};
-
-std::filesystem::path directory()
-{
-    std::wstring path(32768, L'\0');
-    const auto n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
-    if (!n || n >= path.size())
-        return {};
-    path.resize(n);
-    return std::filesystem::path(path).parent_path();
-}
 
 void message(sl::LogType type, const char *text)
 {
@@ -136,7 +126,7 @@ struct VulkanFrameGeneration::State
 
 bool VulkanFrameGeneration::installed()
 {
-    const auto dir = directory();
+    const auto dir = VulkanDlss::programFolder();
     std::error_code ec;
     if (dir.empty())
         return false;
@@ -154,7 +144,7 @@ void VulkanFrameGeneration::load()
     m_requested = true;
     if (!installed())
         return fail("Missing FG runtime");
-    const auto dir = directory();
+    const auto dir = VulkanDlss::programFolder();
     const auto path = dir / L"sl.interposer.dll";
     if (!sl::security::verifyEmbeddedSignature(path.c_str()))
         return fail("Invalid signature");

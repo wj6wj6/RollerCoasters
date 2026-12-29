@@ -2,6 +2,7 @@
 
 #include "VulkanResources.h"
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 
@@ -14,6 +15,10 @@ class VulkanDlss
                            const std::function<bool(const char *)> &offered);
     // What this copy of the program lacks for DLSS on any card, or nullptr.
     static const char *missing();
+#ifdef _WIN32
+    // The exe's folder, where NVIDIA's DLLs are; empty if it cannot be told.
+    static std::filesystem::path programFolder();
+#endif
     VulkanDlss();
     ~VulkanDlss();
     void stop();

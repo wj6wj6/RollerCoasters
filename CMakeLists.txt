@@ -326,54 +326,16 @@ if(ROLLERCOASTERS_BUILD_TESTS)
         PASS_REGULAR_EXPRESSION "RollerCoasters ${PROJECT_VERSION}" LABELS smoke)
 endif()
 
-# NVIDIA's SDKs are optional and stay out of source control, so a new git
-# worktree has none of its own. Look in the cache variable, the environment
-# variable of the same name, this checkout, then the worktree's main checkout.
-# An empty cache variable turns the SDK off. The further arguments are files
-# the build needs: a half-copied SDK is passed over.
-function(find_nvidia_sdk result variable folder)
-    set(${result} "" PARENT_SCOPE)
-    if("${${variable}}" STREQUAL "")
-        message(STATUS "${variable} is empty: building without it")
-        return()
-    endif()
-    set(roots "${${variable}}" "$ENV{${variable}}" "${PROJECT_SOURCE_DIR}/out/${folder}")
-    # A linked worktree's .git is a file: "gitdir: <main>/.git/worktrees/<name>"
-    if(EXISTS "${PROJECT_SOURCE_DIR}/.git" AND NOT IS_DIRECTORY "${PROJECT_SOURCE_DIR}/.git")
-        file(READ "${PROJECT_SOURCE_DIR}/.git" link)
-        if(link MATCHES "gitdir: ([^\r\n]+)/\\.git/worktrees/")
-            get_filename_component(main "${CMAKE_MATCH_1}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
-            list(APPEND roots "${main}/out/${folder}")
-        endif()
-    endif()
-    list(REMOVE_ITEM roots "")
-    list(REMOVE_DUPLICATES roots)
-    foreach(root IN LISTS roots)
-        file(TO_CMAKE_PATH "${root}" root)
-        set(complete ON)
-        foreach(file IN LISTS ARGN)
-            if(NOT EXISTS "${root}/${file}")
-                set(complete OFF)
-            endif()
-        endforeach()
-        if(complete)
-            message(STATUS "${variable}: using ${root}")
-            set(${result} "${root}" PARENT_SCOPE)
-            return()
-        endif()
-    endforeach()
-    list(JOIN roots "\n  " searched)
-    message(WARNING "No complete SDK for ${variable}: the game is built without what it "
-        "provides (ngx: DLSS, sl: Frame Generation). See docs/operations.md. Searched:\n  ${searched}")
-endfunction()
-
+# NVIDIA's SDKs are optional and stay out of source control.
+include(src/NvidiaSdk.cmake)
 set(ROLLERCOASTERS_NGX_DIR "${PROJECT_SOURCE_DIR}/out/ngx" CACHE PATH "Root of NVIDIA/DLSS")
 if(WIN32)
     find_nvidia_sdk(ngx_dir ROLLERCOASTERS_NGX_DIR ngx
         include/nvsdk_ngx_helpers_vk.h
         lib/Windows_x86_64/x64/nvsdk_ngx_d.lib
         lib/Windows_x86_64/x64/nvsdk_ngx_d_dbg.lib
-        lib/Windows_x86_64/rel/nvngx_dlss.dll)
+        lib/Windows_x86_64/rel/nvngx_dlss.dll
+        LICENSE.txt)
 endif()
 if(ngx_dir)
     set(ngx_lib "${ngx_dir}/lib/Windows_x86_64")
@@ -390,9 +352,11 @@ if(ngx_dir)
 
     # Optional, dynamically loaded only on request. Ship signed production plugins only.
     set(ROLLERCOASTERS_SL_DIR "${PROJECT_SOURCE_DIR}/out/sl" CACHE PATH "Streamline SDK 2.14.16")
+    set(sl_files sl.interposer.dll sl.common.dll sl.dlss_g.dll sl.reflex.dll sl.pcl.dll
+        nvngx_dlssg.dll NvLowLatencyVk.dll reflex.license.txt nvngx_dlss.license.txt)
+    list(TRANSFORM sl_files PREPEND "bin/x64/")
     find_nvidia_sdk(sl_dir ROLLERCOASTERS_SL_DIR sl
-        include/sl_dlss_g.h
-        bin/x64/sl.interposer.dll)
+        include/sl_dlss_g.h ${sl_files} license.txt 3rd-party-licenses.md)
     if(sl_dir)
         set_source_files_properties(src/Render/Vulkan/VulkanFrameGeneration.cpp PROPERTIES
             COMPILE_DEFINITIONS ROLLERCOASTERS_STREAMLINE)
@@ -409,10 +373,7 @@ if(ngx_dir)
         file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/fgsync/FgSync.json" INPUT "${fg_manifest}")
         install(TARGETS RollerCoastersFgSync DESTINATION fgsync)
         install(FILES "${fg_manifest}" DESTINATION fgsync)
-        set(sl_bin "${sl_dir}/bin/x64")
-        set(sl_files sl.interposer.dll sl.common.dll sl.dlss_g.dll sl.reflex.dll sl.pcl.dll
-            nvngx_dlssg.dll NvLowLatencyVk.dll reflex.license.txt nvngx_dlss.license.txt)
-        list(TRANSFORM sl_files PREPEND "${sl_bin}/")
+        list(TRANSFORM sl_files PREPEND "${sl_dir}/")
         add_custom_command(TARGET RollerCoasters POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${sl_files} "$<TARGET_FILE_DIR:RollerCoasters>"
             VERBATIM)

@@ -2,6 +2,20 @@
 
 #include <cstdio>
 
+#ifdef _WIN32
+#include <windows.h>
+
+std::filesystem::path VulkanDlss::programFolder()
+{
+    std::wstring path(32768, L'\0');
+    const auto n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (!n || n >= path.size())
+        return {};
+    path.resize(n);
+    return std::filesystem::path(path).parent_path();
+}
+#endif
+
 #ifdef ROLLERCOASTERS_NGX
 #include "BlockMesh.h"
 #include "MatrixMath.h"
@@ -14,7 +28,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
 
 using namespace VulkanResources;
 namespace
@@ -62,10 +75,14 @@ std::string reason(const char *step, NVSDK_NGX_Result result)
 
 const char *VulkanDlss::missing()
 {
-    // NGX loads it from the exe's folder, which main() made the current one.
-    std::error_code error;
-    return std::filesystem::is_regular_file("nvngx_dlss.dll", error) ? nullptr
-                                                                     : "nvngx_dlss.dll missing";
+    // (asked once: the menu calls this every frame)
+    static const bool found = [] {
+        const auto folder = programFolder();
+        std::error_code error;
+        return !folder.empty() &&
+               std::filesystem::is_regular_file(folder / "nvngx_dlss.dll", error);
+    }();
+    return found ? nullptr : "nvngx_dlss.dll missing";
 }
 
 bool VulkanDlss::extensions(VkInstance instance, VkPhysicalDevice gpu,
