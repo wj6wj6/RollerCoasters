@@ -1745,7 +1745,7 @@ void JourneyPlay::layOut(ui::Gui &gui) const
         snprintf(text, sizeof(text), "Flying    speed %d    at %d %d %d",
                  static_cast<int>(lroundf(fly.speed())), static_cast<int>(lroundf(m_eye.x)),
                  static_cast<int>(lroundf(m_eye.y)), static_cast<int>(lroundf(m_eye.z)));
-        gui.text(cx, bottom - 58, text, {255, 220, 150, 255}, ui::Align::Center);
+        gui.text(cx, bottom - 24, text, {255, 220, 150, 255}, ui::Align::Center);
         gui.text(cx, bottom - 47,
                  "W A S D   E Q: up, down   Wheel: speed   M: map   G: back to the train",
                  {220, 220, 220, 210}, ui::Align::Center);
