@@ -461,14 +461,21 @@ class JourneyGame
     struct SeaLamp
     {
         Pnt3f at;
-        float since = -1.0f; // seconds it has burnt; negative: dark
+        float since = -1.0f;  // seconds it has burnt; negative: dark
+        unsigned int gap = 0; // Archipelago::SeaLamp::gap
     };
-    void setSeaLamps(const std::vector<Pnt3f> &places); // after start()
+    void setSeaLamps(std::vector<SeaLamp> lamps); // after start()
     const std::vector<SeaLamp> &seaLamps() const
     {
         return m_seaLamps;
     }
-    int seaLampsLit() const;
+    // One on an old bridge that is broken has gone with it.
+    bool stands(const SeaLamp &lamp) const
+    {
+        return lamp.gap == 0 || m_era.intactOldBridges();
+    }
+    int seaLampsStanding() const;
+    int seaLampsLit() const; // of those
     // How far the train's light reaches over the sea.
     float reach() const
     {

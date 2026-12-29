@@ -315,6 +315,8 @@ void JourneyHud::paintLamps(EditOverlay::Painter &painter, const View &v) const
     const bool past = v.game.era().intactOldBridges() && v.cutscene.playing();
     for (const JourneyGame::SeaLamp &small : v.game.seaLamps())
     {
+        if ((small.gap & v.bridgeBreaks) != 0) // (gone with its bridge)
+            continue;
         const float since = past ? 100.0f : small.since;
         if (since < 0.0f)
             glow(painter, small.at, v.sizeAt(small.at, 7.0f), 0.30f * dim, 0.45f, 0.70f, 0.95f);
@@ -532,7 +534,7 @@ void JourneyHud::paintEchoes(EditOverlay::Painter &painter, const View &v) const
 
 void JourneyHud::paint(EditOverlay::Painter &painter, const View &v) const
 {
-    paintSky(painter, v);
+    paintBeam(painter, v);
     paintLamps(painter, v);
     painter.inWorld(0.0f);
     paintSteam(painter, v);
@@ -553,64 +555,10 @@ void JourneyHud::paint(EditOverlay::Painter &painter, const View &v) const
     }
 }
 
-// The northern lights over a sky that has cleared, at night: curtains far off
-// that whatever stands before them hides. And the observatory's light, turning.
-void JourneyHud::paintSky(EditOverlay::Painter &painter, const View &v) const
+// The observatory's light, turning. (The northern lights are the renderer's:
+// VulkanScene::setEraLook().)
+void JourneyHud::paintBeam(EditOverlay::Painter &painter, const View &v) const
 {
-    painter.inWorld(0.0f);
-    const float night = smooth(18.8f, 20.6f, v.hour) + 1.0f - smooth(4.0f, 5.4f, v.hour);
-    const float aurora = v.game.expedition() || v.cutscene.playing()
-                             ? night * v.cutscene.weather(v.game).aurora
-                             : 0.0f;
-    if (aurora > 0.01f && v.eye.y > PlayerController::kSea)
-    {
-        constexpr int kCurtains = 3, kFolds = 72, kSteps = 5;
-        constexpr float kAway = 4200.0f;
-        for (int c = 0; c < kCurtains; ++c)
-        {
-            const auto curtain = static_cast<float>(c);
-            const float away = kAway - 350.0f * curtain;
-            const auto foot = [&](int i, float &x, float &z, float &low, float &shines) {
-                // (each over a good half of the sky, the next further round)
-                const float t = static_cast<float>(i) / kFolds;
-                const float turns = -1.5708f + (t - 0.5f) * 3.8f + 2.0944f * curtain +
-                                    0.045f * sinf(9.0f * t + 0.21f * m_time + 2.0f * curtain) +
-                                    0.018f * sinf(31.0f * t - 0.34f * m_time);
-                x = v.eye.x + away * cosf(turns);
-                z = v.eye.z + away * sinf(turns);
-                low = v.eye.y + 620.0f + 160.0f * curtain +
-                      170.0f * sinf(5.0f * t + 0.12f * m_time + curtain);
-                shines = smooth(0.0f, 0.18f, t) * smooth(1.0f, 0.82f, t) *
-                         (0.55f + 0.45f * sinf(23.0f * t + 0.5f * m_time + 4.0f * curtain));
-            };
-            float ax = 0.0f, az = 0.0f, alow = 0.0f, as = 0.0f;
-            foot(0, ax, az, alow, as);
-            for (int i = 1; i <= kFolds; ++i)
-            {
-                float bx = 0.0f, bz = 0.0f, blow = 0.0f, bs = 0.0f;
-                foot(i, bx, bz, blow, bs);
-                for (int k = 0; k < kSteps; ++k)
-                {
-                    // green at the hem, violet and gone at the top
-                    const float in = static_cast<float>(k) / kSteps;
-                    const float low = 900.0f * in * in, high = 900.0f * (in + 0.2f) * (in + 0.2f);
-                    const float corners[4][3] = {{ax, alow + low, az},
-                                                 {bx, blow + low, bz},
-                                                 {bx, blow + high, bz},
-                                                 {ax, alow + high, az}};
-                    painter.polygon(corners, 4,
-                                    EditOverlay::colour(0.25f + 0.40f * in, 1.0f - 0.55f * in,
-                                                        0.62f + 0.33f * in,
-                                                        0.46f * (1.0f - in) * (1.0f - in) * 0.5f *
-                                                            (as + bs) * aurora));
-                }
-                ax = bx;
-                az = bz;
-                alow = blow;
-                as = bs;
-            }
-        }
-    }
     const ExpeditionCutscene::Beam &beam = v.cutscene.beam();
     if (beam.strength <= 0.0f)
         return;

@@ -237,8 +237,12 @@ void JourneyPlay::leave()
     m_cutscene.stop();
     TrainModel::setVehicles(TrainModel::PlacementCache::kVehicleCount);
     TrainModel::setSeated(TrainModel::kAllSeated);
-    if (Archipelago *const isles = scene() ? scene()->archipelago() : nullptr)
-        isles->lighting = Archipelago::Lighting();
+    if (VulkanScene *const world = scene())
+    {
+        world->setEraLook(EraLayer::Look(), 0.0f, 0.0f, 0.0f, 0.0f, false);
+        if (Archipelago *const isles = world->archipelago())
+            isles->setBridgeBreaks(0);
+    }
     TrainView &view = *m_tw.trainView;
     view.setMouseCaptured(false);
     view.cameras.noHold();
@@ -497,6 +501,8 @@ JourneyHud::View JourneyPlay::view() const
     v.spark = &m_spark;
     v.sparked = m_sparked;
     v.edge = &m_edge;
+    if (const Archipelago *const isles = scene() ? scene()->archipelago() : nullptr)
+        v.bridgeBreaks = isles->bridgeBreaks();
     return v;
 }
 
@@ -631,7 +637,7 @@ void JourneyPlay::play(float seconds)
         snprintf(text, sizeof(text),
                  now == 1 ? "A sea lamp wakes!  A bright train reaches further.   %d / %d"
                           : "Sea lamp   %d / %d",
-                 now, static_cast<int>(m_game.seaLamps().size()));
+                 now, m_game.seaLampsStanding());
         m_hud.say(text);
     }
     if (m_game.pouring() && !m_wasPouring && m_game.light() > 0.1f)
@@ -858,28 +864,33 @@ void JourneyPlay::showTrain()
     TrainModel::setSeated(TrainModel::kAllSeated);
 }
 
-// The hour, the rain, and how much of each town is awake.
+// The hour, the weather, how much of each town is awake, and which of the old
+// bridges stand.
 void JourneyPlay::showWorld()
 {
     SceneSettings &s = m_tw.settings;
     s.timeOfDay = hour();
     const bool old = !m_game.expedition() && !m_cutscene.playing();
     s.rain = !old && m_cutscene.weather(m_game).rain > kRains;
-    Archipelago *const isles = scene() ? scene()->archipelago() : nullptr;
+    VulkanScene *const world = scene();
+    Archipelago *const isles = world ? world->archipelago() : nullptr;
     if (!isles)
         return;
     if (old) // (the first journeys know no ages)
     {
-        isles->lighting = Archipelago::Lighting();
+        world->setEraLook(EraLayer::Look(), 0.0f, 0.0f, 0.0f, 0.0f, false);
+        isles->setBridgeBreaks(0);
         return;
     }
-    const EraLayer::Look &look = m_game.era().look();
-    for (size_t i = 0; i < isles->lighting.regionGlow.size(); ++i)
-        isles->lighting.regionGlow[i] = look.windowGlow[i];
+    const Expedition::Weather sky = m_cutscene.weather(m_game);
+    world->setEraLook(m_game.era().look(), sky.rain, sky.fog, sky.clouds, sky.aurora, true);
     // (by day a lit pane is hardly brighter than the sky in it)
     const float night =
         1.0f - smooth(5.6f, 8.0f, s.timeOfDay) * (1.0f - smooth(16.6f, 19.0f, s.timeOfDay));
-    isles->lighting.windowEmission = 0.12f + 0.78f * night;
+    isles->lighting.windowEmission *= 0.12f + 0.78f * night;
+    // A mended crossing stays open: the player's rails bring a trestle of their
+    // own, by a way of their own, and the old piers would stand in it.
+    isles->setBridgeBreaks(m_game.era().intactOldBridges() ? 0 : Archipelago::kWeathered);
 }
 
 // (Making the text takes longer than a frame may: from a copy of the game, whose
@@ -1390,29 +1401,16 @@ void JourneyPlay::throwStone()
     const float away = sight(at);
     if (!scene() || away < 0.0f || away > kStoneReach || at.y >= 0.0f)
         return;
-    scene()->dropStone(-1.0, -1.0); // (the middle of the picture)
+    scene()->dropStoneAt(at.x, at.z, 1.0f);
     if (m_game.expedition())
         m_game.progress().splash(WaterWaves::stone(at.x, at.z));
 }
 
-// The sea takes a drop where a pixel meets it: that of the place, or, looking
-// level out of one's own eyes, a little further on.
+// Whoever swims stirs the sea, a stroke about a quarter as much as a stone.
 void JourneyPlay::ripple(float x, float z, float strength)
 {
-    const TransformGizmo::Camera *const camera = m_tw.trainView->cameras.lastCamera();
-    if (!camera || !scene() || strength < 0.1f)
-        return;
-    std::vector<ui::Vertex> none;
-    const EditOverlay::Painter eye(*camera, none);
-    for (const float on : {0.0f, 7.0f})
-    {
-        const float p[3] = {x + on * cosf(m_gaze), PlayerController::kSea, z + on * sinf(m_gaze)};
-        float px = 0.0f, py = 0.0f;
-        if (!eye.toScreen(p, px, py) || !eye.inWindow(px, py))
-            continue;
-        scene()->dropStone(px, py);
-        return;
-    }
+    if (scene())
+        scene()->dropStoneAt(x, z, strength);
 }
 
 int JourneyPlay::heldBy(int key)

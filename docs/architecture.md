@@ -79,6 +79,7 @@ flowchart LR
     Menu -->|Light the Archipelago| Journey[JourneyPlay / 點亮群島的按鍵、鏡頭與存檔]
     Window -->|每幀 advance、按鍵與滑鼠先給它| Journey
     Journey --> JGame[JourneyGame / 車速、小光、大燈與找到的地方]
+    Journey -->|每幀的時代與天氣 setEraLook、漣漪| VkScene
     Journey -->|每幀一份 View| JHud[JourneyHud / 說明、儀表、地圖、懷錶與世界裡的光]
     Journey --> JScene[ExpeditionCutscene / 開場、重逢、終章的時間、鏡頭與換軌道]
     JScene -->|lead、place、時代與聲部| JGame
@@ -94,7 +95,7 @@ flowchart LR
     JRoute --> JNet
     JRoute -->|列車前後一段的控制點| Track
     JNet -->|地面與建築| Isles[Archipelago / 6,400 單位的海與七個區域，遠近五級]
-    Journey -->|挖開與放回軌道的淨空| Isles
+    Journey -->|挖開與放回軌道的淨空、斷橋的遮罩| Isles
     Isles --> Land
     VkScene -->|選鏡頭附近的小塊| Isles
     VkScene -->|串流：放上與放掉小塊| VkTerrain
@@ -338,11 +339,11 @@ flowchart LR
 | `src/Track/RailRoute.h/.cpp` | 列車在軌道網上走的路：身後 110、前方 520 單位的軌道段排成一條，交給 `CTrack`。前方的岔路（`fork()`）用 `choose()` 選，沒選過就走最直的，記得上次選的；倒車退回岔口前可以重選；`turnRound()` 原地調頭；軌道改了以後找回列車原本的位置。 |
 | `src/Track/JourneyGame.h/.cpp` | 點亮群島的規則，不需視窗：鋪、拆、復原與重做（列車壓著的軌道不能動）；坡度決定車速，車速決定小光亮度，光照到海燈、流進附近的大燈（`Beacon`），經過有名字的地方就算找到（`Find`）；`save()`／`load()` 把整趟與軌道網寫成文字；油門分段（`faster()`／`slower()`）、滑行（`coast()`）、用蒸汽衝刺（`rush()`）與汽笛（`whistle()`）；遠征裡列車停在旅人的車站，讓他上車（`reunitingFor()` 的秒數決定礦車與人的動作），一人一節車；`Body` 是人在列車、步行、游泳或滑翔，下車時地方、燈與醒來的地跟著人走，沒有人的列車煞車停住，只有 `rollIn()` 叫得動；`step()` 說下一件該做的事，`wake()` 給畫面哪裡亮著，`hour()` 給天亮；`place()` 只移動列車，其他都不變。`JourneyCheck` 測試。 |
 | `src/Track/ExpeditionPuzzles.h/.cpp` | 遠征的收集與謎題，不需視窗：五位旅人的藍圖（`Blueprints`）與加總後的能力（`abilities()`）、沙盒、兩座潮汐閘門（`TideGate`，吃 `WaterWaves::Drop`）、懷錶與限時景色、天氣、票券與剪貼簿；`Progress` 全部存讀。`JourneyGame::setExpedition()` 才會用到，`allowed()` 依它決定能鋪什麼。 |
-| `src/World/EraLayer.h/.cpp` | 遠征的三個時代，只有數字：每個區域的窗光、煙、機械速度與植被（`look()`），過去到荒廢在隧道最暗時換（`beginTunnelTransition()`、`takeFlip()`），列車到站後 7 秒甦醒，五座舊橋斷或修好。畫面還沒有讀它。 |
+| `src/World/EraLayer.h/.cpp` | 遠征的三個時代，只有數字：每個區域的窗光、煙、機械速度與植被（`look()`），過去到荒廢在隧道最暗時換（`beginTunnelTransition()`、`takeFlip()`），列車到站後 7 秒甦醒，五座舊橋斷或修好。`JourneyPlay::showWorld()` 每幀把 `look()` 交給 `VulkanScene::setEraLook()`。 |
 | `src/Track/JourneyWake.h/.cpp` | 整張地圖醒了多少：1,024×1,024 的一張圖，列車的光一路塗上去，不會退掉。合成時由 `tonemap.frag` 讀，`M` 的地圖與「亮了多少」也用它。 |
 | `src/Track/JourneySound.h/.cpp` | 點亮群島的聲音，由 `TourAudio::Player` 播放：熄滅時稀疏、點亮後完整的一段旋律，車輪、風聲與鐘聲，全部即時合成。遠征改播六層配樂，一位旅人一種樂器（`setAboard()`），各自淡入淡出。 |
-| `src/App/JourneyPlay.h/.cpp`、`JourneyBuild.cpp` | 點亮群島的前端：進出這個世界時保存與還原設定，按鍵、鏡頭（`SceneCameras::hold()`）、站著與上車的人，以及 `--journey` 的自動玩家。一次只有一個 `Mode`：`Ride`、`Foot`、`Drone`、`Look`；後兩個結束時回到人所在的地方（`m_afoot`），`Esc` 先退出它們與地圖（`back()`），演出中按住則跳過（`escape()`）。每幀 `play()` 走規則或演出，`comeUpon()` 把票券與景色交給 HUD，`showWorld()` 把時代的窗光、時刻與雨寫進場景。存檔由另一條執行緒從遊戲的副本寫出。`JourneyBuild.cpp` 是鋪軌：準星指到的錨點、軌道或落點，預覽先過 `JourneyGame::allowed()` 與無人機的訊號（`judge()`），鋪與拆，挖開與放回地形。 |
-| `src/App/JourneyHud.h/.cpp` | 點亮群島寫在畫面上與標在世界裡的東西，不需視窗：說明、按鍵、橫幅、卡片、儀表、地圖、懷錶、片名，與大燈、蒸汽、滑翔傘、浮標、回聲、極光與天文台的光束。只讀 `JourneyPlay` 每幀給的 `View`；文字以 `wrapped()` 折行，320×240 單位的最小介面也放得下。 |
+| `src/App/JourneyPlay.h/.cpp`、`JourneyBuild.cpp` | 點亮群島的前端：進出這個世界時保存與還原設定，按鍵、鏡頭（`SceneCameras::hold()`）、站著與上車的人，以及 `--journey` 的自動玩家。一次只有一個 `Mode`：`Ride`、`Foot`、`Drone`、`Look`；後兩個結束時回到人所在的地方（`m_afoot`），`Esc` 先退出它們與地圖（`back()`），演出中按住則跳過（`escape()`）。每幀 `play()` 走規則或演出，`comeUpon()` 把票券與景色交給 HUD，`showWorld()` 把時刻寫進設定，把時代與天氣交給 `VulkanScene::setEraLook()`、斷橋交給 `Archipelago::setBridgeBreaks()`；舊旅程與離開時兩者都還原。存檔由另一條執行緒從遊戲的副本寫出。`JourneyBuild.cpp` 是鋪軌：準星指到的錨點、軌道或落點，預覽先過 `JourneyGame::allowed()` 與無人機的訊號（`judge()`），鋪與拆，挖開與放回地形。 |
+| `src/App/JourneyHud.h/.cpp` | 點亮群島寫在畫面上與標在世界裡的東西，不需視窗：說明、按鍵、橫幅、卡片、儀表、地圖、懷錶、片名，與大燈、蒸汽、滑翔傘、浮標、回聲與天文台的光束（極光由 `VulkanScene` 調色）。只讀 `JourneyPlay` 每幀給的 `View`；文字以 `wrapped()` 折行，320×240 單位的最小介面也放得下。 |
 | `src/App/ExpeditionCutscene.h/.cpp` | 遠征只能看的部分，不需視窗：185 秒的開場（滿載的昔日、隧道裡換成荒廢的軌道、獨自停在斷橋前）、重逢時的鏡頭與往回跑的光、90 秒的終章。用 `lead()` 沿 `RailWay` 開車、轉時代、排聲部、給鏡頭與光；按住就跳到同一個結尾。`ExpeditionPlayCheck` 測試。 |
 | `src/Edit/PlayerController.h/.cpp` | 點亮群島裡走路的人（純計算，不需視窗）：在方塊之間走、跑、跳、自動上一格、抓邊爬上一格；滑翔傘的下沉、俯衝、減速、轉向與熱氣流（`Thermal`）；浮在水面游泳並用 callback 攪動水面；跳車時帶著列車的速度。世界只透過 `World` 的函式得知。`PlayerControllerCheck` 測試。 |
 | `src/Edit/DroneBuilder.h/.cpp` | 工程無人機（純計算）：訊號範圍是人與每個連通錨點周圍的圓（半徑 160，升級到 280）的聯集，靠近邊緣時平順減速；範圍輪廓、預覽的綠黃紅、超出訊號的原因。`RailLedger` 記鋪了與退回多少軌道（全額退回）；`TrainCall` 把列車叫到最近的錨點或放到指定的軌道上。`DroneBuilderCheck` 測試。 |

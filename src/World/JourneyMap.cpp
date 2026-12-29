@@ -267,10 +267,10 @@ void JourneyMap::begin(JourneyGame &game, const RailNetwork::Land &land,
         return isles;
     }();
     game.setIsles([](float x, float z) { return kIsles.isleAt(x, z); });
-    std::vector<Pnt3f> lamps;
+    std::vector<JourneyGame::SeaLamp> lamps;
     for (const Archipelago::SeaLamp &lamp : Archipelago::seaLamps())
-        lamps.emplace_back(lamp.at[0], lamp.at[1], lamp.at[2]);
-    game.setSeaLamps(lamps);
+        lamps.push_back({Pnt3f(lamp.at[0], lamp.at[1], lamp.at[2]), -1.0f, lamp.gap});
+    game.setSeaLamps(std::move(lamps));
 }
 
 bool JourneyMap::change(JourneyGame &game, RealmRails::Network network)

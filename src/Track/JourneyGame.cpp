@@ -150,11 +150,9 @@ void JourneyGame::askWhich()
     m_at = which;
 }
 
-void JourneyGame::setSeaLamps(const std::vector<Pnt3f> &places)
+void JourneyGame::setSeaLamps(std::vector<SeaLamp> lamps)
 {
-    m_seaLamps.clear();
-    for (const Pnt3f &at : places)
-        m_seaLamps.push_back({at});
+    m_seaLamps = std::move(lamps);
 }
 
 void JourneyGame::setBody(const Body &body)
@@ -213,10 +211,17 @@ bool JourneyGame::turnRound()
     return true;
 }
 
-int JourneyGame::seaLampsLit() const
+int JourneyGame::seaLampsStanding() const
 {
     return static_cast<int>(std::count_if(m_seaLamps.begin(), m_seaLamps.end(),
-                                          [](const SeaLamp &lamp) { return lamp.since >= 0.0f; }));
+                                          [this](const SeaLamp &lamp) { return stands(lamp); }));
+}
+
+int JourneyGame::seaLampsLit() const
+{
+    return static_cast<int>(
+        std::count_if(m_seaLamps.begin(), m_seaLamps.end(),
+                      [this](const SeaLamp &lamp) { return lamp.since >= 0.0f && stands(lamp); }));
 }
 
 void JourneyGame::wakeSeaLamps(float seconds)
@@ -227,7 +232,7 @@ void JourneyGame::wakeSeaLamps(float seconds)
     for (SeaLamp &lamp : m_seaLamps)
         if (lamp.since >= 0.0f)
             lamp.since += seconds;
-        else if (m_light > 0.1f &&
+        else if (m_light > 0.1f && stands(lamp) &&
                  (lamp.at.x - at.x) * (lamp.at.x - at.x) + (lamp.at.z - at.z) * (lamp.at.z - at.z) <
                      reach() * reach())
             lamp.since = 0.0f;
@@ -444,7 +449,8 @@ bool JourneyGame::whistle()
     m_whistled = 0.0f;
     const Pnt3f at = front().at;
     for (SeaLamp &lamp : m_seaLamps)
-        if (lamp.since < 0.0f && hypotf(lamp.at.x - at.x, lamp.at.z - at.z) < kHeard)
+        if (lamp.since < 0.0f && stands(lamp) &&
+            hypotf(lamp.at.x - at.x, lamp.at.z - at.z) < kHeard)
             lamp.since = 0.0f;
     return true;
 }

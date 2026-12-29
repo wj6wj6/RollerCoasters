@@ -348,7 +348,7 @@ void keeps()
     place.at = place.mark = Pnt3f(120.0f, 7.0f, 20.0f);
     place.name = "Found";
     game.setFinds({place});
-    game.setSeaLamps({Pnt3f(360.0f, 0.0f, 10.0f)}); // (it takes some speed)
+    game.setSeaLamps({{Pnt3f(360.0f, 0.0f, 10.0f)}}); // (it takes some speed)
     game.go();
     for (float t = 0.0f; t < 6.0f; t += kFrame)
         game.advance(kFrame);

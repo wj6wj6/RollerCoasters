@@ -79,6 +79,7 @@ class JourneyHud
         float sparked = 0.0f;                      // ... how far
         // where the drone's signal ends, on the ground
         const std::vector<DroneBuilder::Stroke> *edge = nullptr;
+        unsigned int bridgeBreaks = 0; // Archipelago's: no lamps where they are open
 
         float sizeAt(const Pnt3f &p, float units) const; // in pixels
         // How strong a light looks: by day much less than in the dark.
@@ -139,7 +140,7 @@ class JourneyHud
     void paintLamps(EditOverlay::Painter &painter, const View &v) const;
     void paintBeacon(EditOverlay::Painter &painter, const View &v,
                      const JourneyGame::Beacon &beacon) const;
-    void paintSky(EditOverlay::Painter &painter, const View &v) const;
+    void paintBeam(EditOverlay::Painter &painter, const View &v) const;
     void paintSteam(EditOverlay::Painter &painter, const View &v) const;
     void paintGlider(EditOverlay::Painter &painter, const View &v) const;
     void paintThermals(EditOverlay::Painter &painter, const View &v) const;

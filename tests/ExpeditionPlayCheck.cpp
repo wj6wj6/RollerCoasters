@@ -667,6 +667,53 @@ void checkSandbox()
            "and off again it is as before");
 }
 
+// The small lamps on the old bridges go with them: no glow in the air over a
+// gap, and no train wakes one.
+void checkSeaLamps()
+{
+    JourneyGame intact, broken;
+    JourneyMap::begin(intact, land());
+    JourneyMap::begin(broken, land(), RealmRails::WEATHERED);
+    const int all = static_cast<int>(intact.seaLamps().size());
+    const int gone = static_cast<int>(
+        std::count_if(intact.seaLamps().begin(), intact.seaLamps().end(),
+                      [](const JourneyGame::SeaLamp &lamp) { return lamp.gap != 0; }));
+    expect(gone > 0 && intact.seaLampsStanding() == all && broken.seaLampsStanding() == all - gone,
+           "only those on the bridges are gone");
+    broken.era().setRepaired(RealmRails::HARBOUR_BRIDGE, true);
+    expect(broken.seaLampsStanding() == all - gone, "the player's own bridge does not bring them");
+    broken.era().setRepaired(RealmRails::HARBOUR_BRIDGE, false);
+
+    // the whole map from far above, so that every light is in the picture
+    TransformGizmo::Camera camera{};
+    for (int i = 0; i < 4; ++i)
+        camera.projection[5 * i] = camera.view[5 * i] = 1.0;
+    camera.projection[0] = camera.projection[5] = camera.projection[10] = 1.0e-4;
+    camera.viewport[2] = 640;
+    camera.viewport[3] = 480;
+    PlayerController player;
+    DroneBuilder drone;
+    RailLedger ledger;
+    ExpeditionCutscene none;
+    RailNetwork::Plan plan;
+    JourneyHud hud;
+    hud.reset();
+    const auto drawn = [&](unsigned int breaks) {
+        JourneyHud::View view{broken, player, drone, ledger, none, plan};
+        view.camera = &camera;
+        view.bridgeBreaks = breaks;
+        std::vector<ui::Vertex> shapes;
+        EditOverlay::Painter painter(camera, shapes);
+        hud.paint(painter, view);
+        return shapes.size();
+    };
+    const size_t whole = drawn(0), harbour = drawn(1u << RealmRails::HARBOUR_BRIDGE),
+                 weathered = drawn(Archipelago::kWeathered);
+    std::printf("%d of %d sea lamps are gone with their bridges, %d of %d triangles\n", gone, all,
+                static_cast<int>(whole - weathered) / 3, static_cast<int>(whole) / 3);
+    expect(harbour < whole && weathered < harbour, "nor does anything glow where they were");
+}
+
 //************************************************************************
 //
 // * What is written
@@ -760,6 +807,7 @@ int main()
     checkKept();
     checkUnmanned();
     checkSandbox();
+    checkSeaLamps();
     checkHud();
     if (failures)
         std::printf("%d failures\n", failures);
