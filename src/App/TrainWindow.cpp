@@ -669,8 +669,41 @@ void TrainWindow::layOutInterface()
     if (trainView->frameShowsScene && showClock < 0)
         gui.shapes(trainView->m_editOverlay);
     // The Auto Ride's story, part of the show: in its pictures too.
-    if (trainView->frameShowsScene && showClock >= 0 && !menu.hudHidden)
-        drawCaption(gui);
+    if (trainView->frameShowsScene && showClock >= 0)
+    {
+        if (!menu.hudHidden)
+            drawCaption(gui);
+        // Let the last sparks disappear before the bay fades to the closing card.
+        const float tail = static_cast<float>(showClock) - TourShow::arrival;
+        if (tail > 1.1f && settings.camera != CameraView::Fly)
+        {
+            const float dim = TourShow::fade(tail, 1.1f, 3.6f);
+            gui.fill({0, 0, gui.width(), gui.height()},
+                     {4, 7, 16, static_cast<unsigned char>(dim * 174)});
+            const int x = gui.width() / 2, y = gui.height() / 2;
+            const auto alpha = static_cast<unsigned char>(255 * TourShow::fade(tail, 2.1f, 3.3f));
+            const ui::Color gold{255, 214, 128, alpha};
+            // Recall the five colours collected by the guide light.
+            for (int i = 0; i < TourShow::kStoryColours; ++i)
+            {
+                const auto &c = TourShow::storyColours[i];
+                const float at = 1.68f + 0.17f * static_cast<float>(i);
+                const ui::Color tint{
+                    static_cast<unsigned char>(c[0]), static_cast<unsigned char>(c[1]),
+                    static_cast<unsigned char>(c[2]),
+                    static_cast<unsigned char>(255 * TourShow::fade(tail, at, at + 0.45f))};
+                const int cx = x + 13 * (i - 2);
+                gui.fill({cx - 2, y - 19, 5, 1}, tint);
+                gui.fill({cx, y - 21, 1, 5}, tint);
+            }
+            gui.text(x, y - 6, "Grand Tour", gold, ui::Align::Center);
+            gui.text(x, y + 9, "Thanks for riding!", {245, 245, 255, alpha}, ui::Align::Center);
+            if (!menu.hudHidden && showClock >= TourShow::duration)
+                gui.text(x, gui.height() - 23,
+                         keys.keyText(KeyBinds::Action::Run) + "  Replay     Esc  Play",
+                         {202, 202, 211, 255}, ui::Align::Center);
+        }
+    }
     // A check's pictures show only the scene, unless --menu opened a screen
     // (main.cpp) to see it; that screen takes no input.
     if (!automated || menu.screen() != GameMenu::Screen::None)
@@ -684,8 +717,11 @@ void TrainWindow::drawCaption(ui::Gui &gui) const
     const TourShow::Caption line = TourShow::storyCaption(static_cast<float>(showClock));
     if (!line.text || line.strength <= 0)
         return;
-    const auto alpha = [&line](float most) {
-        return static_cast<unsigned char>(most * line.strength);
+    const float strength =
+        line.strength *
+        (1 - TourShow::fade(static_cast<float>(showClock) - TourShow::arrival, 0.65f, 1.65f));
+    const auto alpha = [strength](float most) {
+        return static_cast<unsigned char>(most * strength);
     };
     const int width = ui::PixelFont::textWidth(line.text) + 12;
     const int y = gui.height() - 30;

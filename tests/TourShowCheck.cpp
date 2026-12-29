@@ -145,6 +145,9 @@ int main()
     };
     // Travel in real time must agree across frame rates and arbitrary cue seeks.
     const double lap = TourShow::elapsedAt(TourShow::duration);
+    if (std::abs(lap - TourShow::elapsedAt(TourShow::arrival) - 4) > 1e-6 ||
+        TourShow::position(122) != TourShow::position(0))
+        return 1;
     if (!std::isfinite(lap) || lap <= 0 || TourShow::advance(0, lap + 1) != TourShow::duration ||
         TourShow::advance(20, -lap) != 0)
         return 1;
@@ -910,7 +913,7 @@ int main()
     // The inner star should still be fully lit when the show clock stops.
     // Seeking back through the paired fans must give the same final frame.
     const auto finalStar = [&]() {
-        OceanWorld::seaLife(0, boxes, &pictures, TourShow::duration);
+        OceanWorld::seaLife(0, boxes, &pictures, TourShow::arrival);
         int sparks = 0;
         for (const auto &box : boxes)
             if (box.glow > 1 && box.colour[0] == 255 && box.colour[1] == 250 &&

@@ -276,7 +276,8 @@ int main()
                refused({"--camera", "fly", "--tour-at", "0"}) &&
                refused({"--tour-at", "0", "--camera", "top"}),
            "cinematic mode rejects non-ride cameras");
-    expect(refused({"--tour-at", "121"}) && refused({"--tour-at", "4", "--u", "2"}),
+    expect(parses({"--tour-at", "124"}, options, error) && refused({"--tour-at", "125"}) &&
+               refused({"--tour-at", "4", "--u", "2"}),
            "reject unknown or conflicting tour positions");
     expect(refused({"--camera", "side"}), "an unknown camera is refused");
     expect(refused({"--scenery", "yes"}), "a switch takes on or off");
