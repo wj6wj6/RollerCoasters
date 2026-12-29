@@ -50,6 +50,8 @@ constexpr const char *kFolder = "data/saves", *kFile = "data/saves/expedition_sl
 constexpr float kStoneReach = 200.0f; // how far one throws it
 constexpr float kHandStep = 0.5f;     // hours, the watch's hand for a click of the wheel
 constexpr float kRains = 0.2f;        // of Expedition::Weather::rain: from there on it is seen
+constexpr float kDawns = 0.12f;       // towns a second, for the weather to follow
+constexpr float kAtStation = 40.0f;   // so near the observatory's for the finale
 constexpr float kTap = 0.35f;         // seconds: Esc no longer than that is the menu's
 
 std::string readFile(const char *path)
@@ -195,10 +197,12 @@ void JourneyPlay::enter(bool again)
     m_time = 0.0f;
     m_wasPouring = false;
     m_wasLit = 0;
-    m_follows = m_showsMap = false;
+    m_showsMap = false;
     m_byHand = 0;
     m_driven = 0.0f;
-    m_looked = m_aimedAt = m_keptAt = 0.0f;
+    m_keptAt = 0.0f;
+    m_awake = -1.0f;
+    m_music = ~0u;
     m_down = 0;
     m_preview = -1.0f;
     m_playsItself = false;
@@ -289,6 +293,8 @@ void JourneyPlay::begin()
         }
     }
     m_saved.clear();
+    if (!m_cutscene.playing())
+        openWorld();
     standRails();
     showRails(true);
     moveCamera(0.0f);
@@ -479,14 +485,10 @@ JourneyHud::View JourneyPlay::view() const
     v.flies = m_tw.trainView->cameras.flyCam.speed();
     v.measured = m_tw.automated || m_tw.menu.perfShown;
     v.map = m_showsMap;
-    v.follows = m_follows;
     v.planting = m_planting;
     v.byRails = m_byRails;
-    v.builds = builds();
-    v.chooses = chooses();
+    v.builds = v.chooses = chooses();
     v.nowhere = nowhereYet();
-    v.tooFar = tooFar();
-    v.quiet = quiet();
     v.byHand = m_byHand;
     v.from = m_from;
     v.over = m_over;
@@ -497,6 +499,7 @@ JourneyHud::View JourneyPlay::view() const
     v.calling = m_calling < 0.0f ? -1.0f : m_calling / kCallSeconds;
     v.watch = m_watch;
     v.guide = guides();
+    v.aurora = m_game.expedition() || m_cutscene.playing() ? weather().aurora : 0.0f;
     v.thermals = &m_thermals;
     v.spark = &m_spark;
     v.sparked = m_sparked;
@@ -512,6 +515,84 @@ bool JourneyPlay::guides() const
     return m_game.expedition() && !m_cutscene.playing() &&
            m_game.era().broken(RealmRails::BROOK_BRIDGE) &&
            m_game.progress().blueprints.reunited() == 0;
+}
+
+// Nobody waits at the stations, and nothing waits for them: all of the rails
+// there are, as far as the drone flies. What is kept of a journey stays, with
+// whoever was aboard before.
+void JourneyPlay::openWorld()
+{
+    if (kTravelers || !m_game.expedition())
+        return;
+    m_game.progress().blueprints.setSandbox(true);
+    if (std::any_of(m_game.stations().begin(), m_game.stations().end(),
+                    [](const JourneyGame::Station &stop) { return stop.traveler >= 0; }))
+        seatTravelers(false);
+}
+
+// Someone at each of their stations, or nobody. (JourneyGame knows a stop
+// without a traveler: its town wakes as the train comes by.)
+void JourneyPlay::seatTravelers(bool wait)
+{
+    std::vector<JourneyGame::Station> stops = m_game.stations();
+    for (JourneyGame::Station &stop : stops)
+    {
+        stop.traveler = -1;
+        for (int i = 0; wait && i < Expedition::TRAVELERS; ++i)
+            if (Expedition::blueprint(i).region == stop.region)
+                stop.traveler = i;
+    }
+    std::vector<JourneyGame::Crossing> crossings;
+    for (int i = 0; i < RealmRails::CROSSINGS; ++i)
+        crossings.push_back({JourneyMap::crossingEnd(m_game.net(), i, false),
+                             JourneyMap::crossingEnd(m_game.net(), i, true)});
+    // (it begins an expedition anew: what there was of it goes on)
+    const Expedition::Progress progress = m_game.progress();
+    const bool seen = m_game.finaleSeen();
+    m_game.setExpedition(std::move(stops), std::move(crossings));
+    m_game.progress() = progress;
+    if (seen)
+        m_game.setFinaleSeen();
+}
+
+unsigned int JourneyPlay::townsAwake() const
+{
+    unsigned int towns = 0;
+    for (int i = 0; i < Expedition::TRAVELERS; ++i)
+        if (m_game.era().era(Expedition::blueprint(i).region) == RegionEra::Revived)
+            towns |= 1u << i;
+    return towns;
+}
+
+float JourneyPlay::awake() const
+{
+    float many = m_game.era().era(Realm::PEAK) == RegionEra::Revived ? 1.0f : 0.0f;
+    for (unsigned int towns = townsAwake(); towns != 0; towns >>= 1)
+        many += static_cast<float>(towns & 1u);
+    return many;
+}
+
+// Every town is awake, and the train is at the observatory.
+bool JourneyPlay::finaleDue() const
+{
+    if (m_game.finaleDue())
+        return true;
+    if (kTravelers || !m_game.expedition() || m_game.finaleSeen() || !m_game.manned() ||
+        awake() < static_cast<float>(Expedition::TRAVELERS) + 0.5f)
+        return false;
+    const Pnt3f at = m_game.front().at;
+    return std::any_of(m_game.stations().begin(), m_game.stations().end(),
+                       [&at](const JourneyGame::Station &stop) {
+                           return stop.region == Realm::PEAK &&
+                                  hypotf(stop.rails.x - at.x, stop.rails.z - at.z) < kAtStation &&
+                                  fabsf(stop.rails.y - at.y) < kAtStation;
+                       });
+}
+
+Expedition::Weather JourneyPlay::weather() const
+{
+    return m_cutscene.playing() ? m_cutscene.weather(m_game)
+                                : Expedition::weatherWith((std::max)(0.0f, m_awake));
 }
 
 float JourneyPlay::hour() const
@@ -538,10 +619,15 @@ void JourneyPlay::sync(bool muted)
     if (m_tw.automated)
         return;
     JourneySound::State state;
-    // (from the train's own noise not much is left a few hundred units off)
+    // from the camera to the engine, however one got there
     const Pnt3f train = m_game.front().at;
-    const float off = m_afoot ? hypotf(train.x - m_eye.x, train.z - m_eye.z) : 0.0f;
-    state.speed = fabsf(m_game.speed()) * (1.0f - smooth(60.0f, 400.0f, off));
+    const float dx = train.x - m_eye.x, dy = train.y - m_eye.y, dz = train.z - m_eye.z;
+    state.distance = sqrtf(dx * dx + dy * dy + dz * dz);
+    // (right beside one it is on neither side)
+    state.pan = (dz * m_forward.x - dx * m_forward.z) / (std::max)(25.0f, state.distance);
+    state.riding = m_mode == Mode::Ride || m_cutscene.playing();
+    state.inside = m_mode == Mode::Ride && !m_cutscene.playing() && m_seat > 0.5f;
+    state.speed = fabsf(m_game.speed());
     state.light = m_game.light();
     state.lit = m_game.lit() && !m_game.expedition();
     state.grinds = m_game.grinds();
@@ -591,10 +677,14 @@ void JourneyPlay::tellBody()
 void JourneyPlay::play(float seconds)
 {
     tellBody();
-    if (m_game.finaleDue() && !m_cutscene.playing())
+    if (!m_cutscene.playing())
+        openWorld();
+    if (!m_cutscene.playing() && finaleDue())
         replayFinale();
     if (m_cutscene.playing())
     {
+        m_awake = -1.0f;
+        m_music = ~0u;
         const bool over = m_cutscene.advance(m_game, seconds);
         const bool cut = m_cutscene.takeCut();
         // (other rails, or somewhere else)
@@ -628,6 +718,17 @@ void JourneyPlay::play(float seconds)
     const int lamps = m_game.seaLampsLit();
     m_game.advance(seconds);
     m_cutscene.watch(m_game, seconds);
+    if (m_game.expedition())
+    {
+        // each town that wakes clears the sky, and brings an instrument
+        const float now = awake();
+        m_awake = m_awake < 0.0f ? now : (std::min)(now, m_awake + kDawns * seconds);
+        if (const unsigned int towns = townsAwake(); towns != m_music)
+        {
+            m_music = towns;
+            JourneySound::setAboard(towns, 5.0f);
+        }
+    }
     if (m_call.coming() && m_call.advance(m_game, seconds))
         JourneySound::ring(JourneySound::Bell::Lever);
     if (const int now = m_game.seaLampsLit(); now > lamps)
@@ -660,20 +761,18 @@ void JourneyPlay::replayFinale()
         tellBody();
     }
     m_call.stop();
-    m_showsMap = m_follows = m_watch = false;
+    m_showsMap = m_watch = false;
     if (m_mode != Mode::Ride)
         change(Mode::Ride);
     m_fromEye = m_eye;
     m_fromForward = m_forward;
     m_change = 0.0f;
+    // (its parade goes past the travelers' stations)
+    if (!kTravelers)
+        seatTravelers(true);
     m_cutscene.finale(m_game);
-}
-
-void JourneyPlay::setSandbox(bool on)
-{
-    if (canSandbox())
-        m_game.progress().blueprints.setSandbox(on);
-    m_aimed = -1; // (what may be laid is another matter now)
+    if (!kTravelers)
+        seatTravelers(false);
 }
 
 void JourneyPlay::advance(float seconds)
@@ -713,13 +812,7 @@ void JourneyPlay::advance(float seconds)
     showRails(false);
     showTrestles();
     if (!m_playsItself && !m_cutscene.playing())
-    {
         aim();
-        const float ahead = m_game.route().length() - m_game.distance();
-        if (m_follows && m_mode == Mode::Ride && m_plan.ok() && !m_game.meeting() &&
-            ahead < (std::max)(90.0f, 3.5f * m_game.speed()))
-            lay();
-    }
     if (m_time - m_keptAt > 15.0f)
         keep();
 }
@@ -812,7 +905,8 @@ void JourneyPlay::notice()
 void JourneyPlay::comeUpon(float seconds)
 {
     using Bell = JourneySound::Bell;
-    const Expedition::Progress::Found found = m_game.explore(m_game.moment(), seconds);
+    const Expedition::Progress::Found found =
+        m_game.progress().explore(m_game.moment(), weather(), seconds);
     if (!found.any())
         return;
     char text[96];
@@ -848,7 +942,9 @@ void JourneyPlay::showTrain()
 {
     if (m_cutscene.playing())
     {
-        TrainModel::setVehicles(m_cutscene.cars());
+        const bool alone =
+            kTravelers ? false : m_cutscene.kind() == ExpeditionCutscene::Kind::Finale;
+        TrainModel::setVehicles(alone ? m_game.cars() : m_cutscene.cars());
         TrainModel::setSeated(m_cutscene.seated());
         return;
     }
@@ -871,7 +967,7 @@ void JourneyPlay::showWorld()
     SceneSettings &s = m_tw.settings;
     s.timeOfDay = hour();
     const bool old = !m_game.expedition() && !m_cutscene.playing();
-    s.rain = !old && m_cutscene.weather(m_game).rain > kRains;
+    s.rain = !old && weather().rain > kRains;
     VulkanScene *const world = scene();
     Archipelago *const isles = world ? world->archipelago() : nullptr;
     if (!isles)
@@ -882,7 +978,7 @@ void JourneyPlay::showWorld()
         isles->setBridgeBreaks(0);
         return;
     }
-    const Expedition::Weather sky = m_cutscene.weather(m_game);
+    const Expedition::Weather sky = weather();
     world->setEraLook(m_game.era().look(), sky.rain, sky.fog, sky.clouds, sky.aurora, true);
     // (by day a lit pane is hardly brighter than the sky in it)
     const float night =
@@ -1261,7 +1357,6 @@ bool JourneyPlay::standBeside(const Pnt3f &rails, const Pnt3f &forward, Pnt3f &f
 void JourneyPlay::afoot()
 {
     m_call.stop();
-    m_follows = false;
     m_gaze = m_faces = atan2f(m_forward.z, m_forward.x);
     m_gazeUp = (std::max)(-0.6f, (std::min)(0.4f, asinf(m_forward.y) + 0.1f));
     m_afoot = true;
@@ -1608,13 +1703,6 @@ bool JourneyPlay::key(const InputEvent &e)
     case 'b':
         sendDrone();
         return true;
-    case 'f':
-        m_follows = !m_follows;
-        m_aimed = -1;
-        m_hud.say(m_follows ? "The rails go where you look.  [F]  Lay them yourself"
-                            : "You lay the rails: [Left click]",
-                  4.0f);
-        return true;
     case 'r':
         if (m_game.turnRound())
         {
@@ -1806,8 +1894,8 @@ bool JourneyPlay::mouse(const InputEvent &e)
             m_away = false;
         else if (m_mode == Mode::Look || m_showsMap || m_cutscene.playing())
             return true; // (nothing to be seen there to click at)
-        else if (m_mode == Mode::Foot && !m_planting && e.button != Mouse::Right)
-            return true;
+        else if (!chooses() && !(m_mode == Mode::Foot && e.button == Mouse::Right))
+            return true; // (nor is anything built by who only rides or walks)
         else if (m_begun && e.button == Mouse::Left)
             build();
         else if (m_begun && e.button == Mouse::Right)
@@ -1829,7 +1917,7 @@ bool JourneyPlay::mouse(const InputEvent &e)
             fly.setSpeed((std::min)(kFastest,
                                     (std::max)(20.0f, fly.speed() * (e.dy < 0.0f ? 1.25f : 0.8f))));
         }
-        else if (m_begun && fabsf(e.dy) > 0.01f)
+        else if (m_begun && chooses() && fabsf(e.dy) > 0.01f)
             raise(e.dy < 0.0f ? 1 : -1); // (away from you is -dy)
         return true;
     case InputType::Release:
@@ -1886,9 +1974,9 @@ void standing(const Pnt3f &hips, float looks, float out[16])
 constexpr float kPeopleSeen = 520.0f;
 } // namespace
 
-// The player, when one is not looking out of their eyes; the travelers who
-// wait, wave when someone comes, and get into their car; and where a town is
-// awake, those on its platforms.
+// The player, when one is not looking out of their eyes; the travelers, if they
+// are there (kTravelers), who wait, wave when someone comes, and get into their
+// car; and in a scene those on the platforms of the towns that are awake.
 void JourneyPlay::people(std::vector<TrainModel::Part> &parts) const
 {
     if (!m_begun)
@@ -1945,7 +2033,7 @@ void JourneyPlay::people(std::vector<TrainModel::Part> &parts) const
         TrainModel::person(car - 1, hips, smooth(0.5f, 1.0f, hop),
                            near * (1.0f - smooth(0.0f, 0.3f, hop)), m_time, parts);
     }
-    if (!m_cutscene.playing() && !m_game.expedition())
+    if (!m_cutscene.playing())
         return;
     const std::vector<RealmRails::Station> &all = RealmRails::stations();
     for (size_t i = 0; i < all.size(); ++i)

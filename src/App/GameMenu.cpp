@@ -1012,28 +1012,30 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
             show(tw, Screen::Video);
         if (gui.button({cx - 102, y + 48, 204, kButtonH}, "Controls..."))
             show(tw, Screen::Controls);
-        int below = y + 72;
-        if (tw.journey.canSandbox())
+        // (the northern lights, for who has seen them once)
+        const bool again = tw.journey.canReplay();
+        if (again && gui.button({cx + 4, y + 72, 98, kButtonH}, "Aurora Again"))
         {
-            // everything the travelers would teach, at once
-            const bool again = tw.journey.canReplay();
-            bool sandbox = tw.journey.sandbox();
-            if (gui.toggle({cx - 102, below, again ? 98 : 204, kButtonH},
-                           again ? "Sandbox" : "Sandbox Unlock", sandbox))
-                tw.journey.setSandbox(sandbox);
-            if (again && gui.button({cx + 4, below, 98, kButtonH}, "Aurora Again"))
-            {
-                tw.journey.replayFinale();
-                show(tw, Screen::None);
-            }
-            below += 24;
+            tw.journey.replayFinale();
+            show(tw, Screen::None);
         }
-        if (gui.button({cx - 102, below, 204, kButtonH}, "Start Again"))
+        if (gui.button({cx - 102, y + 72, again ? 98 : 204, kButtonH}, "Start Again"))
             confirm(tw, "Take all your track away and start again?", [](TrainWindow &window) {
                 window.journey.enter(true);
                 window.menu.show(window, Screen::None);
             });
-        quitToTitle(tw, gui, below + 36);
+        // what its keys do stands here, and not over the picture
+        constexpr const char *kHints[2][3] = {
+            {"W S: speed   X: brake   C: roll   Shift: steam",
+             "A D: forks   R: turn round   H: whistle   E: step off",
+             "Tab: build with the drone   M: map   V: view   G: look round"},
+            {"Shift: run   Space: jump, again: glide   E: board",
+             "Hold F: anchor   Hold R: call the train   B: throw a stone",
+             "Tab: build with the drone   M: map   Hold T: pocket watch"}};
+        for (int i = 0; i < 3; ++i)
+            gui.text(cx, y + 136 + 11 * i, kHints[tw.journey.onFoot() ? 1 : 0][i], ui::kGrey,
+                     ui::Align::Center);
+        quitToTitle(tw, gui, y + 108);
         return;
     }
     if (gui.button({cx - 102, y + 24, 98, kButtonH}, "Ride..."))

@@ -18,10 +18,9 @@
                     Ride      W and S: the lever; X: hard brakes; A and D choose
                               at a fork; C rolls freely; Shift: a rush of steam;
                               H: the whistle; R turns the train round where it
-                              stands. The mouse looks round. Left click lays
-                              rails from where its own end to where the
-                              crosshair points, right click takes the last back;
-                              F lets them follow the look by themselves
+                              stands. The mouse looks round. Where the rails end
+                              it only comes to a stand: nothing is built from
+                              the train but with the drone.
                               E steps off (slow, or at an anchor); Space, under
                               way, jumps off with all the train's speed
                     Foot      W A S D walk, Shift runs; Space jumps, and in the
@@ -41,12 +40,17 @@
                               chosen and pointed at; elsewhere it lets go of it.
                               Middle click chooses whatever it points at. (B
                               does the same as Tab on the train)
-                    Wheel     how high the new rails end
+                    Wheel     how high the new rails end, while building
                     Ctrl+Z, Y undo and do again
                     V, G, M   the view, looking round, the map; Esc: back
                     T         held: the pocket watch, and the wheel turns its
                               hand (an expedition's)
                     Space     held during a scene, or Esc: skips it
+
+                  For now nobody waits at the stations (kTravelers): a town
+                  wakes as the train comes by, and with it the weather clears
+                  and an instrument joins the music; all there is to build with
+                  is there from the start.
 
                   Where it has come to is kept: data/saves/expedition_slot1.txt,
                   or data/expedition.txt for a journey from before there were
@@ -128,20 +132,15 @@ class JourneyPlay
     {
         return m_active && m_game.expedition();
     }
-    // The blueprints' rules can be put aside: once the ages have turned.
-    bool canSandbox() const
+    bool onFoot() const
     {
-        return m_begun && m_game.expedition() && !m_cutscene.playing();
+        return m_mode == Mode::Foot;
     }
-    bool sandbox() const
-    {
-        return m_game.progress().blueprints.sandbox();
-    }
-    void setSandbox(bool on);
     // The end of it once more.
     bool canReplay() const
     {
-        return canSandbox() && m_game.finaleSeen() && !m_game.meeting();
+        return m_begun && m_game.expedition() && !m_cutscene.playing() && m_game.finaleSeen() &&
+               !m_game.meeting();
     }
     void replayFinale();
     bool watches() const // a scene is playing
@@ -164,8 +163,8 @@ class JourneyPlay
     }
     SeaPlan::Wake wake() const;
     void light(LightingFrame &frame) const; // the small one on the train, or in hand
-    // Those who wait, wave and get on, and the player when they are seen (after
-    // the train's parts).
+    // The player when they are seen, and in a scene the people on the platforms
+    // (after the train's parts).
     void people(std::vector<TrainModel::Part> &parts) const;
     // The rails to draw: of a long line those round the train.
     const CTrack &shown() const
@@ -180,6 +179,10 @@ class JourneyPlay
 
   private:
     using Mode = JourneyMode;
+    // Do the five travelers wait at their stations, each with a part of what
+    // there is to build with? Not for now: true brings them back, and all that
+    // is theirs in the picture with them.
+    static constexpr bool kTravelers = false;
     VulkanScene *scene() const;
     void begin();
     void goOnWith(); // what was kept
@@ -193,6 +196,12 @@ class JourneyPlay
     void showWorld();
     float hour() const;
     bool guides() const;
+    void openWorld(); // without the travelers: everything there from the start
+    void seatTravelers(bool wait);
+    unsigned int townsAwake() const; // a bit for each traveler's town (Expedition::Traveler)
+    float awake() const;             // of the six chief stations, how many
+    bool finaleDue() const;
+    Expedition::Weather weather() const;
     JourneyHud::View view() const;
     void turn(int side);  // the fork
     void change(Mode to); // with the camera on its way there
@@ -242,13 +251,9 @@ class JourneyPlay
     void ripple(float x, float z, float strength);
 
     // Building (JourneyBuild.cpp)
-    void build();       // left click
-    void lay();         // m_plan
-    bool builds() const // from m_from, not from the train's end
-    {
-        return m_mode == Mode::Drone || m_mode == Mode::Foot;
-    }
-    bool chooses() const // are anchors and rails marked, to be clicked?
+    void build();        // left click
+    void lay();          // m_plan
+    bool chooses() const // is one building? Only then are there marks and new rails to be seen
     {
         return m_mode == Mode::Drone || m_planting;
     }
@@ -275,8 +280,6 @@ class JourneyPlay
                    ui::Color colour) const;
     float dotAt(const Pnt3f &p, float units) const;
     bool nowhereYet() const;
-    bool tooFar() const;
-    bool quiet() const;
 
     TrainWindow &m_tw;
     bool m_active = false, m_begun = false, m_away = false;
@@ -327,7 +330,6 @@ class JourneyPlay
     int m_planted = -1;                   // the anchor set last on foot
     bool m_inside = false;                // seen from the train's front
     float m_seat = 0.0f;                  // ... 1: all of it
-    bool m_follows = false;               // the rails go where it looks, without a click
     int m_byHand = 0;                     // pieces laid with a click
     RailNetwork::Spot m_from, m_over;     // chosen; and pointed at
     float m_raise = 0.0f;                 // the new rails' end over the ground
@@ -335,8 +337,6 @@ class JourneyPlay
     Pnt3f m_target;                // where it points
     bool m_points = false;         // ... at something
     const char *m_unfit = nullptr; // why no anchor can stand there by itself (null: it can)
-    float m_looked = 0.0f;         // the way it looked when m_plan was made from afar
-    float m_aimedAt = 0.0f;        // and when
     int m_aimed = -1;              // the net's version then
     std::vector<Pnt3f> m_spark;    // the way a light runs along
     float m_sparked = 0.0f;        // ... how far
@@ -361,6 +361,8 @@ class JourneyPlay
     float m_driven = 0.0f; // seconds under way, since it was entered
     bool m_wasPouring = false;
     int m_wasLit = 0;
+    float m_awake = -1.0f;      // awake(), as the weather has it by now; negative: at once
+    unsigned int m_music = ~0u; // whose instruments play; ~0: not said yet
 
     TourAudio::Player m_sound{JourneySound::render};
 

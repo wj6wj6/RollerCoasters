@@ -1,16 +1,21 @@
 // What the expedition gathers and what stands in its way (ExpeditionPuzzles):
 // the five travelers in any order and what each brings, the sandbox, the tide
 // gates against the wave equation the picture has, the pocket watch and what
-// shows at which hour, the tickets, the scrapbook, and all of it as text.
+// shows at which hour, the tickets, the scrapbook, and all of it as text. And
+// how loud the train is, near and far (JourneySound).
 #include "Expect.h"
 #include "ExpeditionPuzzles.h"
+#include "JourneySound.h"
 #include "RealmRails.h"
+#include "TourAudio.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <set>
 #include <sstream>
 #include <string>
+#include <vector>
 
 using namespace Expedition;
 
@@ -423,10 +428,170 @@ void checkKept()
                !odd.gates[0].opening() && odd.viewlines.mask() == (1u << SECRETS) - 1u,
            "and nonsense does no harm");
 }
+
+//************************************************************************
+//
+// * The train as it is heard
+//========================================================================
+constexpr float kNoTrain = 1.0e6f; // so far off there is none
+
+// The same six seconds each time (start() begins the noise anew), the first
+// left out, both ears one after the other; with a bell after the first.
+std::vector<double> hear(const JourneySound::State &state,
+                         JourneySound::Bell bell = JourneySound::Bell::Kinds)
+{
+    constexpr int kSecond = TourAudio::rate / TourAudio::frames;
+    JourneySound::start();
+    JourneySound::set(state);
+    std::vector<std::int16_t> block(static_cast<size_t>(TourAudio::frames) * 2);
+    std::vector<double> heard;
+    for (int i = 0; i < 7 * kSecond; ++i)
+    {
+        if (i == kSecond && bell != JourneySound::Bell::Kinds)
+            JourneySound::ring(bell);
+        JourneySound::render(static_cast<double>(i) / kSecond, block.data());
+        if (i >= kSecond)
+            heard.insert(heard.end(), block.begin(), block.end());
+    }
+    return heard;
+}
+
+struct Loud
+{
+    double power = 0.0, most = 0.0, hiss = 0.0; // hiss: what is left over about 2 kHz
+};
+// Of one ear (0 left, 1 right); less what is heard without a train.
+Loud loudness(const std::vector<double> &heard, const std::vector<double> &without = {},
+              size_t ear = 0)
+{
+    Loud loud;
+    double low = 0.0, count = 0.0;
+    for (size_t i = ear; i < heard.size(); i += 2)
+    {
+        const double v = heard[i] - (without.empty() ? 0.0 : without[i]);
+        low += (v - low) * 0.41;
+        loud.power += v * v;
+        loud.hiss += (v - low) * (v - low);
+        loud.most = (std::max)(loud.most, std::fabs(v));
+        count += 1.0;
+    }
+    loud.power = std::sqrt(loud.power / count);
+    loud.hiss = std::sqrt(loud.hiss / count);
+    return loud;
+}
+
+JourneySound::State train(float speed, float steam, float distance)
+{
+    JourneySound::State state;
+    state.speed = speed;
+    state.steam = steam;
+    state.distance = distance;
+    return state;
+}
+
+void checkTrainSound()
+{
+    using JourneySound::Bell;
+    const std::vector<double> without = hear(train(0.0f, 0.0f, kNoTrain));
+    const double sea = loudness(without).power; // the wind, and the tune
+    struct Drive
+    {
+        const char *what;
+        float speed, steam, grinds;
+        Bell bell;
+    };
+    const Drive drives[] = {
+        {"idle", 0.0f, 0.0f, 0.0f, Bell::Kinds},     {"slow", 20.0f, 0.28f, 0.0f, Bell::Kinds},
+        {"cruise", 78.0f, 0.42f, 0.0f, Bell::Kinds}, {"steam", 145.0f, 1.0f, 0.0f, Bell::Kinds},
+        {"brakes", 78.0f, 0.0f, 1.0f, Bell::Kinds},  {"whistle", 0.0f, 0.0f, 0.0f, Bell::Whistle},
+        {"rush", 145.0f, 1.0f, 0.0f, Bell::Rush}};
+    for (const Drive &drive : drives)
+    {
+        double before = 1.0e9, all = 1.0e9, dull = 1.0e9;
+        bool falls = true, muffled = true;
+        std::printf("%-8s", drive.what);
+        for (const float distance : {0.0f, 35.0f, 100.0f, 250.0f, 300.0f})
+        {
+            JourneySound::State state = train(drive.speed, drive.steam, distance);
+            state.grinds = drive.grinds;
+            const std::vector<double> heard = hear(state, drive.bell);
+            // (a bell by itself: less the train it belongs to)
+            const Loud whole = loudness(heard),
+                       its = loudness(heard, drive.bell == Bell::Kinds ? without : hear(state));
+            std::printf("  %3.0f: %6.1f (%6.1f)", static_cast<double>(distance), its.power,
+                        whole.power);
+            falls = falls && its.power < before &&
+                    (distance > 250.0f || whole.power < all); // (there it is lost in the wind)
+            // (its hiss goes sooner than the rest; a few units are only rounding)
+            if (distance <= 100.0f)
+            {
+                muffled = muffled && its.hiss / its.power < dull;
+                dull = its.hiss / its.power;
+            }
+            before = its.power;
+            all = whole.power;
+        }
+        std::printf("\n");
+        expect(falls, "the further off the train, the softer all it does");
+        expect(muffled, "and the duller");
+        expect(before < 2.0 && std::fabs(all - sea) < 2.0, "300 units off nothing is left of it");
+    }
+
+    const Loud idle = loudness(hear(train(0.0f, 0.0f, 0.0f)), without);
+    expect(idle.power > 20.0 && idle.power < 0.4 * sea && idle.most < 1500.0,
+           "standing, its fire only murmurs, under the wind");
+    expect(loudness(hear(train(0.0f, 1.0f, 0.0f)), without).power < 1.05 * idle.power,
+           "whatever the lever says: no puffs without a way");
+
+    // as loud as it gets, right in it: far from the end of what there is
+    JourneySound::State hard = train(1.0e6f, 1.0f, 0.0f);
+    hard.grinds = 1.0f;
+    for (const bool inside : {false, true})
+    {
+        hard.inside = inside;
+        const Loud most = loudness(hear(hard, Bell::Rush));
+        std::printf("at most %.0f of 32767, %.0f on the whole\n", most.most, most.power);
+        expect(most.most < 16000.0 && most.power < 2500.0, "gentle even flat out");
+    }
+
+    // to the side where it is, and never only there
+    for (const float pan : {-1.0f, 0.0f, 1.0f})
+    {
+        JourneySound::State state = train(78.0f, 0.42f, 20.0f);
+        state.pan = pan;
+        const std::vector<double> heard = hear(state);
+        const double left = loudness(heard, without, 0).power,
+                     right = loudness(heard, without, 1).power;
+        expect(pan == 0.0f  ? left == right
+               : pan < 0.0f ? left > 1.3 * right && right > 0.2 * left
+                            : right > 1.3 * left && left > 0.2 * right,
+               "it is heard from its side");
+    }
+
+    // stepping away from it, nothing jumps
+    JourneySound::start();
+    JourneySound::set(train(78.0f, 0.42f, 0.0f));
+    std::vector<std::int16_t> block(static_cast<size_t>(TourAudio::frames) * 2);
+    int before = 0, jump[2] = {};
+    for (int i = 0; i < 200; ++i)
+    {
+        if (i == 100)
+            JourneySound::set(train(78.0f, 0.42f, 400.0f));
+        JourneySound::render(0.02 * i, block.data());
+        for (size_t k = 0; k < block.size(); k += 2)
+        {
+            int &most = jump[i < 100 ? 0 : 1];
+            most = (std::max)(most, std::abs(block[k] - before));
+            before = block[k];
+        }
+    }
+    expect(jump[1] <= jump[0] + 50, "it fades, it does not crack");
+}
 } // namespace
 
 int main()
 {
+    checkTrainSound();
     checkTravelers();
     checkTickets();
     checkGates();

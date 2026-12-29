@@ -6,6 +6,9 @@
                   of which only single notes are left while it is dark, more
                   of them the brighter the train's light burns, and all of it
                   once the lighthouse is lit. TourAudio::Player plays it.
+                  What the train does is heard from where it is (State's
+                  distance): softer, duller and to the side of whoever walks
+                  away from it.
 
                   The expedition's music has six layers instead: rain and a
                   lone piano, and an instrument for each traveler on the train
@@ -27,6 +30,12 @@ struct State
     bool lit = false;
     float steam = 0.0f;  // how hard the engine works, 0 to 1
     float grinds = 0.0f; // the wheels, 0 to 1
+    // From where one hears it (the camera) to the train, in units: all that is
+    // the train's gets softer and duller with it, and is gone from 320 on.
+    float distance = 0.0f;
+    float pan = 0.0f;    // where the train is: -1 left, 1 right
+    bool riding = true;  // the air rushes by, too
+    bool inside = false; // in the cabin: less hiss, more of its weight
 };
 enum class Bell
 {
