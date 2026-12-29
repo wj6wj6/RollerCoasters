@@ -542,6 +542,8 @@ bool VulkanTerrain::makeRays(VulkanRays &rays, std::string &error)
         m_raysMade = rays.table(m_holes.data(), m_holes.size() * sizeof(uint32_t), m_holeBuffer,
                                 m_holeMemory, error) &&
                      m_plantRays.makeMoving(*m_renderer, error);
+        if (!m_raysMade)
+            dropRays();
         return m_raysMade;
     }
     std::vector<uint32_t> quads, indices;

@@ -837,6 +837,29 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
             seconds = 3.0f;
             // a level plant, swaying: bent one way, then the other
             ok = ok && terrain.upload(littleWorld(World::Awning), error);
+            // Trestle plants belong in the maps only while traced shadows are off.
+            // Keep the eye, sun and scene key fixed, as when toggling in Settings.
+            if (ok && run.can && sun.hasCoarseMap())
+            {
+                terrain.setRide(true);
+                sun.setStampFarTrain(true);
+                ok = shoot(above, at, true, false, false, plain);
+                const int before = sun.farMapsDrawn();
+                const int copies = sun.stampsDrawn();
+                ok = ok && shoot(above, at, true, true, false, shaded);
+                expect(sun.farMapsDrawn() == before + 1,
+                       "tracing drops trestle plants from the coarse map immediately");
+                ok = ok && shoot(above, at, true, true, false, shaded);
+                expect(sun.farMapsDrawn() == before + 1,
+                       "unchanged traced shadows reuse the coarse map");
+                ok = ok && shoot(above, at, true, false, false, plain);
+                expect(sun.farMapsDrawn() == before + 2,
+                       "turning tracing off restores the trestle plants immediately");
+                expect(!sun.stamping() || sun.stampsDrawn() == copies + 2,
+                       "the train's copy follows both changes to the coarse map");
+                sun.setStampFarTrain(false);
+                terrain.setRide(false);
+            }
             const float sways[2] = {1.745f, 5.236f};
             for (int now = 0; now < 2; ++now)
             {

@@ -1201,14 +1201,13 @@ bool LandWorld::supportsPacked(const std::vector<float> &path, PackedChunk &out)
     Batches plants(LandTextures::TEXTURE_COUNT);
     packed.solid = BlockMesh::pack(supportBatches(&plants), numbers, landMaterials());
     packed.plant = BlockMesh::pack(plants, numbers, landMaterials());
-    if (packed.solid.memory.empty())
+    // A low stretch can have vines hanging from the sleepers but no posts.
+    const auto &first = packed.solid.memory.empty() ? packed.plant.memory : packed.solid.memory;
+    if (first.empty())
         return false;
     // the box round them, for culling
     for (int k = 0; k < 3; ++k)
-    {
-        packed.lo[k] = packed.solid.memory[0].pos[k];
-        packed.hi[k] = packed.lo[k];
-    }
+        packed.lo[k] = packed.hi[k] = first.front().pos[k];
     for (const auto *mesh : {&packed.solid, &packed.plant})
         for (const BlockMesh::PackedVertex &v : mesh->memory)
             for (int k = 0; k < 3; ++k)

@@ -128,7 +128,10 @@ bool VulkanPlantRays::makeMoving(VulkanRenderer &renderer, std::string &error)
 {
     drop();
     m_device = renderer.device();
-    return makePipeline(error);
+    if (makePipeline(error))
+        return true;
+    drop();
+    return false;
 }
 
 void VulkanPlantRays::bendMoving(VkCommandBuffer commands, VkDeviceAddress vertices,
