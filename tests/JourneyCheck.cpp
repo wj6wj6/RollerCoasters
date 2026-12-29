@@ -506,7 +506,11 @@ void checkDriving()
     {
         JourneyGame game = onLine(0.0f);
         game.faster();
-        expect(game.lever() == Lever::Cruise, "one press and it goes");
+        expect(game.lever() == Lever::Slow, "one press and it goes, slowly");
+        pass(game, 4.0f);
+        expect(game.speed() > 20.0f, "it does go");
+        game.faster();
+        expect(game.lever() == Lever::Cruise, "a notch at a time");
         pass(game, 8.0f);
         const float cruise = game.speed();
         game.faster();
@@ -527,6 +531,8 @@ void checkDriving()
         game.slower();
         pass(game, 1.0f);
         expect(game.lever() == Lever::Back && game.speed() < -10.0f, "back");
+        game.faster();
+        expect(game.lever() == Lever::Slow, "from back to the first");
         game.faster();
         pass(game, 4.0f);
         expect(game.speed() > 40.0f, "and on");
@@ -621,6 +627,7 @@ void checkDriving()
         expect(back < -15.0f && highest < 150.0f, "it rolls back");
         expect(game.standing() && !game.coasts(), "and comes to rest");
         game.faster();
+        expect(game.lever() == Lever::Slow, "and from the first notch");
         float slowest = 1.0e9f;
         for (int i = 0; i < 400; ++i)
         {

@@ -611,6 +611,7 @@ void JourneyPlay::paintNet(EditOverlay::Painter &painter) const
     const RailNetwork &net = m_game.net();
     const std::vector<bool> connected = net.connected();
     const float sees = m_laying || m_flying ? kSight : 420.0f;
+    const float dim = shines();
     for (size_t i = 0; i < net.anchors().size(); ++i)
     {
         const RailNetwork::Anchor &anchor = net.anchors()[i];
@@ -624,6 +625,7 @@ void JourneyPlay::paintNet(EditOverlay::Painter &painter) const
         const float x = anchor.at.x - anchor.way.z / flat * 3.6f;
         const float z = anchor.at.z + anchor.way.x / flat * 3.6f;
         const float foot[3] = {x, anchor.at.y - 0.4f, z}, top[3] = {x, anchor.at.y + 4.6f, z};
+        painter.inWorld(0.8f);
         painter.line(foot, top, (std::max)(1.0f, sizeAt(anchor.at, 0.35f)),
                      EditOverlay::colour(0.20f, 0.16f, 0.13f, 0.9f * fade));
         for (int k = 0; k < 5; ++k)
@@ -633,9 +635,11 @@ void JourneyPlay::paintNet(EditOverlay::Painter &painter) const
                                           sizeAt(anchor.at, 4.5f));
             painter.dot(top, size * (1.0f - 0.8f * in) * (connected[i] ? 1.0f : 0.7f),
                         EditOverlay::colour(c[0] + (1.0f - c[0]) * in, c[1] + (1.0f - c[1]) * in,
-                                            c[2] + (1.0f - c[2]) * in, (0.10f + 0.5f * in) * fade),
+                                            c[2] + (1.0f - c[2]) * in,
+                                            (0.10f + 0.5f * in) * fade * dim),
                         true);
         }
+        painter.onTop();
         if (!m_laying)
             continue;
         const float at[3] = {anchor.at.x, anchor.at.y + 0.8f, anchor.at.z};

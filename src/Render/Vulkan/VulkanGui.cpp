@@ -306,22 +306,23 @@ bool VulkanGui::makePipeline(VkFormat colorFormat, std::string &error)
     stages[1].module = fragmentShader;
     stages[1].pName = "main";
 
-    // How ui::Vertex is laid out: one buffer, 20 bytes a vertex, three
-    // attributes at gui.vert's locations 0, 1, 2. The colour's four bytes
+    // How ui::Vertex is laid out: one buffer, 24 bytes a vertex, four
+    // attributes at gui.vert's locations 0 to 3. The colour's four bytes
     // are read as 0..1 (UNORM), as glColorPointer's GL_UNSIGNED_BYTE are.
     VkVertexInputBindingDescription vertexBinding{};
     vertexBinding.binding = 0;
     vertexBinding.stride = sizeof(ui::Vertex);
     vertexBinding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-    VkVertexInputAttributeDescription attributes[3]{};
+    VkVertexInputAttributeDescription attributes[4]{};
     attributes[0] = {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ui::Vertex, x)};
     attributes[1] = {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ui::Vertex, u)};
     attributes[2] = {2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(ui::Vertex, color)};
+    attributes[3] = {3, 0, VK_FORMAT_R32_SFLOAT, offsetof(ui::Vertex, depth)};
     VkPipelineVertexInputStateCreateInfo vertexInput{};
     vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertexInput.vertexBindingDescriptionCount = 1;
     vertexInput.pVertexBindingDescriptions = &vertexBinding;
-    vertexInput.vertexAttributeDescriptionCount = 3;
+    vertexInput.vertexAttributeDescriptionCount = 4;
     vertexInput.pVertexAttributeDescriptions = attributes;
 
     VkPipelineInputAssemblyStateCreateInfo assembly{};
@@ -375,16 +376,19 @@ bool VulkanGui::makePipeline(VkFormat colorFormat, std::string &error)
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachmentFormats = &colorFormat;
     // The frame's rendering has a depth buffer too (step 5), so the
-    // pipeline names its format; the interface neither tests nor writes
-    // it (glDisable(GL_DEPTH_TEST)), it is simply drawn over the terrain.
+    // pipeline names its format. The interface has depth 0, before
+    // everything: it is simply drawn over the terrain. Lights in the world
+    // drawn with it (ADR 0045) have their own, and are hidden by what stands
+    // before them.
     rendering.depthAttachmentFormat = m_renderer->depthFormat();
     // (and its stencil, step 10h, in the same image: neither tested nor written)
     if (m_renderer->hasStencil())
         rendering.stencilAttachmentFormat = m_renderer->depthFormat();
     VkPipelineDepthStencilStateCreateInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depth.depthTestEnable = VK_FALSE;
+    depth.depthTestEnable = VK_TRUE;
     depth.depthWriteEnable = VK_FALSE;
+    depth.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
 
     VkGraphicsPipelineCreateInfo pipeline{};
     pipeline.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;

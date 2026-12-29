@@ -38,7 +38,7 @@ vec3 aces(vec3 x)
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
-void main()
+void glMain()
 {
     vec2 uv = vUv;
     if (uEntry > 0.0 && uEntry < 1.0) {
@@ -130,4 +130,11 @@ void main()
     float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     c = clamp(c + (dither - 0.5) / 255.0, 0.0, 1.0);
     glFragColor = vec4(c, 1.0);
+}
+
+// the scene's depth for what is drawn over the picture
+void main()
+{
+    glMain();
+    gl_FragDepth = texture(uDepth, vUv).r;
 }

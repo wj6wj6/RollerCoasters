@@ -2838,6 +2838,22 @@ Port port(Program program)
         vertex += "\n// Vulkan's y runs down the window\nvoid main()\n{\n    glMain();\n"
                   "    gl_Position.y = -gl_Position.y;\n}\n";
     }
+    if (program == Program::Tonemap)
+    {
+        // ADR 0045: the scene's depth goes into the window's own depth buffer
+        // with its colour, so that lights drawn over the picture with the
+        // interface (ui::Vertex::depth) are hidden by what stands before them.
+        const size_t main = fragment.rfind("void main()");
+        if (main == std::string::npos)
+        {
+            result.error = "the fragment shader has no \"void main()\"";
+            return result;
+        }
+        fragment.replace(main, 11, "void glMain()");
+        fragment +=
+            "\n// the scene's depth for what is drawn over the picture\n"
+            "void main()\n{\n    glMain();\n    gl_FragDepth = texture(uDepth, vUv).r;\n}\n";
+    }
     if (program == Program::Water || program == Program::Sky)
     {
         // Step 10d: the scene's second picture (the special materials'

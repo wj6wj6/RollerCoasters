@@ -9,6 +9,8 @@
 
 #include <math.h>
 
+#include <algorithm>
+
 namespace
 {
 const float kPi = 3.14159265358979f;
@@ -92,6 +94,20 @@ void EditOverlay::Painter::screenOf(const double clip[4], float &x, float &y) co
     y = static_cast<float>(m_camera.viewport[3] - (clip[1] / w * 0.5 + 0.5) * m_camera.viewport[3]);
 }
 
+// Where the depth buffer has it, 0 to 1. Far away the lamp is drawn coarser
+// and the buffer is too: closer by a part of the way as well.
+float EditOverlay::Painter::depthOf(const double clip[4]) const
+{
+    if (!m_hides)
+        return 0.0f;
+    const double w = clip[3];
+    const double nearer = (std::min)(0.9 * w, (std::max)(static_cast<double>(m_nearer), 0.015 * w));
+    // (along the view: the projection's third column, whose w is -1)
+    const double z = clip[2] + nearer * m_camera.projection[10];
+    const double depth = 0.5 * z / (std::max)(1.0e-6, w - nearer) + 0.5;
+    return static_cast<float>((std::min)(1.0, (std::max)(0.0, depth)));
+}
+
 bool EditOverlay::Painter::toScreen(const float p[3], float &x, float &y) const
 {
     const Clip c = toClip(m_clip, p);
@@ -109,13 +125,13 @@ bool EditOverlay::Painter::inWindow(float x, float y) const
 }
 
 void EditOverlay::Painter::triangle(float ax, float ay, float bx, float by, float cx, float cy,
-                                    ui::Color ca, ui::Color cb, ui::Color cc)
+                                    ui::Color ca, ui::Color cb, ui::Color cc, const Depths &depths)
 {
     float u = 0.0f, v = 0.0f;
     whiteTexel(u, v);
-    m_out.push_back({ax, ay, u, v, ca});
-    m_out.push_back({bx, by, u, v, cb});
-    m_out.push_back({cx, cy, u, v, cc});
+    m_out.push_back({ax, ay, u, v, ca, depths.a});
+    m_out.push_back({bx, by, u, v, cb, depths.b});
+    m_out.push_back({cx, cy, u, v, cc, depths.c});
 }
 
 void EditOverlay::Painter::line(const float a[3], const float b[3], float width, ui::Color c)
@@ -135,14 +151,14 @@ void EditOverlay::Painter::line(const float a[3], const float b[3], float width,
     float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f;
     screenOf(p.v, ax, ay);
     screenOf(q.v, bx, by);
-    flatLine(ax, ay, bx, by, width, c);
+    band(ax, ay, bx, by, width, c, depthOf(p.v), depthOf(q.v));
 }
 
 void EditOverlay::Painter::dot(const float p[3], float size, ui::Color c, bool round)
 {
     float x = 0.0f, y = 0.0f;
     if (toScreen(p, x, y))
-        flatDot(x, y, size, c, round);
+        disc(x, y, size, c, round, depthOf(toClip(m_clip, p).v));
 }
 
 void EditOverlay::Painter::polygon(const float (*corners)[3], int count, ui::Color c)
@@ -179,11 +195,18 @@ void EditOverlay::Painter::polygon(const float (*corners)[3], int count, ui::Col
     for (int i = 0; i < n; ++i)
         screenOf(shape[i].v, xy[i][0], xy[i][1]);
     for (int i = 1; i + 1 < n; ++i)
-        triangle(xy[0][0], xy[0][1], xy[i][0], xy[i][1], xy[i + 1][0], xy[i + 1][1], c, c, c);
+        triangle(xy[0][0], xy[0][1], xy[i][0], xy[i][1], xy[i + 1][0], xy[i + 1][1], c, c, c,
+                 {depthOf(shape[0].v), depthOf(shape[i].v), depthOf(shape[i + 1].v)});
 }
 
 void EditOverlay::Painter::flatLine(float ax, float ay, float bx, float by, float width,
                                     ui::Color c)
+{
+    band(ax, ay, bx, by, width, c, 0.0f, 0.0f);
+}
+
+void EditOverlay::Painter::band(float ax, float ay, float bx, float by, float width, ui::Color c,
+                                float da, float db)
 {
     const float dx = bx - ax, dy = by - ay;
     const float length = sqrtf(dx * dx + dy * dy);
@@ -208,18 +231,26 @@ void EditOverlay::Painter::flatLine(float ax, float ay, float bx, float by, floa
         const float o0 = offsets[band], o1 = offsets[band + 1];
         const float a0x = ax + nx * o0, a0y = ay + ny * o0, b0x = bx + nx * o0, b0y = by + ny * o0;
         const float a1x = ax + nx * o1, a1y = ay + ny * o1, b1x = bx + nx * o1, b1y = by + ny * o1;
-        triangle(a0x, a0y, b0x, b0y, b1x, b1y, colours[band], colours[band], colours[band + 1]);
-        triangle(a0x, a0y, b1x, b1y, a1x, a1y, colours[band], colours[band + 1], colours[band + 1]);
+        triangle(a0x, a0y, b0x, b0y, b1x, b1y, colours[band], colours[band], colours[band + 1],
+                 {da, db, db});
+        triangle(a0x, a0y, b1x, b1y, a1x, a1y, colours[band], colours[band + 1], colours[band + 1],
+                 {da, db, da});
     }
 }
 
 void EditOverlay::Painter::flatDot(float x, float y, float size, ui::Color c, bool round)
 {
+    disc(x, y, size, c, round, 0.0f);
+}
+
+void EditOverlay::Painter::disc(float x, float y, float size, ui::Color c, bool round, float depth)
+{
+    const Depths depths = {depth, depth, depth};
     const float half = size * 0.5f;
     if (!round)
     {
-        triangle(x - half, y - half, x + half, y - half, x + half, y + half, c, c, c);
-        triangle(x - half, y - half, x + half, y + half, x - half, y + half, c, c, c);
+        triangle(x - half, y - half, x + half, y - half, x + half, y + half, c, c, c, depths);
+        triangle(x - half, y - half, x + half, y + half, x - half, y + half, c, c, c, depths);
         return;
     }
     // a disc with a pixel's soft rim, as OpenGL's smoothed points
@@ -233,10 +264,11 @@ void EditOverlay::Painter::flatDot(float x, float y, float size, ui::Color c, bo
         const float a1 = static_cast<float>(i + 1) * 2.0f * kPi / segments;
         const float c0 = cosf(a0), s0 = sinf(a0), c1 = cosf(a1), s1 = sinf(a1);
         if (inner > 0.0f)
-            triangle(x, y, x + c0 * inner, y + s0 * inner, x + c1 * inner, y + s1 * inner, c, c, c);
+            triangle(x, y, x + c0 * inner, y + s0 * inner, x + c1 * inner, y + s1 * inner, c, c, c,
+                     depths);
         triangle(x + c0 * inner, y + s0 * inner, x + c0 * outer, y + s0 * outer, x + c1 * outer,
-                 y + s1 * outer, c, clear, clear);
+                 y + s1 * outer, c, clear, clear, depths);
         triangle(x + c0 * inner, y + s0 * inner, x + c1 * outer, y + s1 * outer, x + c1 * inner,
-                 y + s1 * inner, c, clear, c);
+                 y + s1 * inner, c, clear, c, depths);
     }
 }

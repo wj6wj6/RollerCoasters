@@ -136,11 +136,12 @@ class FlyCam
     {
         groundY = y;
     }
-    // How far from the middle it may go (|x| and |z|), and how fast.
-    void setReach(float distance, float speed = maxSpeed)
+    // How far from the middle it may go (|x| and |z|), how fast and how high.
+    void setReach(float distance, float speed = maxSpeed, float height = maxHeight)
     {
         reach = distance;
         fastest = speed;
+        highest = height;
         setSpeed(moveSpeed);
     }
     float ground() const
@@ -189,7 +190,7 @@ class FlyCam
     static constexpr float turnDegreesPerSecond = 90.0f;
     static constexpr float turnSeconds = .35f;    // lookAt() duration
     static constexpr float minHeight = 1.0f;      // eye height above setGround()
-    static constexpr float maxHeight = 600.0f;    // highest the camera can go
+    static constexpr float maxHeight = 600.0f;    // highest the camera can go until setReach()
     static constexpr float maxDistance = 1000.0f; // |x| and |z| limit until setReach()
 
   private:
@@ -207,6 +208,7 @@ class FlyCam
     void redraw() const;
     float reach = maxDistance;
     float fastest = maxSpeed;
+    float highest = maxHeight;
 
     bool held[KeyCount];
     int keys[CommandCount][2]; // setKeys()

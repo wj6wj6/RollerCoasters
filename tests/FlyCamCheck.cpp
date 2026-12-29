@@ -319,7 +319,15 @@ static bool checkBounds()
     camera.position(x, y, z);
     const bool box = approx(x, FlyCam::maxDistance, 1e-4f) && approx(y, FlyCam::maxHeight, 1e-4f) &&
                      approx(z, -FlyCam::maxDistance, 1e-4f);
-    const bool pass = ground && seaFloor && noJump && raised && box;
+    camera.setReach(5000.0f, FlyCam::maxSpeed, 2500.0f); // (a big world: over its mountains)
+    camera.setPose(3000, 9000, 0, 0, 0);
+    camera.position(x, y, z);
+    const bool wide = approx(x, 3000.0f, 1e-4f) && approx(y, 2500.0f, 1e-4f);
+    camera.setReach(FlyCam::maxDistance);
+    camera.setPose(3000, 9000, 0, 0, 0);
+    camera.position(x, y, z);
+    const bool again = approx(x, FlyCam::maxDistance, 1e-4f) && approx(y, FlyCam::maxHeight, 1e-4f);
+    const bool pass = ground && seaFloor && noJump && raised && box && wide && again;
     std::printf("%s: the camera stays above the (adjustable) ground and inside the scene box\n",
                 pass ? "PASS" : "FAIL");
     return pass;

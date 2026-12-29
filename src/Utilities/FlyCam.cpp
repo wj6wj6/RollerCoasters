@@ -172,8 +172,8 @@ void FlyCam::keepInBounds()
 {
     if (eyeY < groundY + minHeight)
         eyeY = groundY + minHeight;
-    if (eyeY > maxHeight)
-        eyeY = maxHeight;
+    if (eyeY > highest)
+        eyeY = highest;
     if (eyeX < -reach)
         eyeX = -reach;
     if (eyeX > reach)

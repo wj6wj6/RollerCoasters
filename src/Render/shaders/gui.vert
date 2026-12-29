@@ -7,6 +7,7 @@
 layout(location = 0) in vec2 inPosition; // window pixels, y down
 layout(location = 1) in vec2 inAtlas;    // 0..1 in the atlas
 layout(location = 2) in vec4 inColor;    // 0..255 bytes read as 0..1
+layout(location = 3) in float inDepth;   // 0 before everything, 1 the far end
 
 // Gui::projection made ready for Vulkan, pushed with each draw
 layout(push_constant) uniform Push
@@ -22,4 +23,5 @@ void main()
     atlas = inAtlas;
     color = inColor;
     gl_Position = push.projection * vec4(inPosition, 0.0, 1.0);
+    gl_Position.z = inDepth; // (w is 1)
 }

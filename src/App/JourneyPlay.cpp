@@ -33,6 +33,8 @@ constexpr float kLookDown = -0.24f; // the driving camera's, radians
 constexpr float kBehind = 27.0f;
 constexpr float kMiddle = 6.0f; // of the train, behind its front
 constexpr float kFlySpeed = 110.0f, kLookSpeed = 220.0f, kFastest = 1200.0f;
+constexpr float kHighest = 3000.0f;         // (the summit is at 620, its dome higher)
+constexpr float kLantern = 14.0f;           // from a great lamp to outside its room
 constexpr float kSeat = 4.6f, kEyes = 6.4f; // seen from the train: behind its front, over the rails
 
 constexpr const char *kCaptions[5] = {
@@ -198,7 +200,7 @@ void JourneyPlay::enter(bool again)
     m_playsItself = false;
     m_rider = JourneyMap::Rider();
     m_station = -1;
-    view.cameras.flyCam.setReach(5000.0f, kFastest);
+    view.cameras.flyCam.setReach(5000.0f, kFastest, kHighest);
     view.cameras.flyCam.setSpeed(kFlySpeed);
     moveCamera(0.0f);
     m_tw.damageMe();
@@ -1104,7 +1106,10 @@ void JourneyPlay::paint(EditOverlay::Painter &painter) const
     if (!m_begun)
         return;
     const float height = static_cast<float>(m_tw.trainView->h());
+    const float dim = shines();
     paintNet(painter);
+    // The lights in the world are hidden by what stands before them.
+    painter.inWorld(2.0f);
     // Where rails were joined a light runs over them.
     float gone = m_sparked;
     for (size_t i = 1; i < m_spark.size(); ++i)
@@ -1124,25 +1129,29 @@ void JourneyPlay::paint(EditOverlay::Painter &painter) const
     if (!m_laying) // (it would blind whoever sits right behind it)
         glow(painter, lampOnTrain(),
              sizeAt(lampOnTrain(), (6.0f + 16.0f * burn) * (1.0f - 0.75f * m_seat)),
-             (0.45f + 0.55f * burn) * (1.0f - 0.5f * m_seat), 1.0f, 0.68f, 0.30f);
+             (0.45f + 0.55f * burn) * (1.0f - 0.5f * m_seat) * dim, 1.0f, 0.68f, 0.30f);
 
+    painter.inWorld(0.0f);
     paintSteam(painter);
+    painter.inWorld(3.0f);
     // The sea lamps: hardly there while they are dark.
     for (const JourneyGame::SeaLamp &small : m_game.seaLamps())
     {
         const float since = small.since;
         if (since < 0.0f)
-            glow(painter, small.at, sizeAt(small.at, 7.0f), 0.30f, 0.45f, 0.70f, 0.95f);
+            glow(painter, small.at, sizeAt(small.at, 7.0f), 0.30f * dim, 0.45f, 0.70f, 0.95f);
         else
             glow(painter, small.at,
                  (std::max)(height * 0.022f, sizeAt(small.at, 17.0f)) *
                      (1.0f + 2.2f * (1.0f - smooth(0.0f, 0.9f, since))),
-                 0.95f, 1.0f, 0.76f, 0.36f);
+                 0.95f * dim, 1.0f, 0.76f, 0.36f);
     }
 
     paintHalt(painter);
+    painter.onTop();
     paintFork(painter);
 
+    painter.inWorld(kLantern);
     for (const JourneyGame::Beacon &beacon : m_game.beacons())
         paintBeacon(painter, beacon);
     // the light going over
@@ -1174,7 +1183,14 @@ void JourneyPlay::paint(EditOverlay::Painter &painter) const
              (std::max)(height * 0.022f, sizeAt(find.mark, 9.0f + 3.0f * beat)) * burst,
              strength * (0.55f + 0.35f * beat), 1.0f, 0.86f, 0.55f);
     }
+    painter.onTop();
     paintGhost(painter);
+}
+
+// How strong a light looks: by day much less than in the dark.
+float JourneyPlay::shines() const
+{
+    return 1.0f - 0.6f * smooth(5.8f, 7.4f, m_game.hour());
 }
 
 // What the engine lets go, left behind over the rails; and sparks at the
@@ -1231,7 +1247,8 @@ void JourneyPlay::paintBeacon(EditOverlay::Painter &painter,
                               const JourneyGame::Beacon &beacon) const
 {
     const float height = static_cast<float>(m_tw.trainView->h());
-    const Pnt3f &lamp = beacon.lamp;
+    // (over the gallery's fence, in the middle of the glass)
+    const Pnt3f lamp(beacon.lamp.x, beacon.lamp.y + 2.5f, beacon.lamp.z);
     const float there = hypotf(lamp.x - m_eye.x, lamp.z - m_eye.z);
     const auto sizeAt = [&](float units) { return height * units / (std::max)(4.0f, there); };
     if (!beacon.lit())
@@ -1247,7 +1264,7 @@ void JourneyPlay::paintBeacon(EditOverlay::Painter &painter,
     }
     const float since = beacon.since;
     const float day = smooth(10.0f, 26.0f, since);
-    const float strength = smooth(0.0f, 1.2f, since) * (1.0f - 0.55f * day);
+    const float strength = smooth(0.0f, 1.2f, since) * (1.0f - 0.55f * day) * shines();
     const int pieces = there < 900.0f ? 40 : 12, softs = there < 900.0f ? 7 : 3;
     for (int side = 0; side < 2; ++side)
     {
@@ -1276,8 +1293,8 @@ void JourneyPlay::paintBeacon(EditOverlay::Painter &painter,
         }
     }
     const float burst = 1.0f + 3.0f * (1.0f - smooth(0.0f, 1.6f, since));
-    glow(painter, lamp, (std::max)(height * 0.05f, sizeAt(42.0f)) * burst, 0.6f + 0.4f * strength,
-         0.62f, 0.88f, 1.0f);
+    glow(painter, lamp, (std::max)(height * 0.05f, sizeAt(42.0f)) * burst,
+         (0.6f + 0.4f * strength) * shines(), 0.62f, 0.88f, 1.0f);
 }
 
 std::string JourneyPlay::help() const

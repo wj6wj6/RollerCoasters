@@ -290,9 +290,18 @@ void JourneyGame::go()
 
 void JourneyGame::faster()
 {
-    const bool more = m_drive > 0 && !m_coasts && !meeting();
+    if (meeting())
+    {
+        if (!m_goOn) // (one that stood before it)
+            m_notch = Slow;
+        m_goOn = true;
+        return;
+    }
+    const bool stood = m_drive <= 0, rolled = m_coasts;
     go();
-    if (more)
+    if (stood) // (a notch at a time, from the first)
+        m_notch = Slow;
+    else if (!rolled)
         m_notch = (std::min)(static_cast<int>(Full), m_notch + 1);
 }
 
@@ -647,7 +656,11 @@ void JourneyGame::meet(float dt)
         m_met += dt;
     }
     if (m_met >= kMet && m_goOn)
+    {
+        const int notch = m_notch; // (as fast as it came)
         go();
+        m_notch = notch;
+    }
 }
 
 void JourneyGame::advance(float seconds)

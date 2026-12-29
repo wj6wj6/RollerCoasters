@@ -207,7 +207,7 @@ int main(int argc, char **argv)
         ui::triangles(gui.quads(), vertices);
         expect(!gui.quads().empty() && vertices.size() == gui.quads().size() * 6,
                "six vertices for each quad");
-        expect(sizeof(ui::Vertex) == 20, "a vertex is 20 bytes, as the pipeline reads it");
+        expect(sizeof(ui::Vertex) == 24, "a vertex is 24 bytes, as the pipeline reads it");
         float m[16];
         gui.projection(m);
         // pixel (0, 0) to the top left corner, (640, 480) to the bottom right, in OpenGL

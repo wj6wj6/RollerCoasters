@@ -1147,10 +1147,11 @@ void VulkanSea::readyTonemap()
     if (m_tonemap.pipeline != VK_NULL_HANDLE)
         m_renderer->waitIdle();
     std::string error;
-    if (makePipeline(m_tonemap,
-                     quadShape(SpirV::tonemapVert, sizeof(SpirV::tonemapVert), SpirV::tonemapFrag,
-                               sizeof(SpirV::tonemapFrag)),
-                     format, m_renderer->depthFormat(), false, error))
+    // (and the scene's depth into the window's, whatever is there: tonemap.frag)
+    PipelineSetup tone = quadShape(SpirV::tonemapVert, sizeof(SpirV::tonemapVert),
+                                   SpirV::tonemapFrag, sizeof(SpirV::tonemapFrag));
+    tone.depthCompare = VK_COMPARE_OP_ALWAYS;
+    if (makePipeline(m_tonemap, tone, format, m_renderer->depthFormat(), true, error))
         m_toneError.clear();
     else
         m_toneError = "No tone mapping: " + error;

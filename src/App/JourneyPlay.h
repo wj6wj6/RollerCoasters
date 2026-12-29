@@ -145,6 +145,7 @@ class JourneyPlay
     void layOutLever(ui::Gui &gui) const;
     bool drive(int key); // the train's own keys
     void paintSteam(EditOverlay::Painter &painter) const;
+    float shines() const;
     bool measures() const; // are distances shown: for tests
     void moveCamera(float seconds);
     Pnt3f lampOnTrain() const;
