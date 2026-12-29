@@ -457,6 +457,8 @@ struct Forager
 {
     float x, y, z, phase;
     int kind;
+    // Flat, clear mud in +Z, +X, -Z, -X. Derived again on cache load.
+    float reach[4]{};
 };
 
 struct Extras

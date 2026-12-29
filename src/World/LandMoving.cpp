@@ -567,6 +567,18 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
     };
     for (const auto &a : m.foragers)
     {
+        if (a.kind == Mobs::FROG)
+        {
+            const auto pose = Mobs::frogPose(a.reach, rideTime, a.phase);
+            const float notice = proximity(a.x + pose.x, a.y, a.z + pose.z);
+            translation(a.x + pose.x, a.y + pose.height * (1 + 0.35f * notice), a.z + pose.z,
+                        model);
+            rotate(model, pose.yaw, 0, 1, 0);
+            scale(model, 0.20f, 0.20f * (1 - 0.22f * pose.squat), 0.20f);
+            Mobs::quads(a.kind, pose.stride, woolColour(a.phase), model, kMovingSkins, batches,
+                        pose.leap);
+            continue;
+        }
         const float clockTime = a.kind == Mobs::CHICKEN ? rideTime : time;
         const float t = clockTime * 0.8f + a.phase;
         float size = a.kind == Mobs::CHICKEN ? 0.19f : kBlock / 16;
@@ -576,15 +588,7 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
         {
             yaw = 22 * sinf(t) + (a.kind == Mobs::PANDA  ? -37.f
                                   : a.kind == Mobs::GOAT ? -133.f
-                                  : a.kind == Mobs::FROG ? 98.f
                                                          : 65.f);
-            if (a.kind == Mobs::FROG)
-            {
-                size = 0.24f;
-                const float cycle = time * 0.58f + a.phase;
-                const float flight = fminf(1.f, (cycle - floorf(cycle)) * 2.f);
-                hop = 8.f * flight * (1.f - flight);
-            }
             if (a.kind == Mobs::PANDA)
                 size = 0.135f;
             if (a.kind == Mobs::GOAT)
@@ -598,7 +602,7 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
             const float face = atan2f(train[0] - a.x, train[2] - a.z);
             if (a.kind == Mobs::PANDA || a.kind == Mobs::CHICKEN)
                 yaw += alert * 65.f * sinf(face - yaw * 0.017453293f);
-            if (a.kind == Mobs::GOAT || a.kind == Mobs::FROG)
+            if (a.kind == Mobs::GOAT)
             {
                 // Peak before the engine passes. Squared distance gives an
                 // approximately parabolic hop without hovering at the apex.
@@ -606,7 +610,7 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
                 TourShow::railPoint(show + 0.23f, ahead);
                 const float dx = ahead[0] - a.x, dy = ahead[1] - a.y, dz = ahead[2] - a.z;
                 const float jump = fmaxf(0, 1 - (dx * dx + dy * dy + dz * dz) / 529.f);
-                hop = hop * (1 - alert) + alert * jump * (a.kind == Mobs::GOAT ? 3.2f : 2.4f);
+                hop = alert * jump * 3.2f;
             }
         }
         if (opening && a.kind == Mobs::CHICKEN)
