@@ -602,6 +602,11 @@ void VulkanRays::Store::frame(VkCommandBuffer commands)
     m_now = (m_now + 1) % kTicks;
     for (Kept &kept : m_leaving[m_now])
     {
+        // (the next one may well get the same handle, and is not as large)
+        m_known.erase(std::remove_if(
+                          m_known.begin(), m_known.end(),
+                          [&](const Measured &known) { return known.handle == kept.shape.handle; }),
+                      m_known.end());
         vkDestroyAccelerationStructureKHR(m_device, kept.shape.handle, nullptr);
         m_room.give(kept.place);
     }
