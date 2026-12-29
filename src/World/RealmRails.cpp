@@ -195,6 +195,9 @@ constexpr Lost kLost[] = {
     {"The Glass Gallery", Realm::SUNKEN, SUNKEN, 175, 255, {}},
 };
 
+// Where nothing carries the line but the span that turns there (WorkPlaces::span()).
+constexpr int kSwings[2] = {103, 109};
+
 struct Knot
 {
     Point p;
@@ -289,6 +292,7 @@ struct Built
     // its platforms' middle each is.
     std::vector<std::vector<std::pair<int, float>>> about;
     std::vector<Gap> crossings, overgrown;
+    float swings[2] = {};
     Join joins[LINES][2];
     std::vector<Sample> samples;
     std::vector<std::vector<int>> buckets;
@@ -302,11 +306,15 @@ void addStation(Built &built, int stop, int line, int point)
     const Stop &s = kStops[stop - 1];
     const int number = static_cast<int>(built.stations.size());
     built.stations.push_back({s.name, line, point, s.alongX, s.region, s.town, s.tracks});
-    // (three: a loop on each side; then the stubs, the one away from the town first)
+    // (three: a loop on each side; then the stubs, the one away from the town
+    // first. The Sea Station's island is too short for loops.)
     for (int k = 0; k + 1 < s.tracks; ++k)
+    {
+        const bool loop = k < 2 && stop != SEA_STATION;
         built.sidings.push_back(
             {number, static_cast<float>(k % 2 == 0 ? -s.town : s.town) * (k < 2 ? kInner : kOuter),
-             k < 2 ? kLoop : kStub, k < 2});
+             loop ? kLoop : kStub, loop});
+    }
 }
 
 // Of its rails from one control point to another.
@@ -685,6 +693,9 @@ Built build()
                         built.about[i].push_back({k, off});
                 }
             }
+        if (l == RING)
+            for (int k = 0; k < 2; ++k)
+                built.swings[k] = reached[static_cast<size_t>(kSwings[k])];
         for (const Lost &lost : kLost)
             if (lost.line == l)
             {
@@ -856,7 +867,9 @@ int gapAt(const Sample &sample)
                 return number;
             ++number;
         }
-    return -1;
+    const float (&swings)[2] = all().swings;
+    return sample.line == RING && sample.along > swings[0] && sample.along < swings[1] ? number
+                                                                                       : -1;
 }
 
 std::vector<int> anchorsOf(int line, Network network)

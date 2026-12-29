@@ -646,7 +646,21 @@ void checkDriving()
         pass(game, 1.0f);
         expect(game.lever() == Lever::Back && game.speed() < -10.0f, "back");
         game.faster();
-        expect(game.lever() == Lever::Slow, "from back to the first");
+        expect(game.lever() == Lever::Stop && !game.coasts() && !game.rushes(),
+               "from back to none, not on");
+        pass(game, 4.0f);
+        expect(game.standing(), "and there it stays");
+        game.faster();
+        expect(game.lever() == Lever::Slow, "only then to the first");
+        // off the reverse at once, however often: a notch for each press
+        while (game.lever() > Lever::Stop)
+            game.slower();
+        pass(game, 4.0f);
+        game.slower();
+        game.faster();
+        const int first = game.lever();
+        game.faster();
+        expect(first == Lever::Stop && game.lever() == Lever::Slow, "R, 0, 1");
         game.faster();
         game.faster();
         pass(game, 5.0f);
@@ -1141,8 +1155,15 @@ void checkWeathered()
     float left = 0.0f, all = 0.0f;
     for (const RailNetwork::Edge &edge : whole.net().edges())
         all += edge.length();
+    // (without the yards' sidings: those are no part of the line)
+    const auto siding = [&game](const RailNetwork::Edge &edge) {
+        for (const RailRoute::Points::Siding &each : game.points().sidings)
+            if (std::count(each.sources.begin(), each.sources.end(), edge.rails->source) != 0)
+                return true;
+        return false;
+    };
     for (const RailNetwork::Edge &edge : game.net().edges())
-        left += edge.length();
+        left += siding(edge) ? 0.0f : edge.length();
     std::printf("what is left: %.0f of %.0f units, %.1f%% (%.1f%% by the table)\n", left, all,
                 100.0f * left / all, 100.0f * share(WEATHERED));
     expect(left > 0.55f * all && left < 0.60f * all, "nearly three fifths of it is left");
@@ -1303,23 +1324,43 @@ void checkPaces()
     JourneyMap::Rider rider;
     float seconds = 0.0f;
     int came = 0;
-    bool met = false, back = false;
+    bool met = false, jumps = false, grew = false;
     for (; seconds < 1200.0f && came < Expedition::TRAVELERS; seconds += 0.05f)
     {
         rider.play(alone);
-        const float before = alone.distance();
+        const Pnt3f before = alone.front().at;
         const int cars = alone.cars();
         alone.advance(0.05f);
         met = met || alone.meeting();
         if (alone.newTraveler() >= 0)
             ++came;
-        // (a car more behind it does not push it on)
-        back = back || (alone.cars() > cars && std::fabs(alone.distance() - before) > 10.0f);
+        grew = grew || alone.cars() != cars;
+        const Pnt3f now = alone.front().at;
+        jumps = jumps || std::hypot(now.x - before.x, now.z - before.z) > 10.0f;
     }
     std::printf("without travelers: %d cars after %.0f s, span %.0f\n", alone.cars(), seconds,
                 alone.abilities().span);
-    expect(came == Expedition::TRAVELERS && alone.cars() == 6 && !met && !back,
-           "every car and blueprint, and no stop for them");
+    expect(came == Expedition::TRAVELERS && !met && !jumps,
+           "every blueprint, and no stop for them");
+    expect(!grew && alone.cars() == 1 && alone.train() == TrainModel::grandLength(1),
+           "and not a car more: the train stays as it set out");
+    // as many as one likes, for as long as one likes
+    alone.setCars(4);
+    const std::string four = alone.save();
+    for (int i = 0; i < 20 * 60; ++i)
+    {
+        rider.play(alone);
+        alone.advance(0.05f);
+        grew = grew || alone.cars() != 4;
+    }
+    JourneyGame kept;
+    JourneyMap::begin(kept, over(world()), RealmRails::WEATHERED);
+    kept.setTravelersEnabled(false);
+    expect(!grew && kept.load(four) && kept.cars() == 4 && kept.save() == four,
+           "asked for, they stay, and are kept");
+    kept.setTowns(false);
+    kept.setTowns(true);
+    expect(kept.cars() == 4, "whatever becomes of the towns");
     expect(alone.abilities().span == 260.0f, "as with them");
 }
 
@@ -1719,8 +1760,8 @@ void checkAllowed()
            "with the mechanic through rock, and further at once");
     blueprints.reunite(Expedition::TEA_TRAVELER);
     expect(game.allowed(clouds).ok(), "and with the traveler over the clouds");
-    // the gates
-    const Expedition::GatePlace &gate = Expedition::gatePlace(Expedition::HARBOUR_GATE);
+    // the gates: one for the waves, one for a hand
+    const Expedition::GatePlace &gate = Expedition::gatePlace(Expedition::GALLERY_GATE);
     const RailNetwork::Plan under =
         way(Pnt3f(gate.x - 100, -20, gate.z), Pnt3f(gate.x + 100, -20, gate.z));
     expect(!game.allowed(under).ok(), "but not through a shut gate");
@@ -1730,8 +1771,14 @@ void checkAllowed()
         pass(game, 1.5f);
     }
     pass(game, 8.0f);
-    expect(game.progress().gateOpen(Expedition::HARBOUR_GATE) && game.allowed(under).ok(),
+    expect(game.progress().gateOpen(Expedition::GALLERY_GATE) && game.allowed(under).ok(),
            "some stones in the water beside it, and it is open");
+    const Expedition::GatePlace &deep = Expedition::gatePlace(Expedition::HARBOUR_GATE);
+    const RailNetwork::Plan through =
+        way(Pnt3f(deep.x - 100, -20, deep.z), Pnt3f(deep.x + 100, -20, deep.z));
+    expect(!game.allowed(through).ok(), "the other is still shut");
+    game.progress().gates[Expedition::HARBOUR_GATE].set(1.0f, true); // (its wheel: HandWorksCheck)
+    expect(game.allowed(through).ok(), "until it is open");
     // anchors
     int flags = 0;
     while (game.flag(Pnt3f(-2000.0f + 40.0f * static_cast<float>(flags), 7, 900)) >= 0 &&

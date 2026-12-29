@@ -189,8 +189,24 @@ bool readReflect(const char *text, int &value)
     return name == "scene" || name == "sky";
 }
 
-// (each a button of the test mode, seconds, or a key: w, a, s or d, or _ for
-// the space bar)
+// (each a button of the test mode, seconds, a key: w, a, s, d, e or m, or _ for
+// the space bar and - for Shift; or where one stands and looks: at=x/y/z,
+// turn=degrees, tilt=degrees; or the test mode open at a page of its: page=0)
+bool readPlace(const std::string &word)
+{
+    const size_t is = word.find('=');
+    const std::string what = word.substr(0, is);
+    if (is == std::string::npos ||
+        (what != "at" && what != "turn" && what != "tilt" && what != "page"))
+        return false;
+    int numbers = 0;
+    std::istringstream all(word.substr(is + 1));
+    for (std::string each; std::getline(all, each, '/'); ++numbers)
+        if (float value = 0.0f; !readNumber(each.c_str(), -10000.0f, 10000.0f, value))
+            return false;
+    return numbers == (what == "at" ? 3 : 1);
+}
+
 bool readTestSteps(const char *text, std::string &value)
 {
     value = text;
@@ -199,7 +215,7 @@ bool readTestSteps(const char *text, std::string &value)
     {
         float seconds = 0.0f;
         if (!JourneyTestMode::find(word) && !readNumber(word.c_str(), 0.0f, 600.0f, seconds) &&
-            !(word.size() == 1 && std::strchr("wasd_", word[0])))
+            !(word.size() == 1 && std::strchr("wasdem_-", word[0])) && !readPlace(word))
             return false;
     }
     return !value.empty();

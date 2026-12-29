@@ -173,11 +173,17 @@ void JourneyPlay::showRails(bool other)
         return std::find(m_near.begin(), m_near.end(), id) != m_near.end();
     };
     std::vector<int> now;
+    // (the span that is turned away has rails of its own)
+    int turned = -1;
+    if (const RailNetwork::Edge *const edge = m_game.net().edge(m_game.spanEdge()))
+        turned = edge->rails->id;
     int next = -1;
     float nearest = kShown;
     const bool everything = other || m_near.empty();
     for (const auto &rails : all)
     {
+        if (rails->id == turned)
+            continue;
         const float there = (std::min)(awayFrom(*rails, train), awayFrom(*rails, m_eye));
         if (held(rails->id) ? there < kGone : everything && there < kShown)
             now.push_back(rails->id);

@@ -10,8 +10,13 @@
                   distance): softer, duller and to the side of whoever walks
                   away from it.
 
-                  The expedition's music has six layers instead: rain and a
-                  lone piano, and an instrument for each traveler on the train
+                  Rain is heard only while it rains (State's rain): at none
+                  there is not a sound of it. The sea's wind is a breath under
+                  the music, and the fire of an engine that stands a whisper
+                  for who is right beside it.
+
+                  The expedition's music has six layers instead: a lone piano,
+                  and an instrument for each traveler on the train
                   (setAboard()). Each comes and goes slowly, one by one: the
                   opening ride empties the train, the journey fills it again.
 
@@ -36,7 +41,10 @@ struct State
     float pan = 0.0f;    // where the train is: -1 left, 1 right
     bool riding = true;  // the air rushes by, too
     bool inside = false; // in the cabin: less hiss, more of its weight
+    float rain = 0.0f;   // Expedition::Weather's, as it falls here; up to kDry: silence
 };
+constexpr float kDry = 0.01f;       // of State::rain
+constexpr float kFireHeard = 15.0f; // units: further off nothing is heard of a fire
 enum class Bell
 {
     Laid,
@@ -56,6 +64,11 @@ enum class Bell
     Echo,   // three seconds of the opening ride's tune, from far away
     Ticket, // an old ticket, a stamp: into the album
     Clock,  // a town's great clock: something is whole again
+    Clank,  // iron under one's hands
+    Gate,   // something heavy that moves, and comes to rest
+    Couple, // two cars meet
+    Blaze,  // a fire takes hold
+    Toll,   // the great bell, by hand: heard all over a town
     Kinds
 };
 // Any thread may call these; the one that plays takes what is there at the
@@ -68,7 +81,7 @@ void ring(Bell bell);
 // that order.
 enum Stem
 {
-    PIANO, // and the rain, which the others drown out
+    PIANO,
     GUITAR,
     FLUTE, // and a breeze from the sea
     CELLO,

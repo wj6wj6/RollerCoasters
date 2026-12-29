@@ -39,7 +39,7 @@ using ui::Rect;
 
 constexpr int kRowStep = 24;
 constexpr int kButtonH = 20;
-constexpr double kSlotNameSeconds = 2.0;
+constexpr double kSlotNameSeconds = 2.0, kToastSeconds = 3.5;
 
 // The settings screens' grid.
 int top(const ui::Gui &gui)
@@ -148,13 +148,17 @@ void GameMenu::flush(TrainWindow &tw)
 
 void GameMenu::show(TrainWindow &tw, Screen screen)
 {
+    if (screen == Screen::Pause)
+        m_riding = true; // (also in a ride the command line went straight to)
     if (screen != Screen::None && m_screen == Screen::None)
     {
         // The mouse is for the menu now, and a held flying key stops.
         tw.trainView->setMouseCaptured(false);
         tw.trainView->cameras.flyCam.stop();
     }
-    if (screen == Screen::World)
+    if (screen == Screen::TexturePacks && (m_screen == Screen::Video || m_screen == Screen::Pause))
+        m_packsFrom = m_screen;
+    if (screen == Screen::World || screen == Screen::TexturePacks)
         tw.listTexturePacks(tw.texturePackPath); // packs put in the folder meanwhile show up
     if ((screen == Screen::LoadTrack || screen == Screen::SaveTrack) && screen != m_screen)
     {
@@ -215,6 +219,9 @@ void GameMenu::back(TrainWindow &tw)
     case Screen::Materials:
         show(tw, Screen::Video);
         break;
+    case Screen::TexturePacks:
+        show(tw, m_packsFrom);
+        break;
     default:
         show(tw, m_riding ? Screen::Pause : Screen::Options);
         break;
@@ -242,6 +249,13 @@ void GameMenu::confirm(TrainWindow &tw, const std::string &question,
     m_lines.clear();
     m_yes = std::move(yes);
     show(tw, Screen::Confirm);
+}
+
+// (over the picture and the menus: what was dropped may come at any time)
+void GameMenu::toast(const std::string &text)
+{
+    m_toast = text;
+    m_toastUntil = m_now + kToastSeconds;
 }
 
 void GameMenu::say(const std::string &text)
@@ -294,12 +308,28 @@ void GameMenu::dropped(TrainWindow &tw, const std::vector<std::string> &paths)
             text += " and " + std::to_string(names.size() - 1) + " more";
         return text;
     };
+    // the list goes to the pack added last
+    const auto newest = [&] {
+        size_t at = 0;
+        for (size_t i = 0; i < tw.texturePackNames.size(); ++i)
+            if (tw.texturePackNames[i] == packs.back())
+                at = i;
+        m_packScroll = static_cast<int>(at);
+        return at;
+    };
     if (tw.journey.active() && !(tracks.empty() && packs.empty()))
     {
-        // (its own track and islands stay: picked from the title or a ride)
-        notify(tw, "Files added",
-               added(tracks.empty() ? packs : tracks) +
-                   "\nChoose it in Play, once this journey is over.");
+        if (!packs.empty()) // on at once, and the ride goes on
+        {
+            useTexturePack(&tw, newest());
+            if (m_screen == Screen::TexturePacks)
+                m_dropNote = "Added and applied " + packs.back();
+            else
+                toast("Texture pack applied: " + packs.back());
+        }
+        if (!tracks.empty()) // (its own track stays: picked from the title or a ride)
+            notify(tw, "Files added",
+                   added(tracks) + "\nChoose it in Play, once this journey is over.");
     }
     else if (!tracks.empty())
     {
@@ -310,11 +340,9 @@ void GameMenu::dropped(TrainWindow &tw, const std::vector<std::string> &paths)
     }
     else if (!packs.empty())
     {
-        if (m_screen != Screen::World)
+        if (m_screen != Screen::World && m_screen != Screen::TexturePacks)
             show(tw, Screen::World);
-        for (size_t i = 0; i < tw.texturePackNames.size(); ++i)
-            if (tw.texturePackNames[i] == packs.back())
-                m_packScroll = static_cast<int>(i);
+        newest();
         m_dropNote = added(packs);
     }
     if (!refused.empty())
@@ -599,6 +627,9 @@ void GameMenu::draw(TrainWindow &tw, ui::Gui &gui, double seconds)
         case Screen::World:
             drawWorld(tw, gui);
             break;
+        case Screen::TexturePacks:
+            drawTexturePacks(tw, gui);
+            break;
         case Screen::Controls:
             drawControls(tw, gui);
             break;
@@ -617,8 +648,10 @@ void GameMenu::draw(TrainWindow &tw, ui::Gui &gui, double seconds)
         case Screen::None:
             break;
         }
+        drawToast(tw, gui);
         return;
     }
+    drawToast(tw, gui);
     if (!hudHidden && tw.showClock < 0)
         drawHud(tw, gui, seconds);
 }
@@ -759,6 +792,23 @@ void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)
     const std::string &status = tw.trainView->m_statusText;
     if (!status.empty())
         gui.text(gui.width() / 2, lineY, status, ui::kWhite, ui::Align::Center);
+}
+
+// A line on something dark at the top, gone again by itself.
+void GameMenu::drawToast(TrainWindow &tw, ui::Gui &gui)
+{
+    const double left = m_toastUntil - m_now;
+    if (left <= 0.0 || m_toast.empty())
+        return;
+    const double in = (std::min)(1.0, (std::min)(left / 0.4, (kToastSeconds - left) / 0.2 + 0.1));
+    const auto alpha = [in](double a) { return static_cast<unsigned char>(255.0 * a * in); };
+    const std::string text = fit(m_toast, gui.width() - 40);
+    const int wide = ui::PixelFont::textWidth(text) + 20;
+    const int x = (gui.width() - wide) / 2, y = 26;
+    gui.fill({x, y, wide, 17}, {10, 14, 20, alpha(0.78)});
+    gui.fill({x, y + 16, wide, 1}, {120, 220, 140, alpha(0.95)});
+    gui.text(gui.width() / 2, y + 5, text, {255, 255, 255, alpha(1.0)}, ui::Align::Center);
+    tw.trainView->damage(1); // draw again so it goes away on time
 }
 
 //************************************************************************
@@ -1008,23 +1058,30 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
     if (tw.journey.active())
     {
         // (the rest is for a track of your own)
-        if (gui.button({cx - 102, y + 24, 204, kButtonH}, "Video Settings..."))
+        constexpr int kStep = 22;
+        if (gui.button({cx - 102, y + kStep, 98, kButtonH}, "Video Settings..."))
             show(tw, Screen::Video);
-        if (gui.button({cx - 102, y + 48, 98, kButtonH}, "Controls..."))
+        if (gui.button({cx + 4, y + kStep, 98, kButtonH}, "Texture Packs..."))
+            show(tw, Screen::TexturePacks);
+        if (gui.button({cx - 102, y + 2 * kStep, 98, kButtonH}, "Controls..."))
             show(tw, Screen::Controls);
-        if (gui.button({cx + 4, y + 48, 98, kButtonH}, "Test Mode (F9)"))
+        if (gui.button({cx + 4, y + 2 * kStep, 98, kButtonH}, "Test Mode (F9)"))
         {
             show(tw, Screen::None);
             tw.journey.setTests(true, std::string());
         }
         // (the northern lights, for who has seen them once)
         const bool again = tw.journey.canReplay();
-        if (again && gui.button({cx + 4, y + 72, 98, kButtonH}, "Aurora Again"))
+        if (again && gui.button({cx + 4, y + 4 * kStep, 98, kButtonH}, "Aurora Again"))
         {
             tw.journey.replayFinale();
             show(tw, Screen::None);
         }
-        if (gui.button({cx - 102, y + 72, again ? 98 : 204, kButtonH}, "Start Again"))
+        // the cards of the first steps, from the first one or away
+        bool teaches = tw.journey.teaches();
+        if (gui.toggle({cx - 102, y + 3 * kStep, 204, kButtonH}, "Show Tutorial", teaches))
+            tw.journey.setTeaches(teaches);
+        if (gui.button({cx - 102, y + 4 * kStep, again ? 98 : 204, kButtonH}, "Start Again"))
             confirm(tw, "Take all your track away and start again?", [](TrainWindow &window) {
                 window.journey.enter(true);
                 window.menu.show(window, Screen::None);
@@ -1042,8 +1099,8 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
              "Tab: build with the drone   M: map   V: view"}};
         const int keys = tw.journey.swims() ? 2 : tw.journey.onFoot() ? 1 : 0;
         for (int i = 0; i < 3; ++i)
-            gui.text(cx, y + 136 + 11 * i, kHints[keys][i], ui::kGrey, ui::Align::Center);
-        quitToTitle(tw, gui, y + 108);
+            gui.text(cx, y + 137 + 11 * i, kHints[keys][i], ui::kGrey, ui::Align::Center);
+        quitToTitle(tw, gui, y + 5 * kStep + 2);
         return;
     }
     if (gui.button({cx - 102, y + 24, 98, kButtonH}, "Ride..."))
@@ -1422,9 +1479,11 @@ void VideoScreen::firstPage()
         rightOf(4), "Ray Tracing...", Screen::VideoRays,
         {"RT Shadows, Reflections and Indirect Light,", "and Path Tracing for screenshots."});
     // as a shader pack's settings: a screen of their own
-    if (m_gui.button(wide(m_gui, 5), "Materials...", shader()))
+    if (m_gui.button(leftOf(5), "Materials...", shader()))
         m_menu.show(m_tw, Screen::Materials);
-    explainShader(wide(m_gui, 5),
+    pageButton(rightOf(5), "Texture Packs...", Screen::TexturePacks,
+               {"The pictures on all the blocks: pick a pack,", "or drop one onto the window."});
+    explainShader(leftOf(5),
                   {"How each special material is lit:", "its roughness, metalness and more."});
     // with nothing explained: a renderer picked for the next start says so
     // (as picked this frame, the click's too)
@@ -1927,18 +1986,43 @@ void GameMenu::drawWorld(TrainWindow &tw, ui::Gui &gui)
     gui.text(wide(gui, 3).x, wide(gui, 3).y + 2, "Texture Pack", ui::kWhite);
     gui.text(wide(gui, 3).x + wide(gui, 3).w, wide(gui, 3).y + 2, tw.texturePackNote, ui::kGrey,
              ui::Align::Right);
-    int selected = 0;
-    for (size_t i = 0; i < tw.texturePackPaths.size(); ++i)
-        if (tw.texturePackPaths[i] == tw.texturePackPath)
-            selected = static_cast<int>(i);
-    const Rect list = {wide(gui, 3).x, wide(gui, 3).y + 12, 310, 2 * kRowStep - 14};
-    if (gui.list(list, tw.texturePackNames, selected, m_packScroll))
-        useTexturePack(&tw, static_cast<size_t>(selected));
+    drawPackList(tw, gui, {wide(gui, 3).x, wide(gui, 3).y + 12, 310, 2 * kRowStep - 14});
     if (gui.button(wide(gui, 5), "Open Pack Folder"))
         openTexturePackFolder(&tw);
     gui.text(gui.width() / 2, top(gui) + 6 * kRowStep + 1,
              fit(m_dropNote.empty() ? hint : m_dropNote, gui.width() - 20),
              m_dropNote.empty() ? ui::kGrey : ui::kWhite, ui::Align::Center);
+    done(tw, gui, 7);
+}
+
+// All the packs there are, the one in use picked; another is put on by a click.
+void GameMenu::drawPackList(TrainWindow &tw, ui::Gui &gui, const Rect &list)
+{
+    int selected = 0;
+    for (size_t i = 0; i < tw.texturePackPaths.size(); ++i)
+        if (tw.texturePackPaths[i] == tw.texturePackPath)
+            selected = static_cast<int>(i);
+    if (gui.list(list, tw.texturePackNames, selected, m_packScroll))
+        useTexturePack(&tw, static_cast<size_t>(selected));
+}
+
+// The same list as in World, with room, wherever one plays.
+void GameMenu::drawTexturePacks(TrainWindow &tw, ui::Gui &gui)
+{
+    title(gui, "Texture Packs");
+    const Rect first = wide(gui, 0);
+    drawPackList(tw, gui, {first.x, first.y, first.w, 5 * kRowStep - 8});
+    const int cx = gui.width() / 2, under = top(gui) + 5 * kRowStep - 4;
+    gui.text(cx, under,
+             fit(!m_dropNote.empty()          ? m_dropNote
+                 : tw.texturePackNote.empty() ? "Click a pack to put it on"
+                                              : tw.texturePackNote,
+                 gui.width() - 20),
+             m_dropNote.empty() ? ui::kGrey : ui::kWhite, ui::Align::Center);
+    if (gui.button({cx - 100, under + 13, 200, kButtonH}, "Open Pack Folder"))
+        openTexturePackFolder(&tw);
+    gui.text(cx, under + 38, "Add Pack (.zip) - drag & drop onto window", ui::kWhite,
+             ui::Align::Center);
     done(tw, gui, 7);
 }
 
@@ -2126,7 +2210,7 @@ void GameMenu::readFolders(TrainWindow &tw)
 {
     if (m_screen == Screen::LoadTrack || m_screen == Screen::SaveTrack)
         readTracks();
-    else if (m_screen == Screen::World)
+    else if (m_screen == Screen::World || m_screen == Screen::TexturePacks)
         tw.listTexturePacks(tw.texturePackPath);
     else
         return;

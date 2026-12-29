@@ -60,6 +60,10 @@ void checkNames()
                     room / static_cast<int>(row.items.size()) - 4)
                     expect(false, item.label);
         }
+    int across = 0; // (the pages' own, beside each other)
+    for (const JourneyTestMode::Page &page : JourneyTestMode::pages())
+        across += ui::PixelFont::textWidth(page.name) + 4;
+    expect(across <= JourneyTestMode::kWide - 8, "the names of the pages");
     // the grand stations are stations
     for (int i = 0; const char *const name = JourneyTestMode::stationName(i); ++i)
     {
@@ -232,7 +236,8 @@ void checkTowns()
     JourneyMap::begin(game, overSea(), RealmRails::WEATHERED);
     game.setTravelersEnabled(false);
     game.setTowns(true);
-    expect(game.cars() == 6 && game.era().revived() == EraLayer::kRegions, "every town awake");
+    expect(game.cars() == 1 && game.era().revived() == EraLayer::kRegions,
+           "every town awake, and the train as long as it was");
     game.setTowns(false);
     expect(game.cars() == 1 && game.era().revived() == 0 && game.beaconsLit() == 0,
            "and asleep again");
@@ -243,7 +248,7 @@ void checkTowns()
         game.advance(0.05f);
     }
     expect(game.newTraveler() < 0, "nobody is told of");
-    // the car is there already; its town wakes all the same as the train comes
+    // all of them are there already; a town wakes all the same as the train comes
     for (const JourneyGame::Station &stop : game.stations())
         if (stop.traveler == Expedition::DEPOT_MECHANIC)
         {

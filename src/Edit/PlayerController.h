@@ -135,6 +135,8 @@ class PlayerController
     // the first, and whether it is made for warm air (else a thermal does not
     // carry it).
     void setGlider(float speed, float fall, bool thermals);
+    // How much faster one swims, and off the ground at a jump, than at first.
+    void setLimbs(float swims, float leaps);
     // The feet there, at rest: on what is just below, and out of what is in
     // the way there.
     void place(const Pnt3f &feet);
@@ -245,6 +247,7 @@ class PlayerController
         bool thermals = true;
     };
     Glider m_glider;
+    float m_swims = 1.0f, m_leaps = 1.0f;
     Pnt3f m_at = Pnt3f(0.0f, 0.0f, 0.0f), m_velocity = Pnt3f(0.0f, 0.0f, 0.0f);
     Mode m_mode = Mode::Air;
     float m_lag = 0.0f;     // how far the feet are above where they are seen

@@ -252,8 +252,11 @@ void PlayerController::reset()
     std::vector<Thermal> thermals = std::move(m_thermals);
     std::vector<Box> boxes = std::move(m_boxes);
     const Glider glider = m_glider;
+    const float swims = m_swims, leaps = m_leaps;
     *this = PlayerController();
     m_glider = glider;
+    m_swims = swims;
+    m_leaps = leaps;
     m_world = std::move(world);
     m_thermals = std::move(thermals);
     m_boxes = std::move(boxes);
@@ -286,6 +289,12 @@ void PlayerController::setBoxes(std::vector<Box> boxes)
 void PlayerController::setGlider(float speed, float fall, bool thermals)
 {
     m_glider = {(std::max)(0.1f, speed), (std::max)(0.1f, fall), thermals};
+}
+
+void PlayerController::setLimbs(float swims, float leaps)
+{
+    m_swims = kept(swims, 0.5f, 3.0f);
+    m_leaps = kept(leaps, 0.5f, 2.0f);
 }
 
 void PlayerController::place(const Pnt3f &feet)
@@ -458,7 +467,7 @@ PlayerController::Did PlayerController::jump()
         m_velocity.x += m_boxes[static_cast<size_t>(on)].velocity.x;
         m_velocity.z += m_boxes[static_cast<size_t>(on)].velocity.z;
     }
-    m_velocity.y = kJump;
+    m_velocity.y = kJump * m_leaps;
     m_mode = Mode::Air;
     m_late = m_soon = 0.0f;
     return Did::Jumped;
@@ -618,7 +627,7 @@ void PlayerController::glide(float dt, const Input &input)
 void PlayerController::swim(float dt, const Input &input, float surface)
 {
     Pnt3f way = wanted(input);
-    const float pace = input.fast ? kSwimFast : kSwim;
+    const float pace = m_swims * (input.fast ? kSwimFast : kSwim);
     const float ahead = kept(input.ahead, -1.0f, 1.0f);
     const bool down = input.sink || (ahead > 0.1f && input.pitch < -kLooksDown);
     if (!m_dives && down && !input.rise && !standsOn(0.1f))

@@ -22,7 +22,7 @@ constexpr int kBells = static_cast<int>(JourneySound::Bell::Kinds);
 
 // said by the game, read by the sound's thread
 std::atomic<float> gSpeed{0.0f}, gLight{0.0f}, gSteam{0.0f}, gGrinds{0.0f};
-std::atomic<float> gDistance{0.0f}, gPan{0.0f};
+std::atomic<float> gDistance{0.0f}, gPan{0.0f}, gRain{0.0f};
 std::atomic<bool> gLit{false}, gRiding{true}, gInside{false};
 std::array<std::atomic<int>, kBells> gRung = {};
 std::atomic<int> gStarts{0}; // journeys begun
@@ -48,9 +48,12 @@ struct Voice
     double song = 0.0;                                  // seconds into the tune
     double layered = 0.0;                               // 0 the tune, 1 the layers
     std::array<double, JourneySound::STEMS> stems = {}; // how loud each is
-    double drops = 0.0;                                 // the rain's
-    int starts = -1; // (none yet: the first block makes all silent)
-    double at = 0.0; // where the last block ended
+    // the rain: how hard it falls, its hiss without the sharp and the deep of
+    // it, and the drops that swell in that and are gone again
+    double rain = 0.0, drizzle = 0.0, below = 0.0, drops = 0.0, patter = 0.0;
+    double near = 0.0; // the fire: 1 right beside it, 0 from kFireHeard on
+    int starts = -1;   // (none yet: the first block makes all silent)
+    double at = 0.0;   // where the last block ended
     std::array<int, kBells> heard = {};
     std::array<double, kBells> since = {}; // struck so long ago; negative: silent
     std::uint32_t noise = 4711u;
@@ -75,6 +78,19 @@ Heard heardFrom(double distance, bool inside)
     const double cutoff = kFar + (inside ? kCabin : kOpen) * falls(45.0);
     return {left * falls(kHalf), left * falls(kWhistleHalf),
             1.0 - std::exp(-kTurn * cutoff * kEach)};
+}
+
+// The rain that is heard: none at all until it falls.
+double fallsAs(float rain)
+{
+    return rain > JourneySound::kDry ? std::min(1.0, static_cast<double>(rain)) : 0.0;
+}
+
+// How much of the engine's fire is heard from there.
+double besideFire(double distance)
+{
+    const double t = std::clamp(1.0 - distance / JourneySound::kFireHeard, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
 }
 
 // The bells that are the train's own: they come from where it is.
@@ -232,7 +248,7 @@ double layers(double t, const std::array<double, JourneySound::STEMS> &loud, dou
     {
         const double at = hertz(now->pitch) * age + 0.02 * wave(5.2 * age) * std::min(1.0, age);
         const double held = std::min(1.0, age / 0.08) * std::clamp((length - age) / 0.12, 0.0, 1.0);
-        out += loud[FLUTE] * held * (0.055 * (wave(at) + 0.12 * wave(2.0 * at)) + 0.05 * breath);
+        out += loud[FLUTE] * held * (0.055 * (wave(at) + 0.12 * wave(2.0 * at)) + 0.015 * breath);
     }
     // the cello: the ground of each chord, and the fifth over it
     if (loud[CELLO] > 0.0)
@@ -371,6 +387,41 @@ double bell(JourneySound::Bell which, double age)
             out += kLoud[i] * struck(age, 2.4 / (1.0 + 0.6 * i)) * wave(196.0 * kParts[i] * age);
         return 0.14 * out;
     }
+    case JourneySound::Bell::Clank:
+        return 0.26 * (struck(age, 0.018) * wave(190.0 * age) +
+                       struck(age - 0.012, 0.05) * wave(610.0 * age) * 0.5) +
+               0.05 * struck(age, 0.16) * wave(1370.0 * age);
+    case JourneySound::Bell::Gate: {
+        // it grinds, uneven, and drops into its place
+        const double grinds = struck(age, 0.5) * (age < 0.7 ? 1.0 : 0.0);
+        out = grinds * (0.6 + 0.4 * wave(13.0 * age)) *
+              (wave(58.0 * age + 0.4 * wave(31.0 * age)) + 0.4 * wave(171.0 * age));
+        return 0.16 * out + 0.42 * struck(age - 0.7, 0.10) * wave(48.0 * age) +
+               0.10 * struck(age - 0.7, 0.25) * wave(420.0 * age);
+    }
+    case JourneySound::Bell::Couple: {
+        // buffers, the hook that falls in, and the slack running out
+        out = 0.5 * struck(age, 0.07) * wave(62.0 * age) +
+              0.22 * struck(age, 0.09) * wave(480.0 * age) +
+              0.3 * struck(age - 0.16, 0.05) * wave(240.0 * age) +
+              0.12 * struck(age - 0.16, 0.2) * wave(890.0 * age);
+        for (int i = 0; i < 4; ++i)
+            out += 0.10 * struck(age - 0.34 - 0.07 * i, 0.03) * wave((330.0 + 60.0 * i) * age);
+        return out;
+    }
+    case JourneySound::Bell::Blaze: {
+        const double swells = age < 0.0 ? 0.0 : std::min(1.0, age / 0.12) * std::exp(-age / 0.45);
+        return 0.20 * swells *
+               (wave(71.0 * age + 0.9 * wave(23.0 * age)) +
+                0.5 * wave(143.0 * age + wave(37.0 * age)));
+    }
+    case JourneySound::Bell::Toll: { // (deep, and long in the air)
+        constexpr double kParts[] = {0.5, 1.0, 1.2, 1.5, 2.0, 2.5, 3.01};
+        constexpr double kLoud[] = {0.7, 1.0, 0.55, 0.35, 0.45, 0.2, 0.15};
+        for (int i = 0; i < 7; ++i)
+            out += kLoud[i] * struck(age, 4.5 / (1.0 + 0.55 * i)) * wave(131.0 * kParts[i] * age);
+        return 0.20 * out + 0.12 * struck(age, 0.03) * wave(700.0 * age);
+    }
     default:
         return 0.0;
     }
@@ -388,6 +439,7 @@ void JourneySound::set(const State &state)
     gPan = state.pan;
     gRiding = state.riding;
     gInside = state.inside;
+    gRain = state.rain;
 }
 
 void JourneySound::ring(Bell which)
@@ -454,6 +506,7 @@ void JourneySound::render(double seconds, std::int16_t *output)
         v.pan = pan;
         v.rides = rides;
         v.inside = cabin;
+        v.near = besideFire(static_cast<double>(gDistance));
     }
     // (it was muted meanwhile: what rang then is over)
     const bool missed = std::fabs(seconds - v.at) > 0.5;
@@ -478,6 +531,7 @@ void JourneySound::render(double seconds, std::int16_t *output)
     }
     const double speed = static_cast<double>(gSpeed), light = static_cast<double>(gLight);
     const double steam = static_cast<double>(gSteam), grinds = static_cast<double>(gGrinds);
+    const double rain = fallsAs(gRain), near = besideFire(static_cast<double>(gDistance));
     for (int i = 0; i < TourAudio::frames; ++i)
     {
         v.speed += (speed - v.speed) * 6.0 * kEach;
@@ -498,9 +552,20 @@ void JourneySound::render(double seconds, std::int16_t *output)
         eases(v.pan, pan, 5.0);
         eases(v.rides, rides, 4.0);
         eases(v.inside, cabin, 4.0);
-        // the sea's wind: wherever one is
+        // the sea's wind: wherever one is, and no more than a breath
         v.wind += (hiss - v.wind) * 0.015;
-        double out = 0.35 * v.wind;
+        double out = 0.11 * v.wind;
+        // The rain, while it falls: a soft wash, and drops that swell in it (no
+        // clicks: a drop is as round as what it falls into)
+        eases(v.rain, rain, 0.8);
+        if (rain <= 0.0 && v.rain < 2.0e-3)
+            v.rain = 0.0; // (over: not a whisper is left)
+        v.drizzle += (hiss - v.drizzle) * 0.16;
+        v.below += (v.drizzle - v.below) * 0.03;
+        v.drops = std::max(v.drops * (1.0 - 55.0 * kEach), std::fabs(hiss) > 0.9993 ? 1.0 : 0.0);
+        v.patter += (v.drops - v.patter) * 0.012;
+        out +=
+            v.rain * (1.0 - 0.45 * v.inside) * (0.030 + 0.045 * v.patter) * (v.drizzle - v.below);
         // The train, all of it: the air it rushes through, for whoever rides
         v.rush += (hiss - v.rush) * (0.02 + 0.0009 * std::clamp(v.speed, 0.0, 80.0));
         v.rumble += (v.wind - v.rumble) * 0.03;
@@ -527,7 +592,10 @@ void JourneySound::render(double seconds, std::int16_t *output)
         const double works = v.steam * std::clamp(v.speed / 8.0, 0.0, 1.0);
         train += works * v.breath * (0.21 * puff + 0.07 * v.steam * v.steam);
         v.fire += (v.breath - v.fire) * 0.04;
-        train += (0.06 - 0.03 * fast) * (1.0 + 0.35 * wave(0.21 * v.song)) * v.fire;
+        eases(v.near, near, 8.0);
+        if (near <= 0.0 && v.near < 1.0e-3)
+            v.near = 0.0;
+        train += 0.012 * v.near * (1.0 - 0.5 * fast) * (1.0 + 0.35 * wave(0.21 * v.song)) * v.fire;
         // iron on iron
         v.grinds += (grinds - v.grinds) * 12.0 * kEach;
         v.squeal += (1050.0 + 180.0 * wave(3.1 * v.song) + 300.0 * v.breath) * kEach;
@@ -541,15 +609,7 @@ void JourneySound::render(double seconds, std::int16_t *output)
         if (v.layered > 0.0)
         {
             out += v.layered * layers(v.song, v.stems, v.breath);
-            // the rain, less of it the more there are
-            double others = 0.0;
-            for (size_t s = GUITAR; s < STEMS; ++s)
-                others += v.stems[s] / (STEMS - 1);
-            const double rain = v.layered * v.stems[PIANO] * (1.0 - 0.9 * others);
-            v.drops =
-                std::max(v.drops * (1.0 - 90.0 * kEach), std::fabs(hiss) > 0.9985 ? 1.0 : 0.0);
-            out += rain * (0.035 * (hiss - v.breath) + 0.10 * v.drops * hiss);
-            out += 0.25 * v.layered * v.stems[FLUTE] * v.wind; // the sea's breeze
+            out += 0.06 * v.layered * v.stems[FLUTE] * v.wind; // the sea's breeze
         }
         double blown = 0.0;
         for (size_t b = 0; b < v.since.size(); ++b)

@@ -26,7 +26,8 @@
                     Foot      W A S D walk, Shift runs; Space jumps, and in the
                               air opens the paraglider or puts it away
                               (PlayerController). E at any rails the train can
-                              get to: aboard. R held calls the train to the
+                              get to: aboard. Held at a lever, a wheel or the like
+                              (HandWorks) it works that instead. R held calls the train to the
                               nearest anchor, or brings a swimmer back there. F
                               held shows an anchor, or the rails to it from the
                               last one; let go, it is laid. B throws a stone into
@@ -43,6 +44,7 @@
                     Wheel     how high the new rails end, while building
                     Ctrl+Z, Y undo and do again
                     V, G, M   the view, looking round, the map; Esc: back
+                    Enter     puts the cards of the first steps away
                     T         held: the pocket watch, and the wheel turns its
                               hand (an expedition's)
                     Space     held during a scene, or Esc: skips it
@@ -63,6 +65,7 @@
 *************************************************************************/
 #pragma once
 
+#include <array>
 #include <future>
 #include <memory>
 #include <string>
@@ -148,6 +151,13 @@ class JourneyPlay
                !m_game.meeting();
     }
     void replayFinale();
+    // The cards of the first steps (JourneyTutorial): never in a scene, nor when
+    // it is played by itself or tried from the command line.
+    bool teaches() const
+    {
+        return m_lesson.on();
+    }
+    void setTeaches(bool on);
     bool watches() const // a scene is playing
     {
         return m_active && m_cutscene.playing();
@@ -181,6 +191,7 @@ class JourneyPlay
     // The player when they are seen, and in a scene the people on the platforms
     // (after the train's parts).
     void people(std::vector<TrainModel::Part> &parts) const;
+    void echoes(std::vector<TrainModel::Part> &parts) const; // of the old days
     // The rails to draw: of a long line those round the train.
     const CTrack &shown() const
     {
@@ -210,6 +221,9 @@ class JourneyPlay
     void showTrain();
     void meetTrain();
     void showWorld();
+    void oldDays(); // the crowd and the smoke of the opening
+    void companion(std::vector<TrainModel::Part> &parts) const;
+    void crowd(std::vector<TrainModel::Part> &parts) const;
     float hour() const;
     bool guides() const;
     void openWorld();                // without the travelers: everything there from the start
@@ -229,7 +243,9 @@ class JourneyPlay
     void sitBack();    // the driving camera as it begins
     void switchView(); // from behind the train, from its front; so on foot
     void demo(float seconds);
-    void notice();       // what the game has news of
+    void notice();        // what the game has news of
+    bool lessons() const; // is this a time for them?
+    void teach(float seconds);
     void keep();         // onto the disk, on a thread of its own
     bool drive(int key); // the train's own keys
     void moveCamera(float seconds);
@@ -261,14 +277,47 @@ class JourneyPlay
     void jumpOff();
     void afoot(); // the train is left standing
     void board();
+    bool besideTrain() const;
     void call(); // the train; or back out of the water
     void throwStone();
     void ripple(float x, float z, float strength);
+
+    // What is worked by hand (JourneyWorks.cpp)
+    enum class Grip
+    {
+        None,
+        Work,    // WorkPlaces::Work
+        Bell,    // the rope in the clock tower
+        Points,  // of a yard
+        Coupling // of the last car, in that yard
+    };
+    struct Reach
+    {
+        Grip what = Grip::None;
+        int which = -1;
+    };
+    void reachOut();
+    bool grip();               // E
+    void hands(float seconds); // ... as long as it is held
+    std::string handsLine() const;
+    Pnt3f gripAt() const; // what they are on
+    void strike();        // the great bell, once
+    void bellSwings(float seconds);
+    void warmAir(); // m_thermals: more of it once the beacon burns
+    void sayNext(int yard);
+    float gripped() const; // 0 to 1; negative: not held
+    void worksGoOn(float seconds);
+    void puff(const Pnt3f &at, int many);
+    void machines(std::vector<TrainModel::Part> &parts) const;
+    void machineBoxes(std::vector<TrainModel::CarBox> &boxes) const;
+    bool offSpan(float x, float z) const;
 
     // Trying things out (JourneyEvents.cpp)
     void doTests();
     void playSteps();
     void test(const JourneyTestMode::Item &item);
+    void tryWork(const JourneyTestMode::Item &item);
+    void tryFind(const JourneyTestMode::Item &item);
     void tryOut();
     void elsewhere();
     void stopScene();
@@ -345,23 +394,41 @@ class JourneyPlay
     RailLedger m_ledger;
     TrainCall m_call;
     std::vector<PlayerController::Thermal> m_thermals;
+    bool m_fireWarms = false; // the beacon's is among them
     bool m_held[kHeld] = {};
-    float m_gaze = 0.0f, m_gazeUp = 0.0f; // where one looks (as m_heading)
-    float m_faces = 0.0f;                 // where the body does, seen from outside
-    float m_tips = 0.0f;                  // ... and how far up, under water
-    bool m_behind = false;                // seen from behind
-    float m_behindBy = 0.0f;              // ... how far
-    float m_onFootFor = 0.0f;             // seconds, altogether
-    float m_strokes = 0.0f;               // seconds, swimming on
-    float m_calling = -1.0f;              // seconds R has been held; negative: is not
-    bool m_byRails = false;               // E would board
-    bool m_planting = false;              // F is held
-    int m_planted = -1;                   // the anchor set last on foot
-    bool m_inside = false;                // seen from the train's front
-    float m_seat = 0.0f;                  // ... 1: all of it
-    int m_byHand = 0;                     // pieces laid with a click
-    RailNetwork::Spot m_from, m_over;     // chosen; and pointed at
-    float m_raise = 0.0f;                 // the new rails' end over the ground
+    float m_gaze = 0.0f, m_gazeUp = 0.0f;               // where one looks (as m_heading)
+    float m_faces = 0.0f;                               // where the body does, seen from outside
+    float m_tips = 0.0f;                                // ... and how far up, under water
+    bool m_behind = false;                              // seen from behind
+    float m_behindBy = 0.0f;                            // ... how far
+    float m_onFootFor = 0.0f;                           // seconds, altogether
+    float m_strokes = 0.0f;                             // seconds, swimming on
+    float m_calling = -1.0f;                            // seconds R has been held; negative: is not
+    bool m_byRails = false;                             // E would board
+    bool m_planting = false;                            // F is held
+    int m_planted = -1;                                 // the anchor set last on foot
+    Reach m_reach;                                      // what is before the hands
+    bool m_grips = false;                               // ... and E is held on it
+    float m_gripFor = 0.0f;                             // seconds
+    int m_clicks = -1;                                  // heard of it
+    std::array<float, WorkPlaces::YARDS> m_throws = {}; // the points' levers, 0 to 1
+    std::array<int, WorkPlaces::OBSTACLES> m_answered = {}; // heard of each, eighths
+    int m_stoppedBy = -1;                                   // the one it said so of last
+    std::vector<JourneyHud::Puff> m_puffs;
+    float m_jolt = 0.0f; // of a coupling, 1 to 0
+    // the great bell: how far its rope is down, how it swings, and by how much
+    float m_pull = 0.0f, m_swing = 0.0f, m_swings = 0.0f;
+    bool m_sawRope = false;
+    int m_glance = -1; // where the eyes go when the train is stopped by that
+    float m_glanceFor = 0.0f, m_glances = 0.0f; // so long still; and how much, 0 to 1
+    float m_backs = 0.0f;             // how much the eyes look down behind a train that backs
+    bool m_stepHolds = false;         // --test-steps: E is down
+    bool m_dome = false;              // from the observation car, while m_inside
+    bool m_inside = false;            // seen from the train's front
+    float m_seat = 0.0f;              // ... 1: all of it
+    int m_byHand = 0;                 // pieces laid with a click
+    RailNetwork::Spot m_from, m_over; // chosen; and pointed at
+    float m_raise = 0.0f;             // the new rails' end over the ground
     RailNetwork::Plan m_plan;
     Pnt3f m_target;                // where it points
     bool m_points = false;         // ... at something
@@ -379,6 +446,21 @@ class JourneyPlay
     float m_lift = 0.0f;  // the driving camera over the rails behind
     Pnt3f m_fromEye, m_fromForward;
     float m_change = 1.0f; // from one camera to the other, 1: there
+
+    JourneyTutorial m_lesson;
+    float m_bars = 0.0f; // a scene's dark edges, 0 to 1
+    // Those on the platforms of Glimmer Central in the opening: they walk from
+    // one place to the other and back, or stand (both the same) and wave.
+    struct Commuter
+    {
+        Pnt3f from, to;
+        float phase = 0.0f, pace = 0.0f; // seconds; units a second
+        int who = 0;
+        unsigned char tint[3] = {255, 255, 255};
+        bool waves = false;
+    };
+    std::vector<Commuter> m_crowd;
+    std::vector<Pnt3f> m_chimneys;
 
     float m_time = 0.0f;
     bool m_showsMap = false;

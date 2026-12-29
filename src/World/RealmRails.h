@@ -96,7 +96,8 @@ struct Station
     int region;
     int town = 1;   // 1: right of the line's way, -1: left of it; its hall is there
     int tracks = 1; // side by side: the main line, and its sidings() (built of
-                    // blocks, RealmSites.cpp: no train of the player's goes there)
+                    // blocks, RealmSites.cpp; a train of the player's goes only
+                    // where one has rails, WorkPlaces::spur())
 };
 const std::vector<Station> &stations();
 
@@ -164,7 +165,8 @@ struct Gap
 const std::vector<Gap> &crossings(); // CROSSINGS of them, in that order
 const std::vector<Gap> &overgrown();
 // The gap a sample of the rails is in: a Crossing, CROSSINGS and up one of
-// overgrown(), -1: its rails still lie.
+// overgrown(), one more: the swing bridge, whose rails lie on no blocks in
+// those days (WorkPlaces::span()); -1: its rails still lie.
 int gapAt(const Sample &sample);
 // The control points of a line at which there is an anchor, in order, and
 // whether there are rails from one of them to the next.

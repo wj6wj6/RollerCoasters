@@ -26,7 +26,9 @@ bool same(const Abilities &a, const Abilities &b)
     return a.span == b.span && a.anchors == b.anchors && a.droneRadius == b.droneRadius &&
            a.cruise == b.cruise && a.thrust == b.thrust && a.climbs == b.climbs &&
            a.glideSpeed == b.glideSpeed && a.glideFall == b.glideFall && a.underSea == b.underSea &&
-           a.throughRock == b.throughRock && a.cloudRail == b.cloudRail && a.thermals == b.thermals;
+           a.throughRock == b.throughRock && a.cloudRail == b.cloudRail &&
+           a.thermals == b.thermals && a.steam == b.steam && a.swims == b.swims &&
+           a.leaps == b.leaps;
 }
 
 void checkTravelers()
@@ -257,10 +259,26 @@ void checkGates()
     expect(rides >= 2 && rides <= 4, "the train needs fewer");
     Progress progress;
     progress.splash(
-        WaterWaves::stone(gatePlace(HARBOUR_GATE).x + 10.0f, gatePlace(HARBOUR_GATE).z));
+        WaterWaves::stone(gatePlace(GALLERY_GATE).x + 10.0f, gatePlace(GALLERY_GATE).z));
     progress.advance(4.0f);
-    expect(progress.gates[HARBOUR_GATE].waves() == 1 && progress.gates[GALLERY_GATE].waves() == 0,
+    expect(progress.gates[GALLERY_GATE].waves() == 1 && progress.gates[HARBOUR_GATE].waves() == 0,
            "each gate has its own water");
+    // the harbour's has a wheel under the water: no wave winds it, and what is
+    // wound stays so
+    TideGate &wheel = progress.gates[HARBOUR_GATE];
+    for (int i = 0; i < 10; ++i)
+    {
+        progress.splash(WaterWaves::stone(wheel.x() + 10.0f, wheel.z()));
+        progress.advance(1.6f);
+    }
+    expect(gatePlace(HARBOUR_GATE).byHand && !wheel.opening() && wheel.wound() == 0.0f,
+           "stones do nothing to one with a wheel");
+    wheel.set(0.5f, false);
+    progress.advance(60.0f);
+    expect(wheel.wound() == 0.5f && !wheel.opening(), "half a turn stays half a turn");
+    wheel.set(1.0f, false);
+    progress.advance(20.0f);
+    expect(wheel.open(), "all of it, and it opens");
     progress.blueprints.setSandbox(true);
     expect(progress.gateOpen(GALLERY_GATE), "and all are open in the sandbox");
 }
@@ -372,6 +390,78 @@ void checkScrapbook()
            "over the arch, but at dusk");
 }
 
+// What was left where nobody walks: by touch, for good, and each to be felt.
+void checkRelics()
+{
+    Blueprints sandbox;
+    sandbox.setSandbox(true); // (as the game is always played)
+    Album album;
+    const Abilities first = abilities(sandbox, album);
+    std::set<std::string> names;
+    int dives = 0;
+    for (int i = 0; i < RELICS; ++i)
+    {
+        const RelicPlace &place = relicPlace(i);
+        names.insert(place.name);
+        dives += place.dive ? 1 : 0;
+        expect(place.dive == (place.at.y < -30.0f), "those of the sea lie in it");
+        const Abilities before = abilities(sandbox, album);
+        Progress progress;
+        progress.album = album;
+        Moment moment;
+        moment.at = place.at + Pnt3f(3.0f, 2.0f, -2.0f);
+        moment.riding = true;
+        const bool fromTrain = progress.explore(moment, Weather(), 0.1f).relic >= 0;
+        moment.riding = false;
+        moment.gliding = !place.dive;
+        Moment above = moment;
+        above.at.y += 20.0f;
+        const bool high = progress.explore(above, Weather(), 0.1f).relic >= 0;
+        const bool here = progress.explore(moment, Weather(), 0.1f).relic == i;
+        const bool twice = progress.explore(moment, Weather(), 0.1f).relic >= 0;
+        expect(!fromTrain && !high && here && !twice, "taken by touch, on the wing too, once");
+        expect(album.take(i) && !album.take(i), "one of each");
+        expect(!same(abilities(sandbox, album), before), "and it is good for something");
+    }
+    const Abilities all = abilities(sandbox, album);
+    std::printf("the relics: drone %.0f to %.0f, glide %.2f / %.2f to %.2f / %.2f\n",
+                first.droneRadius, all.droneRadius, first.glideSpeed, first.glideFall,
+                all.glideSpeed, all.glideFall);
+    expect(names.size() == RELICS && dives == 3 && album.relics() == RELICS, "three and three");
+    expect(all.swims > 1.4f && all.steam > 1.4f && all.leaps > 1.2f &&
+               all.droneRadius > 1.2f * first.droneRadius && all.glideFall < 0.8f * first.glideFall,
+           "each much more than before");
+    album.put(SAIL);
+    expect(!album.took(SAIL) && album.relics() == RELICS - 1, "put back, to be tried again");
+}
+
+// The great bell: nobody is there without it, and they go as it is forgotten.
+void checkBell()
+{
+    Echoes who;
+    const Echo &market = echoes()[MARKET];
+    const auto stay = [&](float seconds) {
+        int heard = 0;
+        for (float t = 0.0f; t < seconds; t += 0.1f)
+            heard += who.advance(market.x + 6.0f, market.z, 0.1f) >= 0 ? 1 : 0;
+        return heard;
+    };
+    expect(stay(20.0f) == 0 && who.strength(MARKET) == 0.0f && who.count() == 0,
+           "without the bell nobody comes");
+    who.ring();
+    expect(stay(3.0f) == 1 && who.strength(MARKET) > 0.95f, "it is rung, and they are there");
+    expect(stay(Echoes::kRemembers - 20.0f) == 0 && who.strength(MARKET) > 0.95f, "and stay");
+    stay(20.0f);
+    expect(who.rung() <= 0.0f && who.strength(MARKET) == 0.0f && who.met(MARKET),
+           "until it is forgotten");
+    who.ring();
+    expect(stay(3.0f) == 1, "and come again when it is rung again");
+    bool round = !Expedition::market().empty();
+    for (const Echo &one : Expedition::market())
+        round = round && std::hypot(one.x - market.x, one.z - market.z) < Echoes::kFar;
+    expect(round, "the whole market in sight of who hears it");
+}
+
 void checkExplore()
 {
     Progress progress;
@@ -397,6 +487,9 @@ void checkKept()
     progress.watch.set(18.25f);
     progress.viewlines.set(MOONLIT_STATION);
     progress.scrapbook.set(WHALE_BESIDE);
+    progress.album.take(LENS);
+    progress.album.take(FEATHER);
+    progress.echoes.ring();
     for (int i = 0; i < static_cast<int>(tickets().size()); i += 4)
         progress.album.collect(i);
     const auto readAll = [](const std::string &text) {
@@ -412,6 +505,9 @@ void checkKept()
     bool tickets2 = again.album.count() == progress.album.count();
     for (int i = 0; i < static_cast<int>(tickets().size()); ++i)
         tickets2 = tickets2 && again.album.has(i) == progress.album.has(i);
+    expect(again.album.relics() == 2 && again.album.took(LENS) && again.album.took(FEATHER) &&
+               again.echoes.rung() == Echoes::kRemembers,
+           "the relics, and that the bell was rung");
     expect(tickets2 && same(again.abilities(), progress.abilities()), "the tickets, all it can do");
     expect(again.blueprints.cars() == 3 && again.blueprints.sandbox() &&
                again.gates[HARBOUR_GATE].open() && !again.gates[GALLERY_GATE].opening() &&
@@ -422,8 +518,10 @@ void checkKept()
     Progress odd;
     expect(!odd.read("") && !odd.read("rails 1 2") && !odd.read("whatever 7"), "others are not");
     for (const char *line : {"travelers", "travelers x", "travelers 4294967295", "gate 9 1 1",
-                             "gate 0 x", "watch 99", "views 4294967295", "ticket Nowhere"})
+                             "gate 0 x", "watch 99", "views 4294967295", "ticket Nowhere", "relic",
+                             "relic Nothing", "bell", "bell -3", "bell 1e9", "bell x"})
         odd.read(line);
+    expect(odd.album.relics() == 0 && odd.echoes.rung() == 0.0f, "nor there");
     expect(odd.blueprints.cars() == 6 && odd.album.count() == 0 && odd.watch.hour() == 6.0f &&
                !odd.gates[0].opening() && odd.viewlines.mask() == (1u << SECRETS) - 1u,
            "and nonsense does no harm");
@@ -436,13 +534,16 @@ void checkKept()
 constexpr float kNoTrain = 1.0e6f; // so far off there is none
 
 // The same six seconds each time (start() begins the noise anew), the first
-// left out, both ears one after the other; with a bell after the first.
+// left out, both ears one after the other; with a bell after the first. Without
+// the music: only what the world itself sounds like.
 std::vector<double> hear(const JourneySound::State &state,
-                         JourneySound::Bell bell = JourneySound::Bell::Kinds)
+                         JourneySound::Bell bell = JourneySound::Bell::Kinds, bool music = true)
 {
     constexpr int kSecond = TourAudio::rate / TourAudio::frames;
     JourneySound::start();
     JourneySound::set(state);
+    for (int i = 0; i < JourneySound::STEMS && !music; ++i)
+        JourneySound::setStem(static_cast<JourneySound::Stem>(i), 0.0f, 0.0f);
     std::vector<std::int16_t> block(static_cast<size_t>(TourAudio::frames) * 2);
     std::vector<double> heard;
     for (int i = 0; i < 7 * kSecond; ++i)
@@ -460,7 +561,7 @@ struct Loud
 {
     double power = 0.0, most = 0.0, hiss = 0.0; // hiss: what is left over about 2 kHz
 };
-// Of one ear (0 left, 1 right); less what is heard without a train.
+// Of one ear (0 left, 1 right); less what is heard without.
 Loud loudness(const std::vector<double> &heard, const std::vector<double> &without = {},
               size_t ear = 0)
 {
@@ -487,6 +588,64 @@ JourneySound::State train(float speed, float steam, float distance)
     state.steam = steam;
     state.distance = distance;
     return state;
+}
+
+// What there is under the music: a breath of wind, and nothing else unless it
+// rains.
+void checkQuiet()
+{
+    using JourneySound::Bell;
+    const auto still = [](float rain, float distance) {
+        JourneySound::State state = train(0.0f, 0.0f, distance);
+        state.rain = rain;
+        return hear(state, Bell::Kinds, false);
+    };
+    const std::vector<double> sunny = still(0.0f, 40.0f), nowhere = still(0.0f, kNoTrain);
+    const Loud floor = loudness(sunny);
+    std::printf("under the music: %.1f of 32767 (%.1f at most, %.1f of it hiss)\n", floor.power,
+                floor.most, floor.hiss);
+    expect(floor.power < 170.0 && floor.most < 700.0, "a sunny day is quiet: a breath of wind");
+    expect(floor.hiss < 22.0, "without a hiss or a crackle in it");
+    expect(sunny == nowhere, "nor is a fire heard from 40 units off");
+    expect(still(0.0f, 0.0f) != nowhere && still(0.0f, 15.5f) == nowhere,
+           "only right beside the engine");
+    expect(still(0.01f, 40.0f) == sunny, "clouds alone make no sound");
+    const std::vector<double> pours = still(1.0f, 40.0f);
+    const Loud rain = loudness(pours, sunny), shower = loudness(still(0.4f, 40.0f), sunny);
+    std::printf("rain %.1f (%.1f at most), a shower %.1f\n", rain.power, rain.most, shower.power);
+    expect(rain.power > 40.0 && rain.power < 260.0 && shower.power > 0.3 * rain.power &&
+               shower.power < 0.5 * rain.power,
+           "rain is heard, the harder the more, and is gentle");
+    expect(rain.most < 7.0 * rain.power, "it does not crackle");
+
+    // it comes and goes slowly, and altogether
+    JourneySound::start();
+    for (int i = 0; i < JourneySound::STEMS; ++i)
+        JourneySound::setStem(static_cast<JourneySound::Stem>(i), 0.0f, 0.0f);
+    std::vector<std::int16_t> block(static_cast<size_t>(TourAudio::frames) * 2);
+    double at = 0.0;
+    const auto listen = [&](float falls, float seconds) {
+        JourneySound::State state = train(0.0f, 0.0f, 40.0f);
+        state.rain = falls;
+        JourneySound::set(state);
+        std::vector<double> heard;
+        for (const double end = at + static_cast<double>(seconds); at < end;
+             at += static_cast<double>(TourAudio::frames) / TourAudio::rate)
+        {
+            JourneySound::render(at, block.data());
+            heard.insert(heard.end(), block.begin(), block.end());
+        }
+        return loudness(heard).hiss;
+    };
+    listen(0.0f, 4.0f); // (the noise is new)
+    const double before = listen(0.0f, 2.0f), begins = listen(1.0f, 0.3f);
+    listen(1.0f, 6.0f); // (to its full)
+    const double falls = listen(1.0f, 2.0f);
+    listen(0.0f, 9.0f);
+    const double after = listen(0.0f, 2.0f);
+    std::printf("it begins: %.1f, %.1f, %.1f; and stops: %.1f\n", before, begins, falls, after);
+    expect(begins < 0.5 * falls && falls > 3.0 * before, "it comes in slowly");
+    expect(std::fabs(after - before) < 1.0, "and once it is over nothing of it is left");
 }
 
 void checkTrainSound()
@@ -520,10 +679,11 @@ void checkTrainSound()
                        its = loudness(heard, drive.bell == Bell::Kinds ? without : hear(state));
             std::printf("  %3.0f: %6.1f (%6.1f)", static_cast<double>(distance), its.power,
                         whole.power);
-            falls = falls && its.power < before &&
-                    (distance > 250.0f || whole.power < all); // (there it is lost in the wind)
+            falls = falls && (its.power < before || its.power == 0.0) &&
+                    (distance > 250.0f || whole.power < all ||
+                     its.power == 0.0); // (there it is lost in the wind)
             // (its hiss goes sooner than the rest; a few units are only rounding)
-            if (distance <= 100.0f)
+            if (distance <= 100.0f && its.power > 0.0)
             {
                 muffled = muffled && its.hiss / its.power < dull;
                 dull = its.hiss / its.power;
@@ -538,8 +698,9 @@ void checkTrainSound()
     }
 
     const Loud idle = loudness(hear(train(0.0f, 0.0f, 0.0f)), without);
-    expect(idle.power > 20.0 && idle.power < 0.4 * sea && idle.most < 1500.0,
-           "standing, its fire only murmurs, under the wind");
+    std::printf("its fire: %.1f (%.1f at most)\n", idle.power, idle.most);
+    expect(idle.power > 2.0 && idle.power < 0.1 * sea && idle.most < 200.0,
+           "standing, its fire only whispers");
     expect(loudness(hear(train(0.0f, 1.0f, 0.0f)), without).power < 1.05 * idle.power,
            "whatever the lever says: no puffs without a way");
 
@@ -591,12 +752,15 @@ void checkTrainSound()
 
 int main()
 {
+    checkQuiet();
     checkTrainSound();
     checkTravelers();
     checkTickets();
     checkGates();
     checkWatch();
     checkScrapbook();
+    checkRelics();
+    checkBell();
     checkExplore();
     checkKept();
     std::printf(failures == 0 ? "ExpeditionPuzzlesCheck passed\n" : "%d failures\n", failures);

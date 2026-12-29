@@ -11,6 +11,8 @@
 #include <iterator>
 
 #include "RealmRails.h"
+#include "Ui/PixelFont.h"
+#include "WorkPlaces.h"
 #include "Utilities/Input.H"
 
 namespace
@@ -77,7 +79,7 @@ const std::vector<JourneyTestMode::Page> &JourneyTestMode::pages()
             {"dusk", "Dusk", Do::Hour, 181},
             {"midnight", "Night", Do::Hour, 0}}},
           {nullptr, {{"rays", "Ray Tracing...", Do::Rays}}}}},
-        {"Scenes",
+        {"Acts",
          {{"Opening ride: the journey anew", {{"opening", "Act 1: the old days", Do::Opening}}},
           {nullptr, {{"flip", "Act 2: the tunnel", Do::Flip}}},
           {nullptr, {{"arrival", "Act 3: the ruins", Do::Arrival}}},
@@ -108,6 +110,49 @@ const std::vector<JourneyTestMode::Page> &JourneyTestMode::pages()
           {nullptr,
            {{"to-canyon", "Canyon", Do::ToBroken, RealmRails::CANYON_TRESTLE},
             {"to-strait", "Strait", Do::ToBroken, RealmRails::STRAIT_BRIDGE}}}}},
+        {"Hands",
+         {{"The Brook Signal: a lever",
+           {{"to-signal", "Train", Do::ToShut, WorkPlaces::BROOK_SIGNAL},
+            {"at-signal", "On foot", Do::ToHands, WorkPlaces::BROOK_SIGNAL},
+            {"signal", "Done", Do::Worked, WorkPlaces::BROOK_SIGNAL}}},
+          {"The Swing Bridge: a capstan",
+           {{"to-swing", "Train", Do::ToShut, WorkPlaces::SWING_BRIDGE},
+            {"at-swing", "On foot", Do::ToHands, WorkPlaces::SWING_BRIDGE},
+            {"swing", "Done", Do::Worked, WorkPlaces::SWING_BRIDGE}}},
+          {"The Sea Gate: a valve, by diving",
+           {{"to-gate", "Train", Do::ToShut, WorkPlaces::SEA_GATE},
+            {"at-gate", "On foot", Do::ToHands, WorkPlaces::SEA_GATE},
+            {"gate", "Done", Do::Worked, WorkPlaces::SEA_GATE}}},
+          {"The Harbour Box: high levers",
+           {{"to-box", "Train", Do::ToShut, WorkPlaces::HARBOUR_BOX},
+            {"at-box", "On foot", Do::ToHands, WorkPlaces::HARBOUR_BOX},
+            {"box", "Done", Do::Worked, WorkPlaces::HARBOUR_BOX}}},
+          {"The Beacon Gate: a fire, by gliding",
+           {{"to-beacon", "Train", Do::ToShut, WorkPlaces::BEACON_GATE},
+            {"at-beacon", "On foot", Do::ToHands, WorkPlaces::BEACON_GATE},
+            {"beacon", "Done", Do::Worked, WorkPlaces::BEACON_GATE}}},
+          {nullptr, {{"open-all", "Nothing is shut", Do::OpenAll}}}}},
+        {"Finds",
+         {{"By diving: go there, or have it",
+           {{"to-helmet", "The Helmet", Do::ToRelic, Expedition::HELMET},
+            {"helmet", "Found", Do::Relic, Expedition::HELMET}}},
+          {nullptr,
+           {{"to-gauge", "The Gauge", Do::ToRelic, Expedition::GAUGE},
+            {"gauge", "Found", Do::Relic, Expedition::GAUGE}}},
+          {nullptr,
+           {{"to-lens", "The Lens", Do::ToRelic, Expedition::LENS},
+            {"lens", "Found", Do::Relic, Expedition::LENS}}},
+          {"By gliding",
+           {{"to-sail", "The Sail", Do::ToRelic, Expedition::SAIL},
+            {"sail", "Found", Do::Relic, Expedition::SAIL}}},
+          {nullptr,
+           {{"to-goggles", "The Goggles", Do::ToRelic, Expedition::GOGGLES},
+            {"goggles", "Found", Do::Relic, Expedition::GOGGLES}}},
+          {nullptr,
+           {{"to-feather", "The Feather", Do::ToRelic, Expedition::FEATHER},
+            {"feather", "Found", Do::Relic, Expedition::FEATHER}}},
+          {"The great bell in the clock tower",
+           {{"to-bell", "Its rope", Do::ToBell}, {"bell", "Remembered", Do::BellRung}}}}},
         {"Train",
          {{"Cars",
            {{"cars-1", "1", Do::Cars, 1},
@@ -116,6 +161,18 @@ const std::vector<JourneyTestMode::Page> &JourneyTestMode::pages()
             {"cars-4", "4", Do::Cars, 4},
             {"cars-5", "5", Do::Cars, 5},
             {"cars-6", "6", Do::Cars, 6}}},
+          {"Cars that wait in a yard",
+           {{"yard-works", "Works", Do::ToYard, WorkPlaces::GLIMMER_YARD},
+            {"points-works", "Its points", Do::ToPoints, WorkPlaces::GLIMMER_YARD},
+            {"car-works", "Coupled", Do::Coupled, WorkPlaces::GLIMMER_YARD}}},
+          {nullptr,
+           {{"yard-tender", "Tender", Do::ToYard, WorkPlaces::HARBOUR_YARD},
+            {"points-tender", "Its points", Do::ToPoints, WorkPlaces::HARBOUR_YARD},
+            {"car-tender", "Coupled", Do::Coupled, WorkPlaces::HARBOUR_YARD}}},
+          {nullptr,
+           {{"yard-view", "Glass car", Do::ToYard, WorkPlaces::SPRINGS_YARD},
+            {"points-view", "Its points", Do::ToPoints, WorkPlaces::SPRINGS_YARD},
+            {"car-view", "Coupled", Do::Coupled, WorkPlaces::SPRINGS_YARD}}},
           {nullptr, {{"summon", "Summon here", Do::Summon}, {"steam", "Refill steam", Do::Steam}}},
           {"You",
            {{"ride", "Ride", Do::Ride},
@@ -232,9 +289,18 @@ const JourneyTestMode::Item *JourneyTestMode::layOut(ui::Gui &gui, const Shown &
         gui.fill({r.x + r.w - 1, r.y, 1, r.h}, kMark);
     };
     const Item *used = nullptr;
+    // (each as wide as its name asks for)
+    int names = 0, before = 0;
+    for (const Page &page : pages())
+        names += ui::PixelFont::textWidth(page.name);
+    const int many = static_cast<int>(pages().size()), spare = wide + 1 - names;
     for (size_t i = 0; i < pages().size(); ++i)
     {
-        const ui::Rect r = part(pages().size(), i);
+        const int n = static_cast<int>(i), own = ui::PixelFont::textWidth(pages()[i].name);
+        const int from = left + before + spare * n / many;
+        const ui::Rect r = {from, y, left + before + own + spare * (n + 1) / many - from - 1,
+                            kButton};
+        before += own;
         if (gui.button(r, pages()[i].name, true, i == m_page ? ui::kYellow : ui::kWhite))
         {
             m_page = i;
