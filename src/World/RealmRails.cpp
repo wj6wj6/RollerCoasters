@@ -48,14 +48,24 @@ struct Stop
     const char *name;
     bool alongX;
     int region;
+    int town, tracks;
 };
-constexpr Stop kStops[] = {
-    {"Glimmer Central", true, Realm::GLIMMER}, {"The Sea Station", true, Realm::HARBOUR},
-    {"Tide Harbour", false, Realm::HARBOUR},   {"Misty Springs", true, Realm::RIDGE},
-    {"Cloud Foot", true, Realm::PEAK},         {"Bamboo Halt", false, Realm::TEA},
-    {"Tea Terraces", false, Realm::TEA},       {"Canyon Head", false, Realm::CANYON},
-    {"Red Mine Town", true, Realm::CANYON},    {"Station in the Clouds", true, Realm::PEAK},
-    {"The Observatory", true, Realm::PEAK},    {"The Sunken Beach", true, Realm::SUNKEN}};
+constexpr Stop kStops[] = {{"Glimmer Central", true, Realm::GLIMMER, 1, 5},
+                           {"The Sea Station", true, Realm::HARBOUR, 1, 3},
+                           {"Tide Harbour", false, Realm::HARBOUR, -1, 5},
+                           {"Misty Springs", true, Realm::RIDGE, 1, 4},
+                           {"Cloud Foot", true, Realm::PEAK, 1, 1},
+                           {"Bamboo Halt", false, Realm::TEA, 1, 1},
+                           {"Tea Terraces", false, Realm::TEA, -1, 4},
+                           {"Canyon Head", false, Realm::CANYON, 1, 5},
+                           {"Red Mine Town", true, Realm::CANYON, -1, 3},
+                           {"Station in the Clouds", true, Realm::PEAK, 1, 1},
+                           {"The Observatory", true, Realm::PEAK, 1, 1},
+                           {"The Sunken Beach", true, Realm::SUNKEN, 1, 1}};
+// Beside the main line comes a platform (6 to 15 units off, where people wait),
+// then one track or two, then the platform along the wall.
+constexpr float kInner = 21.0f, kOuter = 31.0f;
+constexpr float kLoop = 128.0f, kStub = 66.0f;
 
 // Round the map, from Glimmer Central to the west.
 const Way kRing[] = {
@@ -274,6 +284,10 @@ struct Built
 {
     std::vector<Line> lines;
     std::vector<Station> stations;
+    std::vector<Siding> sidings;
+    // The samples of each station's own line about it, and how far along from
+    // its platforms' middle each is.
+    std::vector<std::vector<std::pair<int, float>>> about;
     std::vector<Gap> crossings, overgrown;
     Join joins[LINES][2];
     std::vector<Sample> samples;
@@ -286,7 +300,13 @@ constexpr float kFrom = -Realm::kHalf - 160.0f;
 void addStation(Built &built, int stop, int line, int point)
 {
     const Stop &s = kStops[stop - 1];
-    built.stations.push_back({s.name, line, point, s.alongX, s.region});
+    const int number = static_cast<int>(built.stations.size());
+    built.stations.push_back({s.name, line, point, s.alongX, s.region, s.town, s.tracks});
+    // (three: a loop on each side; then the stubs, the one away from the town first)
+    for (int k = 0; k + 1 < s.tracks; ++k)
+        built.sidings.push_back(
+            {number, static_cast<float>(k % 2 == 0 ? -s.town : s.town) * (k < 2 ? kInner : kOuter),
+             k < 2 ? kLoop : kStub, k < 2});
 }
 
 // Of its rails from one control point to another.
@@ -644,6 +664,27 @@ Built build()
                                          static_cast<size_t>(bz)]
                                 .push_back(number);
             }
+        for (size_t i = 0; i < built.stations.size(); ++i)
+            if (const Station &station = built.stations[i]; station.line == l)
+            {
+                built.about.resize(built.stations.size());
+                const Sample *const last = &built.samples.back();
+                // (the control point where the line ends has none of its own)
+                const float middle =
+                    station.point > 1 && reached[static_cast<size_t>(station.point)] <= 0.0f
+                        ? last->along
+                        : reached[static_cast<size_t>(station.point)];
+                const float whole = last->along + kSample;
+                for (int k = static_cast<int>(built.samples.size()) - 1;
+                     k >= 0 && built.samples[static_cast<size_t>(k)].line == l; --k)
+                {
+                    float off = built.samples[static_cast<size_t>(k)].along - middle;
+                    if (line.closed) // (its first station is where it begins)
+                        off -= whole * floorf(off / whole + 0.5f);
+                    if (fabsf(off) < kBeside + kSample)
+                        built.about[i].push_back({k, off});
+                }
+            }
         for (const Lost &lost : kLost)
             if (lost.line == l)
             {
@@ -718,6 +759,81 @@ void samplesNear(float x, float z, float side, std::vector<int> &out)
 const std::vector<Station> &stations()
 {
     return all().stations;
+}
+
+const std::vector<Siding> &sidings()
+{
+    return all().sidings;
+}
+
+bool sidingAt(const Siding &siding, float along, float &side)
+{
+    const float off = fabsf(along);
+    if (off > siding.half)
+        return false;
+    // (a loop is beside the platforms until these end, then runs together with
+    // the main line in one long bend each way)
+    const float from = kLoop - 52.0f;
+    const float t = siding.loop ? fminf(1.0f, fmaxf(0.0f, (off - from) / (kLoop - from))) : 0.0f;
+    side = siding.side * (1.0f - t * t * (3.0f - 2.0f * t));
+    return true;
+}
+
+bool besideStation(int station, float x, float z, Beside &out)
+{
+    const Built &built = all();
+    float best = 1.0e9f;
+    const Sample *on = nullptr;
+    float along = 0.0f;
+    for (const auto &[number, off] : built.about[static_cast<size_t>(station)])
+    {
+        const Sample &s = built.samples[static_cast<size_t>(number)];
+        const float dx = x - s.x, dz = z - s.z, d = dx * dx + dz * dz;
+        if (d >= best)
+            continue;
+        best = d;
+        on = &s;
+        along = off;
+    }
+    if (!on)
+        return false;
+    const float dx = x - on->x, dz = z - on->z;
+    const float ahead = dx * on->wayX + dz * on->wayZ;
+    if (fabsf(ahead) > 4.0f) // (beyond its last sample)
+        return false;
+    out.along = along + ahead;
+    out.side = copysignf(sqrtf(best), dz * on->wayX - dx * on->wayZ);
+    out.y = on->y;
+    return true;
+}
+
+Point placeBeside(int station, float along, float side)
+{
+    const Built &built = all();
+    const Sample *on = nullptr;
+    float best = 1.0e9f;
+    for (const auto &[number, off] : built.about[static_cast<size_t>(station)])
+        if (fabsf(off - along) < best)
+        {
+            best = fabsf(off - along);
+            on = &built.samples[static_cast<size_t>(number)];
+        }
+    if (!on)
+        return {0.0f, 0.0f, 0.0f};
+    return {on->x - on->wayZ * side, on->y, on->z + on->wayX * side};
+}
+
+float halfWidth(const Station &station, float side)
+{
+    if (station.tracks < 2)
+        return 14.8f;
+    const bool townward = side * static_cast<float>(station.town) > 0.0f;
+    return (station.tracks > (townward ? 4 : 3) ? kOuter : kInner) + 16.0f;
+}
+
+float halfLength(const Station &station)
+{
+    return station.tracks > 1 ? 72.0f : 47.0f;
 }
 
 const std::vector<Gap> &crossings()

@@ -4,11 +4,12 @@
      Comment:     One map, three times (Light the Archipelago's expedition):
                   how each of the seven regions (Realm.h) looks as it was in
                   the old days (Past), as nature took it back (Reclaimed), and
-                  once a train comes again (Revived). Land and buildings are
-                  the same in all three. What differs is a few numbers for
-                  each region: how bright its windows are, whether its
-                  chimneys smoke and its mills turn, how much has grown over
-                  it; and whether the five old bridges stand.
+                  once a train comes again (Revived). What differs is which of
+                  its two maps the land shows (worldEra(): the one full of
+                  people, or the one they left centuries ago), whether the five
+                  old bridges stand, and a few numbers for each region: how
+                  bright its windows are, whether its chimneys smoke and its
+                  mills turn, how much has grown over it.
 
                   The opening ride goes from the first to the second inside a
                   tunnel: the light goes, all of it changes in the dark, and
@@ -49,7 +50,8 @@ class EraLayer
         float foliageAmount[kRegions] = {};  // moss, vines, snow, coral: 0 to 1
         bool foliageOverlay[kRegions] = {};  // is any of it to be drawn?
         bool intactOldBridges = true;        // else they are broken: broken()
-        float shade = 0.0f;                  // the tunnel's dark: 0 none, 1 black
+        Realm::WorldEra world = Realm::WorldEra::Past;
+        float shade = 0.0f; // the tunnel's dark: 0 none, 1 black
     };
     const Look &look() const
     {
@@ -86,7 +88,7 @@ class EraLayer
         return m_tunnel;
     }
     // Once, when it has changed: the time to put other rails under the train
-    // (JourneyMap::change()).
+    // (JourneyMap::change()) and the other map round it (worldEra()).
     bool takeFlip();
     // Whoever skips the ride: as after the tunnel, at once.
     void skipTunnel();
@@ -98,6 +100,12 @@ class EraLayer
     bool intactOldBridges() const
     {
         return m_look.intactOldBridges;
+    }
+    // The map to show: Past only as long as nothing has gone by. A town that
+    // wakes again stands among its ruins.
+    Realm::WorldEra worldEra() const
+    {
+        return m_intact ? Realm::WorldEra::Past : Realm::WorldEra::Ruined;
     }
     void setRepaired(int crossing, bool repaired);
     bool repaired(int crossing) const;

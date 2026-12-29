@@ -1,9 +1,13 @@
 // The three times of the expedition's map (EraLayer): how a region looks in
 // each, how it goes from one to the next, the dark of the opening ride's tunnel
-// in which the old days end, and the five old crossings.
+// in which the old days end, and the five old crossings; and the two maps the
+// land has (Realm::WorldEra), measured in blocks where they differ the most, at
+// the grand stations.
 #include "EraLayer.h"
 #include "Expect.h"
+#include "RealmLand.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -29,9 +33,13 @@ void checkEras()
     EraLayer era;
     expect(allLook(era, 1.0f, 1.0f, 1.0f, false) && era.intactOldBridges() && !era.changing(),
            "it begins in the old days: lit, smoking, turning, nothing grown over");
+    expect(era.worldEra() == Realm::WorldEra::Past && era.look().world == Realm::WorldEra::Past,
+           "on the map full of people");
     era.begin(RegionEra::Reclaimed);
     expect(allLook(era, 0.0f, 0.0f, 0.0f, true) && !era.intactOldBridges(),
            "taken back: dark, cold, still, overgrown, the bridges broken");
+    expect(era.worldEra() == Realm::WorldEra::Ruined && era.look().world == Realm::WorldEra::Ruined,
+           "on the map they left");
     expect(era.revive(Realm::GLIMMER) && !era.revive(Realm::GLIMMER), "a town wakes once");
     expect(looks(era, Realm::GLIMMER, 0.0f, 0.0f, 0.0f, true), "from how it was");
 
@@ -64,6 +72,7 @@ void checkEras()
            "awake in the end; some of what grew stays");
     expect(era.look().foliageAmount[Realm::GLIMMER] == EraLayer::kKept, "... but less of it");
     expect(others && era.revived() == 1, "and no other region changes with it");
+    expect(era.worldEra() == Realm::WorldEra::Ruined, "it wakes among its ruins");
 
     // the same whatever the frames were like
     EraLayer one, many;
@@ -185,6 +194,181 @@ void checkKept()
                                  "era 0 0 0 1 1 1 1 1 1 1", "travelers 3", "era x"})
         expect(!again.load(nonsense) && again.save() == before, "nonsense changes nothing");
 }
+
+//************************************************************************
+//
+// * The two maps, in blocks
+//========================================================================
+// What stands and grows about a station, as far as its walls.
+struct Survey
+{
+    int roof = 0;             // glass and iron high over the platforms
+    int paved = 0, clean = 0; // columns of the platforms; those with nothing on them
+    int leaves = 0, vines = 0, moss = 0, rust = 0;
+    int rails = 0;     // blocks of the sidings' rails
+    float wide = 0.0f; // from the far edge of its platforms to the other
+    bool free = true;  // is the train's room?
+};
+
+Survey survey(const Realm::Land3D &land, int number)
+{
+    using namespace Land;
+    const RealmRails::Station &station = RealmRails::stations()[static_cast<size_t>(number)];
+    const RealmRails::Point middle = RealmRails::placeBeside(number, 0.0f, 0.0f);
+    const int top = blockOf(Realm::platformOver(middle.y) - 0.5f * kBlock);
+    Survey out;
+    float left = 0.0f, right = 0.0f;
+    const int reach = blockOf(75.0f);
+    for (int bx = blockOf(middle.x) - reach; bx <= blockOf(middle.x) + reach; ++bx)
+        for (int bz = blockOf(middle.z) - reach; bz <= blockOf(middle.z) + reach; ++bz)
+        {
+            RealmRails::Beside at;
+            if (!RealmRails::besideStation(number, centerOf(bx), centerOf(bz), at) ||
+                std::fabs(at.along) > 40.0f ||
+                std::fabs(at.side) > RealmRails::halfWidth(station, at.side))
+                continue;
+            const int cx = Realm::Land3D::chunkOf(centerOf(bx)),
+                      cz = Realm::Land3D::chunkOf(centerOf(bz));
+            const auto chunk = land.chunk(cx, cz);
+            const int x = bx - cx * Realm::kChunkBlocks, z = bz - cz * Realm::kChunkBlocks;
+            const auto plantAt = [&](int j) {
+                return j < chunk->low || j >= chunk->low + chunk->tall
+                           ? static_cast<int>(NO_PLANT)
+                           : static_cast<int>(chunk->plant[chunk->cell(x, j, z)]);
+            };
+            const float m = std::fabs(at.side);
+            for (int j = top - 1; j < top + 24; ++j)
+            {
+                const int b = chunk->get(x, j, z);
+                out.leaves += isLeafBlock(b);
+                out.vines += plantAt(j) == VINES;
+                out.moss += b == MOSSY || b == MOSSY_BRICKS || b == GRASS;
+                out.rust += b == CLAY_BROWN || b == CLAY_ORANGE;
+                out.roof += j > top + 8 && (b == WINDOW || b == IRON_BLOCK);
+            }
+            out.rails += m > 14.8f && chunk->get(x, top - 1, z) == IRON_BLOCK;
+            if (m < 2.5f)
+                for (float y = at.y; y < at.y + 7.0f; y += kBlock)
+                    out.free = out.free && chunk->get(x, blockOf(y), z) == AIR;
+            // (its platforms: a floor at that height with nothing over it but
+            // what stands there)
+            const int floor = chunk->get(x, top, z);
+            if (m > 6.5f && m < 14.0f && std::fabs(at.along) < 30.0f)
+            {
+                ++out.paved;
+                out.clean += (floor == STONE_BRICKS || floor == CLAY_WHITE || floor == CLAY_GREY ||
+                              floor == PLANKS) &&
+                             (chunk->get(x, top + 1, z) == AIR && plantAt(top + 1) == NO_PLANT);
+            }
+            if (floor != AIR && m > 6.1f)
+                (at.side < 0.0f ? left : right) =
+                    std::max(at.side < 0.0f ? left : right, m + 0.5f * kBlock);
+        }
+    out.wide = left + right;
+    return out;
+}
+
+void checkMaps()
+{
+    using Realm::Land3D;
+    using Realm::WorldEra;
+    Land3D land;
+    const std::atomic<bool> go{false};
+    expect(land.prepare(go) && land.worldEra() == WorldEra::Past, "the land begins in the Past");
+    const std::vector<RealmRails::Station> &all = RealmRails::stations();
+    std::vector<Survey> past, ruined;
+    std::vector<float> ground;
+    for (int i = 0; i < static_cast<int>(all.size()); ++i)
+    {
+        past.push_back(survey(land, i));
+        const RealmRails::Point p = RealmRails::placeBeside(i, 0.0f, 9.0f);
+        ground.push_back(land.ground(p.x, p.z));
+    }
+    bool found = true;
+    for (int i = 0; i < static_cast<int>(all.size()); ++i)
+    {
+        const RealmRails::Station &s = all[static_cast<size_t>(i)];
+        const RealmRails::Point p = RealmRails::at(RealmRails::lines()[static_cast<size_t>(s.line)],
+                                                   s.point),
+                                q = RealmRails::placeBeside(i, 0.0f, 0.0f);
+        found = found && std::hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 3.0f;
+    }
+    expect(found, "every station is found by its line");
+    const RealmRails::Point home = RealmRails::placeBeside(0, 0.0f, 0.0f);
+    const int hx = Land3D::chunkOf(home.x), hz = Land3D::chunkOf(home.z);
+    const auto there = land.chunk(hx, hz), corner = land.chunk(-39, -39);
+
+    std::vector<int> changed, again;
+    land.setWorldEra(WorldEra::Ruined, changed);
+    expect(land.worldEra() == WorldEra::Ruined && land.bridgeBreaks() == Land3D::kWeathered,
+           "the other map: with every bridge broken");
+    expect(std::is_sorted(changed.begin(), changed.end()) &&
+               std::binary_search(changed.begin(), changed.end(), Land3D::number(hx, hz)) &&
+               changed.size() < 3200,
+           "the chunks where people were are made again, and not half of the map");
+    expect(!land.held(hx, hz) && land.held(-39, -39) == corner, "the others are kept as they are");
+    land.setWorldEra(WorldEra::Ruined, again);
+    expect(again.empty(), "said twice it changes nothing");
+    bool level = true;
+    for (int i = 0; i < static_cast<int>(all.size()); ++i)
+    {
+        ruined.push_back(survey(land, i));
+        const RealmRails::Point p = RealmRails::placeBeside(i, 0.0f, 9.0f);
+        if (all[static_cast<size_t>(i)].region == Realm::SUNKEN)
+            continue; // (under its glass)
+        level = level && std::fabs(land.ground(p.x, p.z) - ground[static_cast<size_t>(i)]) < 0.1f &&
+                std::fabs(land.ground(p.x, p.z) -
+                          Realm::platformOver(RealmRails::placeBeside(i, 0.0f, 0.0f).y)) < 0.1f;
+    }
+    expect(level, "one waits on the platforms at the same height in both, under the roof");
+
+    float narrowest = 1.0e9f, stop = 0.0f;
+    bool vaults = true, clean = true, wild = true, tracks = true, free = true;
+    int grand = 0;
+    for (size_t i = 0; i < all.size(); ++i)
+    {
+        const Survey &a = past[i], &b = ruined[i];
+        std::printf("%-22s %d tracks, %.0f wide; roof %d, then %d; platforms %d%% clean, then "
+                    "%d%%; leaves %d/%d, vines %d/%d, moss %d/%d, rust %d/%d\n",
+                    all[i].name, all[i].tracks, a.wide, a.roof, b.roof,
+                    100 * a.clean / std::max(1, a.paved), 100 * b.clean / std::max(1, b.paved),
+                    a.leaves, b.leaves, a.vines, b.vines, a.moss, b.moss, a.rust, b.rust);
+        free = free && a.free && b.free;
+        if (all[i].tracks < 2)
+        {
+            stop = std::max(stop, a.wide);
+            continue;
+        }
+        ++grand;
+        narrowest = std::min(narrowest, a.wide);
+        vaults = vaults && a.roof > 700 && b.roof * 3 < a.roof;
+        clean = clean && a.clean * 10 > a.paved * 7 && a.vines == 0 && a.leaves == 0;
+        wild = wild && b.clean * 10 < a.clean * 7 && b.leaves > 100 && b.vines > 60 &&
+               b.moss > 4 * a.moss && b.rust > a.rust;
+        // (at least two rails for each siding along the platforms)
+        tracks = tracks && a.rails > 45 * (all[i].tracks - 1);
+    }
+    expect(grand == 7, "seven grand stations");
+    for (const char *name :
+         {"Glimmer Central", "Tide Harbour", "Misty Springs", "Tea Terraces", "Canyon Head"})
+        expect(std::any_of(all.begin(), all.end(),
+                           [name](const RealmRails::Station &s) {
+                               return std::string(s.name) == name && s.tracks >= 4;
+                           }),
+               "the greatest have four tracks or five");
+    expect(vaults, "whole vaults of glass and iron in the Past, broken ribs in the Ruined world");
+    expect(clean, "clean platforms in the Past");
+    expect(wild, "trees, vines, moss and rust on them in the Ruined world");
+    expect(tracks, "sidings beside the main line");
+    expect(narrowest > 2.0f * stop, "each more than twice as wide as a stop with one track");
+    expect(free, "and the train's room is free in both");
+
+    land.setWorldEra(WorldEra::Past, changed);
+    const auto back = land.chunk(hx, hz);
+    expect(land.worldEra() == WorldEra::Past && land.bridgeBreaks() == 0 && back != there &&
+               back->block == there->block && back->plant == there->plant,
+           "and back again it is as it was, to the block");
+}
 } // namespace
 
 int main()
@@ -193,6 +377,7 @@ int main()
     checkTunnel();
     checkCrossings();
     checkKept();
+    checkMaps();
     std::printf(failures == 0 ? "EraLayerCheck passed\n" : "%d failures\n", failures);
     return failures == 0 ? 0 : 1;
 }

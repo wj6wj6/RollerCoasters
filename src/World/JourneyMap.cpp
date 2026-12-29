@@ -129,9 +129,9 @@ void layLegs(RailNetwork &net)
     }
 }
 
-// The five who wait: past the brook, the harbour's bridge (two of them), the
-// canyon and the strait, so three of them can be the first. And the two towns
-// where nobody does.
+// The landmark stops: past the brook, the harbour's bridge (two of them), the
+// canyon and the strait, so three of them can be the first; each gives one of
+// the five blueprints (`traveler` says which). And the two towns that only wake.
 void seatTravelers(JourneyGame &game, const RailNetwork::Land &land)
 {
     using namespace RealmRails;
