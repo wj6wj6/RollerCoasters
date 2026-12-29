@@ -132,7 +132,7 @@ class LandWorld
     // out again only when the path changes.
     void drawSupports(const std::vector<float> &path, bool shadowPass);
 
-    // The same trestles as one packed mesh in memory (its solid), for a
+    // One packed chunk, the posts in solid and swaying growth in plant, for a
     // renderer without OpenGL (step 10a of the move to Vulkan), a range's
     // texture being its LandTextures number, as takePacked() gives them.
     // False, with nothing set, until the scenery's grid is complete (they
@@ -227,7 +227,7 @@ class LandWorld
     struct DressedTrestle; // one trestle and its parts
     float vineRoom(const float at[3]) const;
     void addSleeperVines(BlockMesh::Batches &batches) const;
-    BlockMesh::Batches supportBatches() const;
+    BlockMesh::Batches supportBatches(BlockMesh::Batches *plants = nullptr) const;
     std::vector<Trestle> m_trestles;
     std::vector<float> m_supportPath;
     struct Supports; // their mesh

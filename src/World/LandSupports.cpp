@@ -762,9 +762,9 @@ struct LandWorld::DressedTrestle
     void addCap();
     void addBeams();
     void addKneeBraces();
-    void addVines();
-    void addClimbers();
-    void addPlants();
+    void addVines(Batches &plants);
+    void addClimbers(Batches &plants);
+    void addPlants(Batches &plants);
 };
 
 LandWorld::DressedTrestle::DressedTrestle(const LandWorld &world, BlockMesh::Batches &out,
@@ -963,7 +963,7 @@ void LandWorld::DressedTrestle::addKneeBraces()
 // and then climbing a post from the ground or the water. None reaches the
 // ground, the water or a stretch of track below. Only there: elsewhere each
 // land dresses its trestles its own way (addPlants()).
-void LandWorld::DressedTrestle::addVines()
+void LandWorld::DressedTrestle::addVines(Batches &plants)
 {
     const int leafTexture = trestleLeavesIn(biome);
     const int strands = 1 + static_cast<int>(roll(61) * 3.0f);
@@ -1005,7 +1005,7 @@ void LandWorld::DressedTrestle::addVines()
             f.place(from, hung);
             const float most = land.vineRoom(hung);
             if (most >= 0.4f)
-                addTrestleVines(batches, f, sx, y, z, fminf(drop, most), width,
+                addTrestleVines(plants, f, sx, y, z, fminf(drop, most), width,
                                 hash(px * 13 + k, pz * 7 + b, 780u));
         }
     }
@@ -1013,7 +1013,7 @@ void LandWorld::DressedTrestle::addVines()
 
 // Vines climbing the posts from the ground or the water, part of the way up
 // or nearly to the cap; in the jungle up both.
-void LandWorld::DressedTrestle::addClimbers()
+void LandWorld::DressedTrestle::addClimbers(Batches &plants)
 {
     for (int side = 0; side < 2; ++side)
     {
@@ -1024,7 +1024,7 @@ void LandWorld::DressedTrestle::addClimbers()
         const float y1 = y0 + tall * (0.2f + 0.35f * roll(234 + side));
         if (y1 > y0 + 0.5f)
         {
-            addTrestleClimber(batches, f, postX(side, y0), y0, postX(side, y1), y1, post,
+            addTrestleClimber(plants, f, postX(side, y0), y0, postX(side, y1), y1, post,
                               post * (1.0f + 0.5f * roll(238 + side)),
                               hash(px, pz, 760u + static_cast<unsigned int>(side)));
         }
@@ -1036,7 +1036,7 @@ void LandWorld::DressedTrestle::addClimbers()
 // the badlands and by the volcano; in the snow, the snow on the beams is
 // enough (icicles were too small to be seen from the train). Out at sea the
 // posts are soaked (above).
-void LandWorld::DressedTrestle::addPlants()
+void LandWorld::DressedTrestle::addPlants(Batches &plants)
 {
     namespace T = LandTextures;
     f.shade = 0.92f;
@@ -1078,7 +1078,7 @@ void LandWorld::DressedTrestle::addPlants()
                     texture = T::DEAD_BUSH;
                     size = 1.0f + 0.5f * roll(c + 11);
                 }
-                addTrestlePlant(batches, texture, f, foot + dx, ground, dz, size,
+                addTrestlePlant(plants, texture, f, foot + dx, ground, dz, size,
                                 3.1416f * roll(c + 17));
             }
         }
@@ -1161,9 +1161,11 @@ float LandWorld::vineRoom(const float at[3]) const
 // sleepers here and there where the track is up in the air. The dice are
 // thrown from where each trestle or stretch of track is, so it looks the
 // same every time, and editing the track elsewhere does not change it.
-BlockMesh::Batches LandWorld::supportBatches() const
+BlockMesh::Batches LandWorld::supportBatches(BlockMesh::Batches *plants) const
 {
     Batches batches(LandTextures::TEXTURE_COUNT);
+    // Vulkan bends these for rays and motion vectors. OpenGL draws one mesh.
+    auto &swaying = plants ? *plants : batches;
     const float water = OceanWorld::waterLevel();
     TrestleRuns runs(m_trestles, water);
     for (size_t n = 0; n < m_trestles.size(); ++n)
@@ -1176,12 +1178,12 @@ BlockMesh::Batches LandWorld::supportBatches() const
         trestle.addKneeBraces();
         if (trestle.overgrown && clustered(n) && trestle.roll(60) < 0.8f)
         {
-            trestle.addVines();
-            trestle.addClimbers();
+            trestle.addVines(swaying);
+            trestle.addClimbers(swaying);
         }
-        trestle.addPlants();
+        trestle.addPlants(swaying);
     }
-    addSleeperVines(batches);
+    addSleeperVines(swaying);
     return batches;
 }
 
@@ -1196,21 +1198,23 @@ bool LandWorld::supportsPacked(const std::vector<float> &path, PackedChunk &out)
     for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
         numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
     PackedChunk packed;
-    packed.solid = BlockMesh::pack(supportBatches(), numbers, landMaterials());
-    if (packed.solid.memory.empty())
+    Batches plants(LandTextures::TEXTURE_COUNT);
+    packed.solid = BlockMesh::pack(supportBatches(&plants), numbers, landMaterials());
+    packed.plant = BlockMesh::pack(plants, numbers, landMaterials());
+    // A low stretch can have vines hanging from the sleepers but no posts.
+    const auto &first = packed.solid.memory.empty() ? packed.plant.memory : packed.solid.memory;
+    if (first.empty())
         return false;
     // the box round them, for culling
     for (int k = 0; k < 3; ++k)
-    {
-        packed.lo[k] = packed.solid.memory[0].pos[k];
-        packed.hi[k] = packed.lo[k];
-    }
-    for (const BlockMesh::PackedVertex &v : packed.solid.memory)
-        for (int k = 0; k < 3; ++k)
-        {
-            packed.lo[k] = fminf(packed.lo[k], v.pos[k]);
-            packed.hi[k] = fmaxf(packed.hi[k], v.pos[k]);
-        }
+        packed.lo[k] = packed.hi[k] = first.front().pos[k];
+    for (const auto *mesh : {&packed.solid, &packed.plant})
+        for (const BlockMesh::PackedVertex &v : mesh->memory)
+            for (int k = 0; k < 3; ++k)
+            {
+                packed.lo[k] = fminf(packed.lo[k], v.pos[k]);
+                packed.hi[k] = fmaxf(packed.hi[k], v.pos[k]);
+            }
     out = std::move(packed);
     return true;
 }

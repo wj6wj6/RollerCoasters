@@ -262,6 +262,8 @@ $Scenarios = @(
     @{ Name = 'light-rt-indirect'; Args = @('--renderer', 'vulkan', '--ray-light', 'on', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-rt-reflections'; Args = @('--renderer', 'vulkan', '--ray-reflections', 'on', '--rain', 'on', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-rt-shadows'; Args = @('--renderer', 'vulkan', '--ray-shadows', 'on', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'light-rt-garden'; Args = @('--renderer', 'vulkan', '--graphics', 'ultra', '--ray-shadows', 'on', '--ray-reflections', 'on', '--ray-light', 'on', '--fly', '-30,10,-155,145,-23', '--time', '14', '--frames', '45'); Expect = 0; Shot = $true }
+    @{ Name = 'light-rt-garden-dlss'; Args = @('--renderer', 'vulkan', '--graphics', 'ultra', '--ray-shadows', 'on', '--ray-reflections', 'on', '--ray-light', 'on', '--fly', '-30,10,-155,145,-23', '--time', '14', '--frames', '45', '--dlss', 'performance', '--size', '1728x1080'); Expect = 0; Shot = $true }
     @{ Name = 'light-water-reflections-off'; Args = @('--water-reflections', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-water-reflections-ultra'; Args = @('--water-reflections', 'ultra', '--camera', 'world'); Expect = 0; Shot = $true }
     @{ Name = 'light-ssao-ultra'; Args = @('--ssao', 'ultra', '--camera', 'world'); Expect = 0; Shot = $true }

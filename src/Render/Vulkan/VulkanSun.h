@@ -529,6 +529,7 @@ class VulkanSun : public VulkanRenderer::Overlay
     VulkanRays m_rays;
     VulkanShadowTiles m_tiles; // (started when m_rays is)
     bool m_farTiled = false;   // the coarse map's hold what is in it now
+    bool m_farTraced = false;  // whether the cached map omitted the trestle plants
     std::vector<Caster *> m_movers;
     bool m_wantRays = false, m_raysReady = false;
     bool m_wantMirrored = false;
