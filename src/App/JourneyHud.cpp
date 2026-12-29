@@ -1344,6 +1344,12 @@ void JourneyHud::layOutMarks(ui::Gui &gui, const View &v, const ui::Rect &card) 
                   (1.0f - smooth(JourneyGame::kEcho - 1.5f, JourneyGame::kEcho, whistled));
     const ui::Color blue{190, 228, 255, alpha(0.9f * seen)};
     char text[96];
+    // over its place, but whole, however near the edge that is
+    const auto label = [&gui](int at, int top, const std::string &words, const ui::Color &color) {
+        const int half = ui::PixelFont::textWidth(words) / 2 + 3;
+        gui.text((std::min)(gui.width() - half, (std::max)(half, at)), top, words, color,
+                 ui::Align::Center);
+    };
     for (const JourneyGame::Beacon &beacon : v.game.beacons())
     {
         if (seen <= 0.0f)
@@ -1357,10 +1363,9 @@ void JourneyHud::layOutMarks(ui::Gui &gui, const View &v, const ui::Rect &card) 
         if (place(lamp, x, y))
         {
             if (v.game.visited(beacon.isle) || next || !measured)
-                gui.text(x, y - 30, v.game.visited(beacon.isle) ? beacon.name : "?", blue,
-                         ui::Align::Center);
+                label(x, y - 30, v.game.visited(beacon.isle) ? beacon.name : "?", blue);
             if (measured)
-                gui.text(x, y - 20, text, blue, ui::Align::Center);
+                label(x, y - 20, text, blue);
         }
         else if (next &&
                  (v.mode == JourneyMode::Drone || away > 220.0f)) // (nearer it is only too high)
@@ -1388,9 +1393,8 @@ void JourneyHud::layOutMarks(ui::Gui &gui, const View &v, const ui::Rect &card) 
                 continue;
             const ui::Color gold{255, 206, 96, alpha(1.0f - smooth(0.75f * sees, sees, away))};
             snprintf(text, sizeof(text), "%d m", static_cast<int>(away));
-            x = (std::min)(gui.width() - 46, (std::max)(46, x));
-            gui.text(x, y - 26, "Something hidden", gold, ui::Align::Center);
-            gui.text(x, y - 16, text, gold, ui::Align::Center);
+            label(x, y - 26, "Something hidden", gold);
+            label(x, y - 16, text, gold);
         }
     for (const JourneyGame::Find &find : v.game.finds())
     {
@@ -1402,9 +1406,8 @@ void JourneyHud::layOutMarks(ui::Gui &gui, const View &v, const ui::Rect &card) 
                      {255, 228, 160, alpha(1.0f - smooth(0.75f * sees, sees, away))},
                      ui::Align::Center);
         else if (find.since > kBannerSeconds - 0.6f && find.since < 9.0f)
-            gui.text(x, y - 16, find.name,
-                     {255, 236, 190, alpha(1.0f - smooth(7.0f, 9.0f, find.since))},
-                     ui::Align::Center);
+            label(x, y - 16, find.name,
+                  {255, 236, 190, alpha(1.0f - smooth(7.0f, 9.0f, find.since))});
     }
 }
 

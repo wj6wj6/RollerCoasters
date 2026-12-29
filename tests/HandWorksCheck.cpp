@@ -188,6 +188,8 @@ void checkShut()
             float worked = 0.0f;
             while (game.work(work, kStep) == HandWorks::Turn::Moves)
                 worked += kStep;
+            expect(std::fabs(worked - HandWorks::takes(work)) < 2.5f * kStep && worked > 0.5f,
+                   "held as long as it takes, not one press");
             for (int i = 0; i < 400 && !game.works().open(work); ++i)
             {
                 game.work(work, kStep); // (with the hands still on it)

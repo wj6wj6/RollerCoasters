@@ -25,7 +25,7 @@ namespace
 {
 using namespace WorkPlaces;
 constexpr float kStep = 1.0f / 30.0f;
-constexpr float kBlock = Land::kBlock;
+const float kBlock = Land::kBlock;
 
 Archipelago &world()
 {
