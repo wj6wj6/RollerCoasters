@@ -104,6 +104,27 @@ int main()
                 opening.ties.at(static_cast<size_t>(ranges.front().vertices / 24 - 1)).u <=
                     TourShow::position(cue))
                 return 1;
+            // Seeking away and back must give exactly the same rigid parts.
+            (void)opening.ranges(cue + 1.f);
+            const auto replay = opening.ranges(cue);
+            if (ranges.size() != replay.size())
+                return 1;
+            int turning = 0;
+            bool movingRail = false;
+            for (size_t j = 0; j < ranges.size(); ++j)
+            {
+                const auto &a = ranges[j];
+                const auto &b = replay[j];
+                if (a.vertex != b.vertex || a.indices != b.indices || a.x != b.x || a.y != b.y ||
+                    a.z != b.z || a.yaw != b.yaw || a.size != b.size ||
+                    !(a.size > 0 && a.size <= 1))
+                    return 1;
+                if (!a.iron && a.yaw != 0)
+                    ++turning;
+                movingRail |= a.strip && a.yaw != 0;
+            }
+            if (cue == 0 && (turning < 10 || !movingRail))
+                return 1;
             bool left = false, right = false;
             for (const auto &part : ranges)
             {
@@ -118,7 +139,9 @@ int main()
                 bool attached = false;
                 for (const auto &plate : ranges)
                     if (plate.iron && !plate.strip && plate.x == part.x && plate.y == part.y &&
-                        plate.z == part.z)
+                        plate.z == part.z && plate.yaw == part.yaw && plate.size == part.size &&
+                        plate.pivotX == part.pivotX && plate.pivotY == part.pivotY &&
+                        plate.pivotZ == part.pivotZ)
                         attached = true;
                 if (!attached)
                     return 1;

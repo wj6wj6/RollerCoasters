@@ -120,6 +120,12 @@ $Scenarios = @(
     @{ Name = 'show-fracture-opengl-41.2'; Args = @('--tour-at', '41.2', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-fracture-opengl-41.56'; Args = @('--tour-at', '41.56', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-fracture-opengl-41.9'; Args = @('--tour-at', '41.9', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'rail-assembly-opengl-0.9'; Args = @('--tour-at', '0.9', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'rail-assembly-opengl-3.5'; Args = @('--tour-at', '3.5', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'rail-assembly-opengl-6.1'; Args = @('--tour-at', '6.1', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'rail-assembly-vulkan-0.9'; Args = @('--tour-at', '0.9', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'rail-assembly-vulkan-3.5'; Args = @('--tour-at', '3.5', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'rail-assembly-vulkan-6.1'; Args = @('--tour-at', '6.1', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
     @{ Name = 'ride-cost-launch'; Args = @('--tour-at', '0.3', '--director', '--renderer', 'vulkan', '--graphics', 'high', '--size', '1920x1080'); Expect = 0; Shot = $true }
     @{ Name = 'ride-cost-bridge'; Args = @('--tour-at', '1.42', '--director', '--renderer', 'vulkan', '--graphics', 'high', '--size', '1920x1080'); Expect = 0; Shot = $true }
     @{ Name = 'ride-cost-approach'; Args = @('--tour-at', '40.6', '--director', '--renderer', 'vulkan', '--graphics', 'high', '--size', '1920x1080'); Expect = 0; Shot = $true }
