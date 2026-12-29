@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 #include "LandBuild.h"
 #include "LandGrid.h"
@@ -152,7 +153,8 @@ float Archipelago::bareGround(float x, float z)
 }
 
 Archipelago::Archipelago()
-    : m_versions(static_cast<size_t>(pieceCount())), m_pending(m_versions.size())
+    : m_versions(static_cast<size_t>(pieceCount())), m_wantedMark(m_versions.size()),
+      m_split(m_versions.size()), m_pending(m_versions.size())
 {
     for (auto &version : m_versions)
         version = 0;
@@ -214,9 +216,9 @@ bool Archipelago::prepare(const std::atomic<bool> &cancel)
                 if (const uint32_t mask = m_far.bridgeMask(level, x, z))
                     m_farBridges.push_back({numberOf({level, x, z}), mask});
     m_prepared = 2;
-    // (the window's thread and the driver's want some too)
-    const unsigned int cores = std::thread::hardware_concurrency();
-    const unsigned int workers = cores > 7 ? 4 : (cores > 3 ? 2 : 1);
+    // (half of the processor's threads: the game's, the driver's and the sound's
+    // want some too)
+    const unsigned int workers = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u);
     for (unsigned int i = 0; i < workers && m_workers.size() < workers; ++i)
         m_workers.emplace_back(&Archipelago::work, this);
     m_ready = true;
@@ -299,28 +301,109 @@ float Archipelago::distanceTo(const float eye[3], const Piece &piece) const
     return away;
 }
 
-void Archipelago::ask(const float eye[3], const std::vector<Piece> &wanted)
+Archipelago::Aim Archipelago::aimOf(const float eye[3], const View *view) const
+{
+    Aim aim;
+    std::copy(eye, eye + 3, aim.ahead);
+    if (!view)
+        return aim;
+    const float level = hypotf(view->look[0], view->look[2]);
+    if (level > 1e-4f)
+        for (int k : {0, 1})
+            aim.look[k] = view->look[2 * k] / level;
+    const float speed = hypotf(view->velocity[0], view->velocity[2]);
+    if (speed > 1.0f)
+    {
+        const float far = view->prefetch ? fminf(speed * kLookahead, kMostAhead * m_reach) : 0.0f;
+        for (int k : {0, 1})
+        {
+            aim.way[k] = view->velocity[2 * k] / speed;
+            aim.ahead[2 * k] += aim.way[k] * far;
+        }
+        aim.haste = fminf(1.0f, speed / 80.0f);
+        aim.moves = far > 2.0f;
+    }
+    if (view->hasClip)
+        aim.frustum.emplace(view->glClip);
+    return aim;
+}
+
+float Archipelago::priorityOf(const float eye[3], const Piece &piece, const View *view) const
+{
+    return priorityOf(eye, piece, aimOf(eye, view));
+}
+
+float Archipelago::priorityOf(const float eye[3], const Piece &piece, const Aim &aim) const
+{
+    // By the place of the piece all four stand in for.
+    const Piece whole =
+        piece.level + 1 < kLevels ? Piece{piece.level + 1, piece.cx / 2, piece.cz / 2} : piece;
+    const float size = Realm::FarLand::sizeOf(whole.level);
+    const float x0 = static_cast<float>(whole.cx) * size - kHalf;
+    const float z0 = static_cast<float>(whole.cz) * size - kHalf;
+    const float need = (distanceTo(eye, whole) + 40.0f) / Realm::FarLand::sizeOf(piece.level);
+
+    const float to[2] = {x0 + 0.5f * size - eye[0], z0 + 0.5f * size - eye[2]};
+    const float away = fmaxf(hypotf(to[0], to[1]), 1e-3f);
+    const auto towards = [&](const float way[2]) {
+        return (to[0] * way[0] + to[1] * way[1]) / away;
+    };
+    // What is on the screen is three times as urgent as what is just beside
+    // it, that three times as what is behind.
+    const float side = towards(aim.look);
+    const float lo[3] = {x0, -240.0f, z0}, hi[3] = {x0 + size, 820.0f, z0 + size};
+    const bool looks = aim.look[0] != 0.0f || aim.look[1] != 0.0f;
+    const bool seen =
+        aim.frustum ? aim.frustum->sees(lo, hi) : looks && (away < 0.75f * size || side > 0.35f);
+    float wait = seen ? 1.0f / 3.0f : 2.0f - side;
+    if (whole.level > piece.level && !finer(eye, whole))
+        wait *= 3.0f; // (only for later: it goes to the card at leisure)
+    return need * wait * (1.0f - 0.3f * aim.haste * fmaxf(0.0f, towards(aim.way)));
+}
+
+bool Archipelago::sooner(float a, int numberA, float b, int numberB)
+{
+    if (a != b)
+        return a < b;
+    const Piece one = pieceOf(numberA), other = pieceOf(numberB);
+    return std::make_tuple(one.level, one.cx / 2, one.cz / 2, numberA) <
+           std::make_tuple(other.level, other.cx / 2, other.cz / 2, numberB);
+}
+
+void Archipelago::sortByNeed(std::vector<Mesh> &meshes, const float eye[3], const View *view) const
+{
+    const Aim aim = aimOf(eye, view);
+    for (Mesh &mesh : meshes)
+        mesh.need = priorityOf(eye, pieceOf(mesh.number), aim);
+    std::sort(meshes.begin(), meshes.end(), [](const Mesh &a, const Mesh &b) {
+        return sooner(a.need, a.number, b.need, b.number);
+    });
+}
+
+void Archipelago::ask(const float eye[3], const Aim &aim, const std::vector<Piece> &wanted)
 {
     // Score each piece once, outside the workers' lock. A jump can ask for
     // hundreds at a time, including ones already waiting to be uploaded.
     struct Request
     {
-        Piece piece;
+        int number;
         float priority;
     };
     std::vector<Request> requests;
     requests.reserve(wanted.size());
     for (const Piece &piece : wanted)
-        requests.push_back(
-            {piece, (distanceTo(eye, piece) + 40.0f) / Realm::FarLand::sizeOf(piece.level)});
-    std::sort(requests.begin(), requests.end(),
-              [](const Request &a, const Request &b) { return a.priority > b.priority; });
+        requests.push_back({numberOf(piece), priorityOf(eye, piece, aim)});
+    std::sort(requests.begin(), requests.end(), [](const Request &a, const Request &b) {
+        return sooner(a.priority, a.number, b.priority, b.number);
+    });
+    for (const Request &request : requests)
+        m_lastAsked.push_back(request.number);
     {
         std::lock_guard<std::mutex> hold(m_lock);
         m_queue.clear();
-        for (const Request &request : requests)
-            if (!m_pending[static_cast<size_t>(numberOf(request.piece))])
-                m_queue.push_back(request.piece);
+        for (auto it = requests.rbegin(); it != requests.rend(); ++it) // (the last first)
+            if (!m_pending[static_cast<size_t>(it->number)])
+                m_queue.push_back(pieceOf(it->number));
         if (m_queue.empty())
             return;
     }
@@ -391,12 +474,16 @@ Archipelago::Mesh Archipelago::make(const Piece &piece) const
     return mesh;
 }
 
-bool Archipelago::current(const Mesh &mesh, const float eye[3]) const
+bool Archipelago::current(const Mesh &mesh, const float eye[3], const View *view) const
 {
     if (mesh.version != m_versions[static_cast<size_t>(mesh.number)])
         return false;
     const Piece piece = pieceOf(mesh.number);
-    return piece.level >= kStreamed || finer(eye, {piece.level + 1, piece.cx / 2, piece.cz / 2});
+    if (piece.level >= kStreamed)
+        return true;
+    const Piece parent{piece.level + 1, piece.cx / 2, piece.cz / 2};
+    return finer(eye, parent, split(parent) ? kStay : 1.0f) ||
+           finer(aimOf(eye, view).ahead, parent);
 }
 
 void Archipelago::take(std::vector<Mesh> &meshes, size_t most)

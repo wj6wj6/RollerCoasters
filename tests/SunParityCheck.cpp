@@ -317,6 +317,103 @@ struct VulkanRun
     int levelRemade[kLevels + 1] = {};
 };
 
+// ADR 0045: with the sun's rays on, a floor gives way to one a step higher.
+// Each is lit as if it were there alone: traced against the other's, the lower
+// one would lie in the shadow of a floor not drawn in its pixels.
+bool checkRaysWhileChanging(VulkanRenderer &renderer, VulkanSun &sun, VulkanTerrain &terrain,
+                            const CTrack &track, std::string &error)
+{
+    const auto floorAt = [](float y) {
+        BlockMesh::Batches solid(LandTextures::TEXTURE_COUNT);
+        std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
+        for (size_t t = 0; t < numbers.size(); ++t)
+            numbers[t] = static_cast<unsigned int>(t);
+        const float corners[4][2] = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+        for (const float *at : corners)
+        {
+            BlockMesh::Vertex v;
+            v.pos[0] = (at[0] - 0.5f) * 300.0f;
+            v.pos[1] = y;
+            v.pos[2] = (at[1] - 0.5f) * 300.0f;
+            for (int k = 0; k < 3; ++k)
+            {
+                v.normal[k] = k == 1 ? 1.0f : 0.0f;
+                v.color[k] = 1.0f;
+            }
+            v.uv[0] = at[0] * 60.0f;
+            v.uv[1] = at[1] * 60.0f;
+            v.extra[0] = v.extra[1] = v.extra[2] = 0.0f;
+            v.extra[3] = 1.0f;
+            solid[LandTextures::STONE].push_back(v);
+        }
+        BlockMesh::PackedChunk chunk;
+        chunk.solid = BlockMesh::pack(solid, numbers);
+        for (int k : {0, 2})
+        {
+            chunk.lo[k] = -150.0f;
+            chunk.hi[k] = 150.0f;
+        }
+        chunk.lo[1] = y - 1.0f;
+        chunk.hi[1] = y + 1.0f;
+        return chunk;
+    };
+    Camera cam = camera(track, 0);
+    const float eye[3] = {0.0f, 40.0f, 60.0f}, at[3] = {0.0f, 0.0f, 0.0f}, up[3] = {0, 1, 0};
+    for (int k = 0; k < 3; ++k)
+    {
+        cam.eye[k] = eye[k];
+        cam.look[k] = at[k] - eye[k];
+    }
+    lookAt(eye, at, up, cam.view);
+    multiply(cam.projection, cam.view, cam.viewProjection);
+
+    bool ok = terrain.beginStream(4096, 2, 1024, error) && terrain.putPiece(0, floorAt(0.0f)) &&
+              terrain.putPiece(1, floorAt(3.0f)) && terrain.copyNow(error);
+    sun.setCasters({&terrain});
+    const auto shoot = [&](std::vector<unsigned char> &into) {
+        LightingFrame frame = lightingFrame(track, cam, kHours[1], true, false);
+        frame.hasTrain = false;
+        terrain.set(cam.viewProjection, BlockMesh::basicLights(false));
+        sun.set(frame, cam.eye);
+        sun.setRayShadows(true);
+        sun.readyRays(true);
+        const float sky[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        return captureFrame(renderer, sky, {&sun, &terrain}, kWidth, kHeight, into, error);
+    };
+    std::vector<unsigned char> lower, higher, before, after;
+    terrain.showPieces({0});
+    ok = ok && shoot(lower);
+    expect(!ok || sun.raysOn(), "the floors are traced");
+    terrain.showPieces({1}, 0.25f * VulkanTerrain::kCrossFadeSeconds);
+    ok = ok && shoot(before);
+    terrain.showPieces({1}, 0.5f * VulkanTerrain::kCrossFadeSeconds);
+    ok = ok && shoot(after);
+    terrain.showPieces({1});
+    ok = ok && shoot(higher);
+    sun.setRayShadows(false);
+    if (!ok)
+        return false;
+    const auto foreign = [&](const std::vector<unsigned char> &between) {
+        int pixels = 0;
+        for (size_t px = 0; px + 3 < between.size(); px += 4)
+        {
+            const auto like = [&](const std::vector<unsigned char> &one) {
+                for (size_t k = px; k < px + 3; ++k)
+                    if (std::abs(int(between[k]) - int(one[k])) > 6)
+                        return false;
+                return true;
+            };
+            pixels += !like(lower) && !like(higher);
+        }
+        return pixels;
+    };
+    const int early = foreign(before), late = foreign(after);
+    std::printf("rays while two floors change places: %d and %d pixels unlike both\n", early, late);
+    expect(early < kWidth * kHeight / 200 && late < kWidth * kHeight / 200,
+           "each level is lit by its own rays, before and after half way");
+    return true;
+}
+
 // Vulkan: the sun's maps, the island and the ride lit by sun.frag, each shot
 // read back, the display once more without the materials, the last hour once
 // more without the headlight and the morning once more without shadows.
@@ -563,6 +660,204 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                            "one piece leaves the resident list");
                 }
             }
+
+            // Exercise the complementary 4x4 Bayer LOD cross-fade state machine
+            // and verify pixel-exact hole-free screen-door transition on the card.
+            if (ok)
+            {
+                const auto mergeChunks = [](const std::vector<LandWorld::PackedChunk> &src,
+                                            signed char regionTag, float x0, float z0, float x1,
+                                            float z1) {
+                    LandWorld::PackedChunk out;
+                    out.lo[0] = x0;
+                    out.lo[1] = -20.0f;
+                    out.lo[2] = z0;
+                    out.hi[0] = x1;
+                    out.hi[1] = 120.0f;
+                    out.hi[2] = z1;
+                    const auto appendMesh = [&](BlockMesh::Mesh &dst, const BlockMesh::Mesh &in,
+                                                bool tag) {
+                        const int base = static_cast<int>(dst.memory.size());
+                        dst.memory.insert(dst.memory.end(), in.memory.begin(), in.memory.end());
+                        if (tag)
+                            for (size_t v = static_cast<size_t>(base); v < dst.memory.size(); ++v)
+                                dst.memory[v].normal[3] = regionTag;
+                        for (BlockMesh::Range r : in.ranges)
+                        {
+                            r.first += base;
+                            dst.ranges.push_back(r);
+                        }
+                    };
+                    for (const auto &c : src)
+                    {
+                        const float mx = 0.5f * (c.lo[0] + c.hi[0]);
+                        const float mz = 0.5f * (c.lo[2] + c.hi[2]);
+                        if (mx < x0 || mx >= x1 || mz < z0 || mz >= z1)
+                            continue;
+                        appendMesh(out.solid, c.solid, true);
+                        appendMesh(out.plant, c.plant, false);
+                        appendMesh(out.water, c.water, false);
+                        appendMesh(out.glass, c.glass, true);
+                    }
+                    return out;
+                };
+                const LandWorld::PackedChunk parentChunk =
+                    mergeChunks(chunks, 0, -250.0f, -250.0f, 250.0f, 250.0f);
+                const LandWorld::PackedChunk childChunks[4] = {
+                    mergeChunks(chunks, -7, -250.0f, -250.0f, 0.0f, 0.0f),
+                    mergeChunks(chunks, -7, -250.0f, 0.0f, 0.0f, 250.0f),
+                    mergeChunks(chunks, -7, 0.0f, -250.0f, 250.0f, 0.0f),
+                    mergeChunks(chunks, -7, 0.0f, 0.0f, 250.0f, 250.0f)};
+                ok = terrain.beginStream(vertices * 3 + 4096, 8, 60000, error);
+                terrain.setCrossFadeSeconds(0.40f);
+                ok = ok && (terrain.putPiece(0, parentChunk) ||
+                            (terrain.copyNow(error) && terrain.putPiece(0, parentChunk)));
+                std::vector<int> childIds;
+                for (int k = 0; k < 4 && ok; ++k)
+                {
+                    const int cid = k + 1;
+                    ok = terrain.putPiece(cid, childChunks[k]) ||
+                         (terrain.copyNow(error) && terrain.putPiece(cid, childChunks[k]));
+                    if (terrain.holdsPiece(cid))
+                        childIds.push_back(cid);
+                }
+                ok = ok && terrain.copyNow(error) && !childIds.empty();
+                terrain.setRegionGlow({1, 1, 1, 1, 1, 1, 1}, 1.0f);
+
+                std::vector<unsigned char> imgParent, imgQuarter, imgHalf, imgChildren,
+                    imgChildrenSnap;
+                if (ok)
+                {
+                    terrain.showPieces({0});
+                    expect(terrain.pieceShown(0) && terrain.pieceFade(0) == 1.0f &&
+                               terrain.fadingPieceCount() == 0,
+                           "settled parent starts at fade 1.0 without active cross-fade");
+                    ok = draw(us[0], true, imgParent);
+                    expect(!ok || terrain.solidDraws() > 0,
+                           "settled parent uses the opaque pipeline without discard");
+
+                    // 0.10 s of 0.40 s -> 25%: parent at 0.75, children at 0.25.
+                    terrain.showPieces(childIds, 0.10f);
+                    const int firstChild = childIds.front();
+                    bool allChildrenActive = true;
+                    for (int cid : childIds)
+                        allChildrenActive = allChildrenActive && terrain.pieceShown(cid) &&
+                                            std::fabs(terrain.pieceFade(cid) - 0.25f) < 1e-4f &&
+                                            !terrain.pieceCasts(cid);
+                    expect(terrain.pieceCasts(0) && allChildrenActive &&
+                               std::fabs(terrain.pieceFade(0) - 0.75f) < 1e-4f &&
+                               terrain.fadingPieceCount() == 1 + static_cast<int>(childIds.size()),
+                           "at 25% parent and children are both drawn, the parent alone casts "
+                           "the shadows");
+                    ok = ok && draw(us[0], true, imgQuarter);
+
+                    // +0.10 s -> 50%: parent at 0.50, children at 0.50.
+                    terrain.showPieces(childIds, 0.10f);
+                    expect(terrain.pieceShown(0) && !terrain.pieceCasts(0) &&
+                               terrain.pieceCasts(firstChild) &&
+                               std::fabs(terrain.pieceFade(0) - 0.50f) < 1e-4f &&
+                               std::fabs(terrain.pieceFade(firstChild) - 0.50f) < 1e-4f,
+                           "half way, at 0.20 s, the children cast them instead");
+                    ok = ok && draw(us[0], true, imgHalf);
+
+                    // +0.20 s -> 100%: parent retired cleanly, children settled at 1.0.
+                    terrain.showPieces(childIds, 0.20f);
+                    bool allChildrenSettled =
+                        !terrain.pieceShown(0) && terrain.fadingPieceCount() == 0;
+                    for (int cid : childIds)
+                        allChildrenSettled = allChildrenSettled && terrain.pieceShown(cid) &&
+                                             terrain.pieceFade(cid) == 1.0f;
+                    expect(allChildrenSettled,
+                           "parent retires cleanly at 0.40 s and children settle to fade 1.0");
+                    ok = ok && draw(us[0], true, imgChildren);
+                    expect(!ok || terrain.solidDraws() > 0,
+                           "settled children return to the opaque pipeline without discard");
+
+                    // Immediate snap must match the settled cross-faded image pixel-for-pixel.
+                    terrain.showPieces(childIds);
+                    ok = ok && draw(us[0], true, imgChildrenSnap);
+                    if (ok)
+                    {
+                        int most = 0;
+                        expect(differing(imgChildren, imgChildrenSnap, 0, most) == 0,
+                               "settled cross-fade matches immediate non-faded render exactly");
+                        const int diffQuarter = differing(imgParent, imgQuarter, 8, most);
+                        const int diffHalf = differing(imgParent, imgHalf, 8, most);
+                        const int diffFull = differing(imgParent, imgChildren, 8, most);
+                        expect(diffQuarter > 0 && diffQuarter < diffHalf && diffHalf < diffFull,
+                               "4x4 Bayer stipple progresses monotonically across frames");
+                        // every pixel is one of the two pictures', whole
+                        const auto torn = [&](const std::vector<unsigned char> &between) {
+                            int pixels = 0;
+                            for (size_t px = 0; px + 3 < between.size(); px += 4)
+                            {
+                                const auto like = [&](const std::vector<unsigned char> &one) {
+                                    for (size_t k = px; k < px + 3; ++k)
+                                        if (std::abs(int(between[k]) - int(one[k])) > 2)
+                                            return false;
+                                    return true;
+                                };
+                                pixels += !like(imgParent) && !like(imgChildren);
+                            }
+                            return pixels;
+                        };
+                        expect(torn(imgQuarter) == 0 && torn(imgHalf) == 0,
+                               "no pixel is left to neither of the two, nor to a mix");
+                    }
+
+                    // Turned back half way (coarser for 40%, then finer again by 20%):
+                    // each keeps the pixels it has, and no hole opens.
+                    const auto fades = [&](float parent, float child) {
+                        return std::fabs(terrain.pieceFade(0) - parent) < 1e-4f &&
+                               std::fabs(terrain.pieceFade(firstChild) - child) < 1e-4f;
+                    };
+                    std::vector<unsigned char> imgBack;
+                    terrain.showPieces({0}, 0.16f);
+                    const bool stepBack = fades(0.40f, 0.60f);
+                    terrain.showPieces(childIds, 0.08f);
+                    expect(stepBack && fades(0.20f, 0.80f),
+                           "a change turned back goes on from where it was");
+                    ok = ok && draw(us[0], true, imgBack);
+                    int more = 0;
+                    expect(!ok || (differing(imgBack, imgChildren, 8, more) > 0 &&
+                                   differing(imgBack, imgChildren, 8, more) <
+                                       differing(imgParent, imgChildren, 8, more)),
+                           "... in the picture too");
+                    // (two frames at the same moment: nothing jumps to its end)
+                    terrain.showPieces(childIds, 0.0f);
+                    expect(fades(0.20f, 0.80f), "no time passed, nothing changes");
+
+                    // Another change over ground that is still changing waits its turn.
+                    if (childIds.size() == 4)
+                    {
+                        terrain.showPieces({0});
+                        terrain.showPieces(childIds, 0.10f);
+                        terrain.showPieces({0, childIds[1]}, 0.10f);
+                        expect(fades(0.50f, 0.50f), "a change under way is finished first");
+
+                        // The parent let go of (no room): its children whole at once.
+                        terrain.dropPiece(0);
+                        terrain.showPieces(childIds, 0.01f);
+                        bool whole = terrain.fadingPieceCount() == 0;
+                        for (int cid : childIds)
+                            whole = whole && terrain.pieceFade(cid) == 1.0f;
+                        expect(whole, "what loses its other half is drawn whole at once");
+
+                        // One of the four gone (out of date): bare ground under the
+                        // parent, which cannot fade in over it.
+                        ok = ok && terrain.putPiece(0, parentChunk) && terrain.copyNow(error);
+                        terrain.dropPiece(childIds[2]);
+                        terrain.showPieces({0}, 0.01f);
+                        expect(!ok || (terrain.pieceFade(0) == 1.0f &&
+                                       !terrain.pieceShown(firstChild)),
+                               "a parent over bare ground is drawn whole at once");
+                    }
+                }
+                terrain.setRegionGlow({1, 1, 1, 1, 1, 1, 0}, 1.0f);
+            }
+            if (ok && sun.canTrace())
+                ok = checkRaysWhileChanging(renderer, sun, terrain, track, error);
+            sun.setCasters({&terrain, &ride});
             track.trainU = startU;
             ride.setTrain(parts);
         }
@@ -845,6 +1140,159 @@ void checkBridges()
     expect(remote == isles.land().held(-39, -39), "a distant chunk survives all bridge edits");
 }
 
+// View-frustum priority, camera-velocity lookahead prefetching, and directional
+// eviction protection in Archipelago::choose() (no card).
+void checkStreamingPriority()
+{
+    Archipelago isles;
+    isles.enableSchedulingOnly();
+
+    // Hold only the permanent wide levels (3 and 4) plus the sea lamps so levels
+    // 0..2 are missing and scheduled by choose().
+    const int firstWide = Archipelago::numberOf({Archipelago::kStreamed, 0, 0});
+    const auto holdsWide = [firstWide](int number) { return number >= firstWide; };
+    const auto noneComing = [](int) { return false; };
+    std::vector<int> shown, dropped;
+
+    // 1. View-frustum priority at equal radial distance from the camera.
+    const float eye[3] = {0.0f, 60.0f, 0.0f};
+    const float target[3] = {400.0f, 60.0f, 0.0f};
+    const float up[3] = {0.0f, 1.0f, 0.0f};
+    float proj[16], viewMat[16];
+    Archipelago::View frustumView;
+    frustumView.look[0] = 1.0f;
+    frustumView.look[1] = 0.0f;
+    frustumView.look[2] = 0.0f;
+    frustumView.prefetch = false;
+    perspective(60.0f, 16.0f / 9.0f, 0.5f, 4000.0f, proj);
+    lookAt(eye, target, up, viewMat);
+    multiply(proj, viewMat, frustumView.glClip);
+    frustumView.hasClip = true;
+
+    // Symmetry around origin (0, 0) corresponds to chunk index 40 (x0 = 0):
+    // ahead (+X): cx = 44 ([320, 400]), cz = 40 ([0, 80])
+    // behind (-X): cx = 35 ([-400, -320]), cz = 40 ([0, 80])
+    // side (+Z): cx = 40 ([0, 80]), cz = 44 ([320, 400])
+    const Archipelago::Piece frontPiece{0, 44, 40};
+    const Archipelago::Piece backPiece{0, 35, 40};
+    const Archipelago::Piece sidePiece{0, 40, 44};
+    const float frontCost = isles.priorityOf(eye, frontPiece, &frustumView);
+    const float sideCost = isles.priorityOf(eye, sidePiece, &frustumView);
+    const float backCost = isles.priorityOf(eye, backPiece, &frustumView);
+    expect(frontCost < sideCost && sideCost < backCost,
+           "in-frustum chunks score strictly ahead of side and behind-camera chunks at equal "
+           "distance");
+
+    isles.choose(eye, holdsWide, noneComing, shown, dropped, Archipelago::kKeep, nullptr,
+                 &frustumView);
+    const std::vector<int> &asked = isles.lastAsked();
+    const auto rankOf = [&](const Archipelago::Piece &p) {
+        const int num = Archipelago::numberOf(p);
+        const auto it = std::find(asked.begin(), asked.end(), num);
+        return it == asked.end() ? asked.size() : static_cast<size_t>(it - asked.begin());
+    };
+    const size_t frontRank = rankOf(frontPiece);
+    const size_t sideRank = rankOf(sidePiece);
+    const size_t backRank = rankOf(backPiece);
+    expect(frontRank < asked.size() && sideRank < asked.size() && backRank < asked.size() &&
+               frontRank < sideRank && sideRank < backRank,
+           "choose() requests in-frustum pieces strictly before side and behind-camera pieces");
+
+    // The four that stand in for one piece are asked for one after another,
+    // also where the picture's edge runs between them.
+    bool together = asked.size() % 4 == 0 && !asked.empty();
+    for (size_t i = 0; together && i < asked.size(); ++i)
+    {
+        const Archipelago::Piece one = Archipelago::pieceOf(asked[i]);
+        const Archipelago::Piece first = Archipelago::pieceOf(asked[i / 4 * 4]);
+        together =
+            one.level == first.level && one.cx / 2 == first.cx / 2 && one.cz / 2 == first.cz / 2;
+    }
+    expect(together, "the four children of a piece are made one after another");
+
+    // At the edge of a level: what is finer already stays so a little further
+    // out, unless there is no room for it.
+    {
+        const auto all = [](int) { return true; };
+        // (away from the great lamps, which are drawn finer from further off)
+        int at = 0;
+        const auto lampNear = [](int cx) {
+            const float x = static_cast<float>(cx) * 80.0f - Archipelago::kHalf;
+            for (int i = 0; i < Realm::SITES; ++i)
+                if (Realm::site(i).beacon && std::fabs(Realm::site(i).x - x) < 400.0f)
+                    return true;
+            return false;
+        };
+        for (at = 20; lampNear(at);)
+            at += 2;
+        const int fine = Archipelago::numberOf({0, at, 40});
+        const auto fineFrom = [&](float x, float keep) {
+            const float edgeX = static_cast<float>(at) * 80.0f - Archipelago::kHalf;
+            const float from[3] = {edgeX - x, 60.0f, 40.0f};
+            isles.choose(from, all, noneComing, shown, dropped, keep);
+            return std::find(shown.begin(), shown.end(), fine) != shown.end();
+        };
+        const float edge = Archipelago::kReaches[0];
+        const bool before = fineFrom(edge + 5.0f, Archipelago::kKeep);
+        const bool inside = fineFrom(edge - 5.0f, Archipelago::kKeep);
+        const bool still = fineFrom(edge + 5.0f, Archipelago::kKeep);
+        const bool crowded = fineFrom(edge + 5.0f, 1.0f);
+        const bool away = fineFrom(edge * Archipelago::kStay + 5.0f, Archipelago::kKeep);
+        expect(!before && inside && still && !crowded && !away,
+               "a level's edge is a little further out for what it holds already");
+    }
+
+    // 2. Camera-velocity lookahead ordering and prefetch beyond the static 500-unit boundary.
+    Archipelago::View travelView;
+    travelView.look[2] = 1.0f;
+    travelView.velocity[2] = 120.0f; // 120 u/s along +Z -> 240-unit lookahead
+    travelView.prefetch = true;
+
+    const Archipelago::Piece aheadNear{0, 40, 45};  // z in [400, 480]
+    const Archipelago::Piece behindNear{0, 40, 34}; // z in [-480, -400]
+    // z in [560, 640], parent z in [480, 640] or cx=40,cz=48 -> z in [640, 720] (parent [640, 800],
+    // 640 units from eye > 500 static reach, but 400 units from +240 lookahead < 500!).
+    const Archipelago::Piece prefetchedAhead{0, 40, 48};
+    const int prefetchedId = Archipelago::numberOf(prefetchedAhead);
+
+    // Without velocity lookahead, [640, 720] is beyond 500 units and not requested.
+    isles.choose(eye, holdsWide, noneComing, shown, dropped);
+    const bool unaskedWhenStill = std::find(isles.lastAsked().begin(), isles.lastAsked().end(),
+                                            prefetchedId) == isles.lastAsked().end();
+
+    // With velocity lookahead, [640, 720] is prefetched ahead of arrival, and
+    // ahead pieces strictly precede behind-velocity pieces at equal distance.
+    isles.choose(eye, holdsWide, noneComing, shown, dropped, Archipelago::kKeep, nullptr,
+                 &travelView);
+    const size_t aheadRank = rankOf(aheadNear);
+    const size_t behindRank = rankOf(behindNear);
+    const bool askedOnApproach = rankOf(prefetchedAhead) < isles.lastAsked().size();
+    expect(unaskedWhenStill && askedOnApproach && aheadRank < behindRank,
+           "velocity lookahead prefetches upcoming Level 0 chunks and orders them ahead of "
+           "trailing chunks");
+
+    Archipelago::Mesh prefetchedMesh;
+    prefetchedMesh.number = prefetchedId;
+    expect(!isles.current(prefetchedMesh, eye) && isles.current(prefetchedMesh, eye, &travelView),
+           "prefetched chunks ahead of velocity remain current during upload");
+
+    // Eviction hysteresis must protect prefetched chunks ahead of travel while
+    // still evicting far-behind chunks.
+    const Archipelago::Piece farBehind{0, 40, 30}; // z in [-800, -720]
+    const int farBehindId = Archipelago::numberOf(farBehind);
+    const std::vector<int> residents = {prefetchedId, farBehindId};
+    const auto holdsResidents = [&](int number) {
+        return number >= firstWide || number == prefetchedId || number == farBehindId;
+    };
+    isles.choose(eye, holdsResidents, noneComing, shown, dropped, Archipelago::kKeep, &residents,
+                 &travelView);
+    const bool keptAhead = std::find(dropped.begin(), dropped.end(), prefetchedId) == dropped.end();
+    const bool droppedBehind =
+        std::find(dropped.begin(), dropped.end(), farBehindId) != dropped.end();
+    expect(keptAhead && droppedBehind,
+           "resident eviction keeps lookahead chunks in front of travel and drops trailing ones");
+}
+
 // The weather's easing (SunLight::Weather, TrainView's and the Vulkan
 // preview's): the rain in 2 seconds, the ground wet in 6 and dry in 25, a
 // step at most half a second, the first none (no card).
@@ -999,6 +1447,7 @@ int main(int argc, char **argv)
     checkWeather();
     checkEra();
     checkBridges();
+    checkStreamingPriority();
     checkLandWaterMotion();
     checkMaterialCount();
 

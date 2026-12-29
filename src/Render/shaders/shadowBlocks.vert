@@ -11,14 +11,17 @@ layout(location = 3) in vec4 color;    // its alpha counts towards the cut-out
 layout(push_constant) uniform Light
 {
     mat4 clip;
+    vec4 tag; // .y: crossFade.glsl's pattern (only in the camera's own depth), or 0
 } light;
 
 layout(location = 0) out vec2 uv;
 layout(location = 1) out float alpha;
+layout(location = 2) flat out float pattern;
 
 void main()
 {
     gl_Position = light.clip * vec4(position, 1.0);
     uv = atlas;
     alpha = color.a;
+    pattern = light.tag.y;
 }

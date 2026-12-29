@@ -402,7 +402,9 @@ size_t FarLand::bytes() const
 
 BlockMesh::PackedChunk FarLand::mesh(int level, int cx, int cz) const
 {
-    Batches batches(LandTextures::TEXTURE_COUNT);
+    thread_local Batches batches(LandTextures::TEXTURE_COUNT);
+    for (std::vector<Vertex> &v : batches)
+        v.clear();
     const float size = kBlock * static_cast<float>(1 << level);
     const float corner = static_cast<float>(kFirstChunk) * kChunkSize;
     const Piece &own = piece(level, cx, cz);
@@ -483,9 +485,12 @@ BlockMesh::PackedChunk FarLand::mesh(int level, int cx, int cz) const
     BlockMesh::PackedChunk out;
     if (most < least)
         return out;
-    std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
-    for (size_t t = 0; t < numbers.size(); ++t)
-        numbers[t] = static_cast<unsigned int>(t);
+    static const std::vector<unsigned int> numbers = [] {
+        std::vector<unsigned int> all(LandTextures::TEXTURE_COUNT);
+        for (size_t t = 0; t < all.size(); ++t)
+            all[t] = static_cast<unsigned int>(t);
+        return all;
+    }();
     out.solid = BlockMesh::pack(batches, numbers, landMaterials());
     const float wide = sizeOf(level);
     out.lo[0] = corner + static_cast<float>(cx) * wide;

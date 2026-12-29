@@ -203,9 +203,47 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     {
         m_ridePieces = first;
     }
+    // How long a piece takes to give way to those that replace it: both are
+    // drawn meanwhile, each in the pixels the other leaves out (sun.frag).
+    static constexpr float kCrossFadeSeconds = 0.40f;
+    void setCrossFadeSeconds(float seconds)
+    {
+        m_crossFadeSeconds = seconds > 0.0f ? seconds : 0.0f;
+    }
     void setRegionGlow(const std::array<float, 7> &glow, float windows);
     void setMill(size_t index, float x, float y, float angle);
-    void showPieces(const std::vector<int> &numbers);
+    // The pieces that are to cover the map from now on, `dt` seconds after the
+    // last ones; kAtOnce: with nothing in between (a cut to another place, a
+    // test). Else those that differ change over kCrossFadeSeconds. Pieces on
+    // their way go there first: what was asked of them meanwhile follows then,
+    // or, when it is just what they came from, they turn back.
+    static constexpr float kAtOnce = -1.0f;
+    void showPieces(const std::vector<int> &numbers, float dt = kAtOnce);
+    // Drawn, perhaps in some of its pixels only: not to be let go of.
+    bool pieceShown(int number) const
+    {
+        return holdsPiece(number) && m_chunks[static_cast<size_t>(number)].shown;
+    }
+    // Of the two that change places the one that casts the shadows, is met by
+    // the rays and has its water drawn: the old one, then, half way, the new.
+    bool pieceCasts(int number) const
+    {
+        return pieceShown(number) && m_chunks[static_cast<size_t>(number)].casts;
+    }
+    // The share of its pixels it is drawn in.
+    float pieceFade(int number) const
+    {
+        return pieceShown(number) ? m_chunks[static_cast<size_t>(number)].fade : 0.0f;
+    }
+    int fadingPieceCount() const
+    {
+        return m_fadingCount;
+    }
+    // changes with every step of a change (for a picture that is averaged)
+    uint64_t fadeStamp() const
+    {
+        return m_fadeStamp;
+    }
     // Copies what putPiece() took: in the frame's commands, before anything
     // is drawn; or here and now, waiting for the card (while it loads).
     void recordCopies(VkCommandBuffer commands, int frame);
@@ -351,7 +389,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
       private:
         VulkanTerrain &m_terrain;
     };
-    void pushMaterial(VkCommandBuffer commands, float material, float &pushed) const;
+    void pushMaterial(VkCommandBuffer commands, float material, float fade, float &pushedMaterial,
+                      float &pushedFade) const;
     // Step 10l: the pipelines drawChunks() changes between, and which way
     // round the front of a face is for the pass's Vulkan clip space.
     struct Pipelines
@@ -361,6 +400,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         VkPipeline cutout = VK_NULL_HANDLE; // bound by begin(): with the discards
         VkPipeline solid = VK_NULL_HANDLE;  // none: the cut-out one for all
         VkFrontFace front = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        bool sunLit = true; // the sun's shaders, which know the pattern of a Fade
     };
     static VkFrontFace frontOf(const float clip[16]);
     // The chunks `glClip` sees, the blocks and then the plants; the
@@ -397,8 +437,32 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         // round its plants, where they are kept for rays (ADR 0037)
         float plantLo[3] = {}, plantHi[3] = {};
         bool sways = false; // some of them do
-        bool shown = true;  // (showPieces())
+        // showPieces(): drawn; one of those the map is covered with (not
+        // one that is leaving); see pieceCasts()
+        bool shown = true, covers = true, casts = true;
+        float fade = 1.0f; // see pieceFade()
+        // for the shader, 0 when all of it is drawn: 1 + the share of the
+        // pattern the leaving pieces keep, minus that for those that take
+        // the rest. Both of a pair have the very same number.
+        float pattern = 0.0f;
+        bool paired = false; // while changing: the rays can meet either level
     };
+    // Beside VulkanRays::Mask, what rays from the pixels of a piece that is
+    // changing places meet of the land: the pieces drawn in the same part of
+    // the pattern (pattern above 0, below 0), and all that are not changing.
+    // (crossFade.glsl's)
+    static constexpr uint32_t kRaysKept = 32, kRaysRest = 64;
+    // Pieces changing places over the same ground.
+    struct Fade
+    {
+        std::vector<int> from, to;
+        float left = 1.0f;   // the share of the pixels `from` still has
+        bool turned = false; // gone back half way: `from` has the other part of the pattern
+    };
+    static void settle(Chunk &chunk, bool shown);
+    void dress(const Fade &fade);
+    bool stillWhole(const Fade &fade) const;
+    bool traceable(const std::vector<int> &numbers) const;
     // a chunk's ranges, counted from `base` in the vertex buffer
     static Chunk chunkOf(const LandWorld::PackedChunk &packed, int base, int &longest);
     struct Draw
@@ -406,6 +470,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         unsigned int texture;
         int first, count;
         float material;
+        float pattern = 0.0f; // Chunk's
     };
 
     VulkanRenderer *m_renderer = nullptr;
@@ -546,13 +611,18 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     void copyBatch(VkCommandBuffer commands, VkBuffer staging);
     void dropStream(); // (with the card idle)
     bool m_streaming = false;
+    float m_crossFadeSeconds = kCrossFadeSeconds;
+    std::vector<Fade> m_fades;
+    int m_fadingCount = 0; // the pieces in them
+    uint64_t m_fadeStamp = 0;
     size_t m_streamUsed = 0;
     uint64_t m_streamVersion = 0;
     std::vector<Span> m_free;       // in order, none touching the next
     std::vector<Span> m_pieceSpans; // each piece's
     std::vector<int> m_holds;       // one-based index into m_residents, zero when absent
     std::vector<int> m_residents;
-    std::vector<int> m_selected; // indices into m_chunks, dense even in a sparse stream
+    std::vector<int> m_selected;        // indices into m_chunks, dense even in a sparse stream
+    std::vector<unsigned char> m_marks; // showPieces()'s, all 0 between two
     float m_glow[8] = {1, 1, 1, 1, 1, 1, 1, 0};
     // let go of, but frames in flight may still read them
     std::vector<Span> m_leaving[VulkanRenderer::kMaxFramesInFlight + 1];

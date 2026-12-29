@@ -37,6 +37,7 @@ layout(set = 1, binding = 0) uniform sampler2D picture;
 // the sun's data for this frame, set 2
 #define SUN_SET 2
 #include "sunData.glsl"
+#include "crossFade.glsl"
 // The two shadow maps, read with a comparison (VulkanSun's sampler):
 // texture(map, vec3(uv, depth)) is 1 where depth <= the map's, else 0,
 // blended between the four texels round uv.
@@ -765,7 +766,10 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     // black dots from nowhere. (All four pixels of a block alike, or they
     // would seem to disagree below.)
     float fades = fract(skyIgn(floor(gl_FragCoord.xy * 0.5)) + sun.headColour.w * 0.6180339887);
-    uint mask = kRaySolid | kRayMovers | kRaySeaLife;
+    // (one of two levels changing places meets its own, and the ride)
+    bool changing = abs(material) >= 16.0;
+    uint land = !changing ? kRaySolid : kRayRide | (material > 0.0 ? kRayKept : kRayRest);
+    uint mask = land | kRayMovers | kRaySeaLife;
     if (!sways && fades >= smoothstep(90.0, 160.0, far))
         mask |= kRayPlants;
     vec3 a, b;
@@ -778,8 +782,9 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     // rays still look for what they do not hold (the flowers, what moves), or
     // hold too coarsely (the ride's thin posts), which is quickly done: not
     // for the island, most of the cost. (Under water the light is bent, and
-    // comes another way than the maps were drawn.)
-    int says = asks && under <= 0.0 ? rayMapsSay(from, off, kSunSpread) : kMapsAsk;
+    // comes another way than the maps were drawn; and of two levels changing
+    // places they hold one.)
+    int says = asks && under <= 0.0 && !changing ? rayMapsSay(from, off, kSunSpread) : kMapsAsk;
     if (says == kMapsClear)
         mask = (mask & ~kRaySolid) | kRayRide;
     bool dark = says == kMapsDark || (says == kMapsShaded && rayBlocked(from, l, mask));
@@ -1002,6 +1007,7 @@ vec3 blinnPhong(vec3 albedo, vec3 n, vec3 l, vec3 v, float wet, float specScale)
 
 void main()
 {
+    float matValue = material;
     // (OpenGL's mirrored picture is clipped at the water by gl_ClipVertex: a
     // discard here would keep the card from testing the depth before the
     // shader. Vulkan's builds with no cut-out, SUN_OPAQUE, are clipped by the
@@ -1015,6 +1021,13 @@ void main()
     if (cut)
         discard;
 #endif
+    if (abs(material) >= 16.0) {
+        // One of two levels changing places (blocksSun.vert put both in here).
+        // Thrown away only after its texel is read, below: the pixels beside
+        // it need this one's place in the picture for the size of theirs.
+        matValue = (floor(abs(material)) - 16.0) * 0.25;
+        cut = cut || leftOut(sign(material) * (1.0 + fract(abs(material))), openGlPixel());
+    }
 #endif
 #endif
     vec3 n = normalize(worldNormal);
@@ -1045,7 +1058,7 @@ void main()
 
     // What it is made of (Materials.h), and how much of this texel is: an
     // ore's flecks, not the stone round them.
-    float matTag = sun.zenith.w > 0.5 ? material : 0.0;
+    float matTag = sun.zenith.w > 0.5 ? matValue : 0.0;
     int mat = int(floor(matTag + 0.05));
     float matMask = 0.0;
     vec4 mA = vec4(0.5, 0.0, 0.04, 0.0); // roughness, metallic, F0, clear coat

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include "LandBuild.h"
 #include "LandMesh.h"
@@ -139,9 +140,19 @@ Plot::Plot(const Extent &extent, int margin) : Extent(extent)
     RealmRails::samplesNear(static_cast<float>(x0) * kBlock, static_cast<float>(z0) * kBlock, side,
                             rails);
     columns_.resize(columns());
+    const std::vector<RealmRails::Sample> &allRails = RealmRails::samples();
+    std::vector<int> rowRails;
+    rowRails.reserve(rails.size());
     for (int bx = x0; bx < x1; ++bx)
+    {
+        const float cx = centerOf(bx);
+        rowRails.clear();
+        for (int idx : rails)
+            if (fabsf(allRails[static_cast<size_t>(idx)].x - cx) <= RealmRails::kNear)
+                rowRails.push_back(idx);
         for (int bz = z0; bz < z1; ++bz)
-            columns_[column(bx, bz)] = shape(centerOf(bx), centerOf(bz), rails);
+            columns_[column(bx, bz)] = shape(cx, centerOf(bz), rowRails);
+    }
 }
 
 float Plot::steep(int bx, int bz) const
@@ -264,6 +275,40 @@ OnRails railsBy(const std::vector<int> &rails, float x, float z)
         out.side = copysignf(sqrtf(best), out.side);
     return out;
 }
+
+struct OnRailsTable
+{
+    const Plot *plot = nullptr;
+    const OnRails *cells = nullptr;
+
+    explicit OnRailsTable(const Plot &p) : plot(&p)
+    {
+        if (p.rails.empty())
+            return;
+        thread_local std::vector<OnRails> scratch;
+        thread_local std::vector<int> rowRails;
+        scratch.resize(p.columns());
+        const std::vector<RealmRails::Sample> &allRails = RealmRails::samples();
+        rowRails.reserve(p.rails.size());
+        for (int bx = p.x0; bx < p.x1; ++bx)
+        {
+            const float cx = centerOf(bx);
+            rowRails.clear();
+            for (int idx : p.rails)
+                if (fabsf(allRails[static_cast<size_t>(idx)].x - cx) <= RealmRails::kNear)
+                    rowRails.push_back(idx);
+            for (int bz = p.z0; bz < p.z1; ++bz)
+                scratch[p.column(bx, bz)] =
+                    rowRails.empty() ? OnRails{} : railsBy(rowRails, cx, centerOf(bz));
+        }
+        cells = scratch.data();
+    }
+
+    OnRails at(int bx, int bz) const
+    {
+        return cells ? cells[plot->column(bx, bz)] : OnRails{};
+    }
+};
 
 int deckLayer(float y)
 {
@@ -393,15 +438,14 @@ void overgrow(Grid &g, const OnRails &on, float side, int bx, int bz, int deck, 
                 g.plant[g.index(bx, j, bz)] = VINES;
 }
 
-void oldRailway(Grid &g, const Plot &plot, uint32_t mask, bool old)
+void oldRailway(Grid &g, const Plot &plot, const OnRailsTable &onRails, uint32_t mask, bool old)
 {
     if (plot.rails.empty())
         return;
     for (int bx = g.x0; bx < g.x1; ++bx)
         for (int bz = g.z0; bz < g.z1; ++bz)
         {
-            const float x = centerOf(bx), z = centerOf(bz);
-            const OnRails on = railsBy(plot.rails, x, z);
+            const OnRails on = onRails.at(bx, bz);
             const float side = fabsf(on.side);
             if (side > 22.0f)
                 continue;
@@ -580,7 +624,8 @@ void putTree(Grid &g, const std::vector<Placed> &tree)
 constexpr float kThicket = 36.0f;
 
 template <class InTheWay>
-void plantWoods(Grid &g, const Plot &plot, const InTheWay &inTheWay, WorldEra era, uint32_t mask)
+void plantWoods(Grid &g, const Plot &plot, const OnRailsTable &onRails, const InTheWay &inTheWay,
+                WorldEra era, uint32_t mask)
 {
     const bool wild = era == WorldEra::Ruined;
     // the sites whose trees stay away
@@ -617,7 +662,7 @@ void plantWoods(Grid &g, const Plot &plot, const InTheWay &inTheWay, WorldEra er
                 // thickets of canes with clearings between them
                 const float thicket = valueNoise(x * 0.028f, z * 0.028f, 743u);
                 if (thicket > 0.42f && h % 5u < 2u && plot.steep(bx, bz) < 2.0f && open(x, z) &&
-                    fabsf(railsBy(plot.rails, x, z).side) > 9.0f && !inTheWay(x, centerOf(top), z))
+                    fabsf(onRails.at(bx, bz).side) > 9.0f && !inTheWay(x, centerOf(top), z))
                 {
                     const int tall = 7 + static_cast<int>((h >> 8) % 8u);
                     if (g.insideColumn(bx, bz) && g.get(bx, top, bz) == GRASS &&
@@ -670,7 +715,7 @@ void plantWoods(Grid &g, const Plot &plot, const InTheWay &inTheWay, WorldEra er
             float keeps = c.kind == Ground::Cherry ? 13.0f : 16.0f;
             if (wild && c.kind == Ground::Wheat)
                 rare = 70u;
-            const OnRails by = railsBy(plot.rails, x, z);
+            const OnRails by = onRails.at(bx, bz);
             if (wild && rare != 0u && fabsf(by.side) < kThicket)
             {
                 rare =
@@ -740,7 +785,7 @@ void plantWoods(Grid &g, const Plot &plot, const InTheWay &inTheWay, WorldEra er
             if (c.kind == Ground::Terrace && g.get(bx, top, bz) == GRASS)
             {
                 if ((bz % 3 + 3) % 3 == 0 && h % 9u != 0u && open(centerOf(bx), centerOf(bz)) &&
-                    fabsf(railsBy(plot.rails, centerOf(bx), centerOf(bz)).side) > 8.0f)
+                    fabsf(onRails.at(bx, bz).side) > 8.0f)
                     g.put(bx, top + 1, bz, LEAVES_OAK);
             }
             else if (h % 900u == 0u && (c.kind == Ground::Meadow || c.kind == Ground::Highland ||
@@ -1115,7 +1160,8 @@ std::shared_ptr<const Chunk> Land3D::make(int cx, int cz, uint32_t mask) const
                     g.level[at] = cell.level;
                 }
             }
-    oldRailway(g, plot, mask, era == WorldEra::Ruined);
+    const OnRailsTable onRails(plot);
+    oldRailway(g, plot, onRails, mask, era == WorldEra::Ruined);
     // the room of the player's own rails, before anything grows
     for (size_t i = 0; i + 2 < room.size(); i += 3)
     {
@@ -1163,7 +1209,7 @@ std::shared_ptr<const Chunk> Land3D::make(int cx, int cz, uint32_t mask) const
         return false;
     };
     if (trees)
-        plantWoods(g, plot, inTheWay, era, mask);
+        plantWoods(g, plot, onRails, inTheWay, era, mask);
 
     // only the layers with anything in them are kept
     auto chunk = std::make_shared<Chunk>();
@@ -1235,37 +1281,46 @@ BlockMesh::PackedChunk Land3D::mesh(int cx, int cz) const
     Grid g(extent);
     std::vector<Ground> kinds(g.columns(), Ground::Seabed);
     int lo[2] = {extent.x0, extent.z0};
-    for (int bx = extent.x0; bx < extent.x1; ++bx)
-        for (int bz = extent.z0; bz < extent.z1; ++bz)
+    const int xStarts[4] = {extent.x0, cx * kChunkBlocks, (cx + 1) * kChunkBlocks, extent.x1};
+    const int zStarts[4] = {extent.z0, cz * kChunkBlocks, (cz + 1) * kChunkBlocks, extent.z1};
+    for (int ax = 0; ax < 3; ++ax)
+        for (int az = 0; az < 3; ++az)
         {
-            const int ax = (bx - extent.x0 + kChunkBlocks - kLight) / kChunkBlocks;
-            const int az = (bz - extent.z0 + kChunkBlocks - kLight) / kChunkBlocks;
             const std::shared_ptr<const Chunk> &from = round[ax][az];
             if (!from)
                 continue;
-            const int x = bx - from->cx * kChunkBlocks, z = bz - from->cz * kChunkBlocks;
-            kinds[static_cast<size_t>(bx - lo[0]) * static_cast<size_t>(g.deep()) +
-                  static_cast<size_t>(bz - lo[1])] = from->kind[Chunk::column(x, z)];
-            for (int j = extent.y0; j <= extent.y1; ++j)
+            const int bz0 = zStarts[az], zCount = zStarts[az + 1] - bz0;
+            const int fromZ0 = bz0 - from->cz * kChunkBlocks;
+            const size_t bytes = static_cast<size_t>(zCount);
+            const int stoneEnd = (std::min)(extent.y1 + 1, from->low);
+            const int copyStart = (std::max)(extent.y0, from->low);
+            const int copyEnd = (std::min)(extent.y1 + 1, from->low + from->tall);
+            for (int bx = xStarts[ax]; bx < xStarts[ax + 1]; ++bx)
             {
-                if (j < from->low)
+                const int x = bx - from->cx * kChunkBlocks;
+                std::copy_n(&from->kind[Chunk::column(x, fromZ0)], bytes,
+                            &kinds[static_cast<size_t>(bx - lo[0]) * static_cast<size_t>(g.deep()) +
+                                   static_cast<size_t>(bz0 - lo[1])]);
+                for (int j = extent.y0; j < stoneEnd; ++j)
+                    std::memset(&g.block[g.index(bx, j, bz0)], STONE, bytes);
+                for (int j = copyStart; j < copyEnd; ++j)
                 {
-                    g.put(bx, j, bz, STONE);
-                    continue;
+                    const size_t cell = from->cell(x, j, fromZ0), to = g.index(bx, j, bz0);
+                    std::memcpy(&g.block[to], &from->block[cell], bytes);
+                    std::memcpy(&g.plant[to], &from->plant[cell], bytes);
+                    std::memcpy(&g.level[to], &from->level[cell], bytes);
                 }
-                if (j >= from->low + from->tall)
-                    break;
-                const size_t cell = from->cell(x, j, z), to = g.index(bx, j, bz);
-                g.block[to] = from->block[cell];
-                g.plant[to] = from->plant[cell];
-                g.level[to] = from->level[cell];
             }
         }
     spreadSky(g);
     growFlowers(g, kinds, lo);
     spreadGlow(g);
 
-    Batches solids(LandTextures::TEXTURE_COUNT), plants(solids), water(solids), glass(solids);
+    thread_local Batches solids(LandTextures::TEXTURE_COUNT), plants(LandTextures::TEXTURE_COUNT),
+        water(LandTextures::TEXTURE_COUNT), glass(LandTextures::TEXTURE_COUNT);
+    for (Batches *batch : {&solids, &plants, &water, &glass})
+        for (std::vector<Vertex> &v : *batch)
+            v.clear();
     int low = extent.y1 + 1, high = extent.y0 - 1;
     for (int bx = cx * kChunkBlocks; bx < (cx + 1) * kChunkBlocks; ++bx)
         for (int bz = cz * kChunkBlocks; bz < (cz + 1) * kChunkBlocks; ++bz)
@@ -1311,9 +1366,12 @@ BlockMesh::PackedChunk Land3D::mesh(int cx, int cz) const
     BlockMesh::PackedChunk out;
     if (high < low)
         return out;
-    std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
-    for (size_t t = 0; t < numbers.size(); ++t)
-        numbers[t] = static_cast<unsigned int>(t);
+    static const std::vector<unsigned int> numbers = [] {
+        std::vector<unsigned int> all(LandTextures::TEXTURE_COUNT);
+        for (size_t t = 0; t < all.size(); ++t)
+            all[t] = static_cast<unsigned int>(t);
+        return all;
+    }();
     out.solid = BlockMesh::pack(solids, numbers, landMaterials());
     out.plant = BlockMesh::pack(plants, numbers, landMaterials());
     out.water = BlockMesh::pack(water, numbers, landMaterials());

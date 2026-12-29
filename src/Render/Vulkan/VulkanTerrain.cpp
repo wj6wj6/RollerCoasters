@@ -29,6 +29,8 @@ namespace
 // Where the material's tag sits in the push constants: after the shadow
 // pass's matrix (blocksSun.vert's `layout(offset = 64)`)
 const uint32_t kMaterialOffset = 16 * sizeof(float);
+// (blocksSun.vert packs a pattern above the largest material's number)
+static_assert(Materials::Count <= 16);
 const uint32_t kGlowOffset = kMaterialOffset + 4 * sizeof(float);
 } // namespace
 
@@ -506,14 +508,24 @@ bool VulkanTerrain::upload(const std::vector<LandWorld::PackedChunk> &chunks, st
 //========================================================================
 namespace
 {
-// What one frame copies at most: the largest chunk of blocks is about 3 MB.
+// What one frame copies at most, of what is wanted at once (four large
+// children together); the rest a quarter of it a frame. The largest chunk of
+// blocks is about 3 MB.
 // (Whole quads: the rays' table of them goes beside, two words for each.)
-constexpr size_t kStagingVertices = (6u << 20) / sizeof(BlockMesh::PackedVertex) / 4 * 4;
+constexpr size_t kStagingVertices = (12u << 20) / sizeof(BlockMesh::PackedVertex) / 4 * 4;
 constexpr size_t kQuadBytes = 2 * sizeof(uint32_t);
 // The triangles whose shapes one frame builds, and how long they are kept
 // when no rays are asked for (a dive, or a setting tried out).
-constexpr uint32_t kBuiltTriangles = 250000;
+constexpr uint32_t kBuiltTriangles = 400000;
 constexpr int kKeptFrames = 120;
+
+// How much ground two boxes share (not counting an edge that only touches).
+float sharedGround(const float aLo[3], const float aHi[3], const float bLo[3], const float bHi[3])
+{
+    const float x = (std::min)(aHi[0], bHi[0]) - (std::max)(aLo[0], bLo[0]);
+    const float z = (std::min)(aHi[2], bHi[2]) - (std::max)(aLo[2], bLo[2]);
+    return x > 1.0f && z > 1.0f ? x * z : 0.0f;
+}
 
 // (Land3D::tagSails(): these turn in the vertex shader, and a shape stands
 // still: they are drawn, and left out of it)
@@ -603,8 +615,9 @@ bool VulkanTerrain::beginStream(size_t vertices, int pieces, int quads, std::str
     m_pieceRays.assign(static_cast<size_t>(pieces), PieceRays());
     m_holds.assign(static_cast<size_t>(pieces), 0);
     m_chunks.assign(static_cast<size_t>(pieces), Chunk());
+    m_marks.assign(static_cast<size_t>(pieces), 0);
     for (Chunk &chunk : m_chunks)
-        chunk.shown = false;
+        settle(chunk, false);
     return true;
 }
 
@@ -666,7 +679,7 @@ bool VulkanTerrain::putPiece(int number, const LandWorld::PackedChunk &chunk, bo
     size_t first = 0;
     // Pace live uploads at 3 MiB, but always allow one whole large piece.
     // Initial loading can use the entire staging buffer.
-    const size_t limit = pace && m_waiting ? kStagingVertices / 2 : kStagingVertices;
+    const size_t limit = pace && m_waiting ? kStagingVertices / 4 : kStagingVertices;
     if (count > kStagingVertices || m_waiting + count > limit || !takeSpan(count, first))
         return false;
     int longest = 0;
@@ -775,6 +788,11 @@ bool VulkanTerrain::putPiece(int number, const LandWorld::PackedChunk &chunk, bo
     base += static_cast<int>(chunk.water.memory.size());
     placeAll(made.glass, chunk.glass, base);
     made.shown = m_chunks[piece].shown;
+    made.covers = m_chunks[piece].covers;
+    made.casts = m_chunks[piece].casts;
+    made.fade = m_chunks[piece].fade;
+    made.pattern = m_chunks[piece].pattern;
+    made.paired = m_chunks[piece].paired;
     dropPiece(number);
     if (placed > 0)
         m_copies.push_back({m_waiting * sizeof(BlockMesh::PackedVertex),
@@ -804,7 +822,7 @@ void VulkanTerrain::dropPiece(int number)
     m_leaving[m_leavingNow].push_back(m_pieceSpans[piece]);
     const bool shown = m_chunks[piece].shown;
     m_chunks[piece] = Chunk();
-    m_chunks[piece].shown = false;
+    settle(m_chunks[piece], false);
     m_pieceSpans[piece] = Span();
     if (m_pieceRays[piece].built)
     {
@@ -840,29 +858,225 @@ void VulkanTerrain::setMill(size_t index, float x, float y, float angle)
     mill[3] = sinf(angle);
 }
 
-void VulkanTerrain::showPieces(const std::vector<int> &numbers)
+//************************************************************************
+//
+// * Which pieces are drawn, and how one gives way to another
+//========================================================================
+void VulkanTerrain::settle(Chunk &chunk, bool shown)
 {
-    // Visit only the last and next cuts through the tree, not every
-    // possible piece in the world for every pass.
-    const size_t before = m_selected.size();
-    size_t added = 0;
-    for (int number : numbers)
-        if (holdsPiece(number) && !m_chunks[static_cast<size_t>(number)].shown)
-            ++added;
-    for (int number : m_selected)
-        m_chunks[static_cast<size_t>(number)].shown = false;
-    m_selected.clear();
-    for (int number : numbers)
-    {
-        Chunk &chunk = m_chunks[static_cast<size_t>(number)];
-        if (holdsPiece(number) && !chunk.shown)
+    chunk.shown = chunk.covers = chunk.casts = shown;
+    chunk.fade = shown ? 1.0f : 0.0f;
+    chunk.pattern = 0.0f;
+}
+
+// What a change's pieces look like as far as it has come.
+void VulkanTerrain::dress(const Fade &fade)
+{
+    // In the pattern's own steps of a sixteenth, which lie between the
+    // shader's thresholds: no rounding (each layer has its material added to
+    // the number, blocksSun.vert) can leave a pixel to both or to neither.
+    const float share = std::round((fade.turned ? 1.0f - fade.left : fade.left) * 16.0f) / 16.0f;
+    const float pattern = 1.0f + (std::min)(share, 0.99f); // (all of it: over every threshold)
+    const bool ready = traceable(fade.to);
+    const bool old = fade.left > 0.5f || !ready;
+    const bool paired = ready && traceable(fade.from);
+    for (const bool leaving : {true, false})
+        for (int number : leaving ? fade.from : fade.to)
         {
+            Chunk &chunk = m_chunks[static_cast<size_t>(number)];
             chunk.shown = true;
-            m_selected.push_back(number);
+            chunk.covers = !leaving;
+            chunk.casts = leaving == old;
+            chunk.paired = paired;
+            chunk.fade = leaving ? fade.left : 1.0f - fade.left;
+            chunk.pattern = leaving == fade.turned ? -pattern : pattern;
+        }
+}
+
+// None of them let go of meanwhile (too little room, or out of date).
+bool VulkanTerrain::stillWhole(const Fade &fade) const
+{
+    const auto here = [this](int number) { return holdsPiece(number); };
+    return std::all_of(fade.from.begin(), fade.from.end(), here) &&
+           std::all_of(fade.to.begin(), fade.to.end(), here);
+}
+
+// Whether the rays, where there are any, would meet these pieces.
+bool VulkanTerrain::traceable(const std::vector<int> &numbers) const
+{
+    return !m_raysMade || !m_raysCaughtUp ||
+           std::all_of(numbers.begin(), numbers.end(), [this](int number) {
+               const PieceRays &rays = m_pieceRays[static_cast<size_t>(number)];
+               return rays.built || rays.opaque + rays.cutout == 0;
+           });
+}
+
+void VulkanTerrain::showPieces(const std::vector<int> &numbers, float dt)
+{
+    // Only the last and the next pieces are visited, not every possible one.
+    enum : unsigned char
+    {
+        Next = 1, // among `numbers`
+        Cast = 2, // cast the shadows until now
+        Kept = 4  // in the new m_selected
+    };
+    const auto at = [this](int number) -> Chunk & { return m_chunks[static_cast<size_t>(number)]; };
+    const auto mark = [this](int number) -> unsigned char & {
+        return m_marks[static_cast<size_t>(number)];
+    };
+    m_marks.resize(m_chunks.size(), 0);
+    std::vector<int> next;
+    next.reserve(numbers.size());
+    for (int number : numbers)
+        if (holdsPiece(number) && !(mark(number) & Next))
+        {
+            mark(number) |= Next;
+            next.push_back(number);
+        }
+    for (int number : m_selected)
+        if (at(number).casts)
+            mark(number) |= Cast;
+    const bool faded = !m_fades.empty();
+
+    if (dt < 0.0f || m_selected.empty() || m_crossFadeSeconds <= 0.0f)
+    {
+        m_fades.clear();
+        for (int number : m_selected)
+            settle(at(number), false);
+        for (int number : next)
+            settle(at(number), true);
+    }
+    else
+    {
+        const float step = dt / m_crossFadeSeconds;
+        const auto finish = [&](const Fade &fade) {
+            for (int number : fade.from)
+                settle(at(number), false);
+            for (int number : fade.to)
+                settle(at(number), holdsPiece(number));
+        };
+        const auto wanted = [&](int number) { return (mark(number) & Next) != 0; };
+        for (size_t i = 0; i < m_fades.size();)
+        {
+            Fade &fade = m_fades[i];
+            const bool whole = stillWhole(fade);
+            // (the train reverses, the eye comes back over the edge)
+            if (whole && std::all_of(fade.from.begin(), fade.from.end(), wanted) &&
+                std::none_of(fade.to.begin(), fade.to.end(), wanted))
+            {
+                fade.from.swap(fade.to);
+                fade.left = 1.0f - fade.left;
+                fade.turned = !fade.turned;
+            }
+            fade.left -= step;
+            if (whole && fade.left > 1e-4f)
+            {
+                dress(fade);
+                ++i;
+                continue;
+            }
+            finish(fade);
+            if (&fade != &m_fades.back())
+                fade = std::move(m_fades.back());
+            m_fades.pop_back();
+        }
+
+        // What is still not as asked for, put together by the ground it shares
+        // (the numbers do not say which piece lies in which). The ride's own
+        // pieces lie over the others and replace none.
+        std::vector<int> changes;
+        for (int number : m_selected)
+            if (at(number).covers && !(mark(number) & Next))
+            {
+                if (number >= m_ridePieces)
+                    settle(at(number), false);
+                else
+                    changes.push_back(number);
+            }
+        const size_t leaving = changes.size();
+        for (int number : next)
+            if (!at(number).covers)
+            {
+                if (number >= m_ridePieces)
+                    settle(at(number), true);
+                else
+                    changes.push_back(number);
+            }
+        std::vector<size_t> group(changes.size());
+        std::vector<float> under(changes.size(), 0.0f); // the ground another one covers now
+        for (size_t i = 0; i < group.size(); ++i)
+            group[i] = i;
+        const auto rootOf = [&group](size_t i) {
+            while (group[i] != i)
+                i = group[i] = group[group[i]];
+            return i;
+        };
+        for (size_t i = leaving; i < changes.size(); ++i)
+            for (size_t j = 0; j < leaving; ++j)
+            {
+                const Chunk &in = at(changes[i]), &out = at(changes[j]);
+                const float shared = sharedGround(in.lo, in.hi, out.lo, out.hi);
+                if (shared <= 0.0f)
+                    continue;
+                under[i] += shared;
+                group[rootOf(i)] = rootOf(j);
+            }
+        std::vector<Fade> starting(changes.size());
+        std::vector<char> how(changes.size(), 0); // 1: at once, 2: not yet
+        for (size_t i = 0; i < changes.size(); ++i)
+        {
+            const Chunk &chunk = at(changes[i]);
+            const size_t root = rootOf(i);
+            (i < leaving ? starting[root].from : starting[root].to).push_back(changes[i]);
+            if (chunk.shown && chunk.pattern != 0.0f)
+                how[root] = 2;
+            // Bare ground (a piece out of date was let go of): nothing there
+            // to give way, and in part of its pixels one would see through.
+            const float ground = (chunk.hi[0] - chunk.lo[0]) * (chunk.hi[2] - chunk.lo[2]);
+            if (i >= leaving && under[i] < 0.99f * ground && how[root] == 0)
+                how[root] = 1;
+        }
+        for (size_t i = 0; i < starting.size(); ++i)
+        {
+            Fade &fade = starting[i];
+            if (how[i] == 2 || (fade.from.empty() && fade.to.empty()))
+                continue;
+            fade.left = 1.0f - step;
+            if (how[i] == 1 || fade.left <= 1e-4f)
+            {
+                finish(fade);
+                continue;
+            }
+            dress(fade);
+            m_fades.push_back(std::move(fade));
         }
     }
-    if (added || before != m_selected.size())
+
+    std::vector<int> selected;
+    selected.reserve(next.size() + m_selected.size());
+    bool casts = false; // others than until now
+    for (const std::vector<int> *from : {&next, &m_selected})
+        for (int number : *from)
+        {
+            const Chunk &chunk = at(number);
+            if (mark(number) & Kept)
+                continue;
+            mark(number) |= Kept;
+            casts = casts || chunk.casts != ((mark(number) & Cast) != 0);
+            if (chunk.shown)
+                selected.push_back(number);
+        }
+    for (const std::vector<int> *from : {&next, &m_selected})
+        for (int number : *from)
+            mark(number) = 0;
+    m_selected = std::move(selected);
+    m_fadingCount = 0;
+    for (const Fade &fade : m_fades)
+        m_fadingCount += static_cast<int>(fade.from.size() + fade.to.size());
+    if (casts)
         ++m_streamVersion;
+    if (casts || faded || !m_fades.empty())
+        ++m_fadeStamp;
 }
 
 void VulkanTerrain::copyBatch(VkCommandBuffer commands, VkBuffer staging)
@@ -953,6 +1167,9 @@ void VulkanTerrain::dropStream()
     m_streaming = false;
     m_pieceRays.clear();
     m_selected.clear();
+    m_fades.clear();
+    m_fadingCount = 0;
+    m_marks.clear();
     m_streamUsed = 0;
     m_free.clear();
     m_pieceSpans.clear();
@@ -1331,14 +1548,22 @@ void VulkanTerrain::addStreamRays(VulkanRays &rays, VkCommandBuffer commands)
     m_plantPieces.clear();
     for (int number : m_selected)
     {
+        // Of two that change places the rays meet one, or both would shade each
+        // other; but those from the pixels of either meet that one, or the
+        // half in the pixels of the other would lie in the shadow of ground
+        // that is not drawn there, and change all at once half way.
+        const Chunk &chunk = m_chunks[static_cast<size_t>(number)];
         const PieceRays &piece = m_pieceRays[static_cast<size_t>(number)];
-        if (piece.built)
+        const uint32_t halves = chunk.pattern == 0.0f || !chunk.paired ? kRaysKept | kRaysRest
+                                : chunk.pattern > 0.0f                 ? kRaysKept
+                                                                       : kRaysRest;
+        const bool met = chunk.casts || (chunk.pattern != 0.0f && chunk.paired);
+        if (piece.built && met)
         {
             VulkanRays::Object object = m_blockObject;
             object.quads =
                 m_streamQuadAddress + static_cast<VkDeviceSize>(piece.first) * kQuadBytes;
             object.cutoutQuad = piece.opaque;
-            const Chunk &chunk = m_chunks[static_cast<size_t>(number)];
             float away = 0.0f;
             for (int k = 0; k < 3; ++k)
             {
@@ -1347,12 +1572,12 @@ void VulkanTerrain::addStreamRays(VulkanRays &rays, VkCommandBuffer commands)
                 away += off * off;
             }
             rays.add(m_store->shape(number),
-                     VulkanRays::kSolid | (number >= m_ridePieces ? VulkanRays::kRide : 0u), object,
-                     away > kHolesSeen * kHolesSeen);
+                     (chunk.casts ? VulkanRays::kSolid : 0u) | halves |
+                         (number >= m_ridePieces ? VulkanRays::kRide : 0u),
+                     object, away > kHolesSeen * kHolesSeen);
         }
-        if (piece.plantCount > 0)
+        if (piece.plantCount > 0 && chunk.casts)
         {
-            const Chunk &chunk = m_chunks[static_cast<size_t>(number)];
             VulkanPlantRays::Piece plants;
             plants.number = number;
             plants.stamp = piece.stamp;
@@ -1597,6 +1822,7 @@ void VulkanTerrain::record(VkCommandBuffer commands, int frame, VkExtent2D exten
     pipelines.cutout = sunLit ? m_sunPipeline : m_pipeline;
     pipelines.solid = sunLit ? m_sunSolidPipeline : m_solidPipeline;
     pipelines.front = frontOf(m_next.viewProjection);
+    pipelines.sunLit = sunLit;
     drawChunks(commands, m_glViewProjection, pipelines);
 }
 
@@ -1750,15 +1976,18 @@ bool VulkanTerrain::gatherSeeThrough(const float glClip[16], bool withWater)
 {
     const Frustum view(glClip);
     m_draws.clear();
+    const bool patterns = m_sun && m_sun->on(); // (the fixed lights' shader knows none)
     for (int number : m_selected)
         if (const Chunk &chunk = m_chunks[static_cast<size_t>(number)];
-            chunk.shown && view.sees(chunk.lo, chunk.hi))
+            chunk.shown && (patterns || chunk.casts) && view.sees(chunk.lo, chunk.hi))
         {
+            const float fade = patterns ? chunk.pattern : 0.0f;
             if (withWater)
                 for (const Range &range : chunk.water)
-                    m_draws.push_back({range.texture, range.first, range.count, range.material});
+                    m_draws.push_back(
+                        {range.texture, range.first, range.count, range.material, fade});
             for (const Range &range : chunk.glass)
-                m_draws.push_back({range.texture, range.first, range.count, range.material});
+                m_draws.push_back({range.texture, range.first, range.count, range.material, fade});
         }
     // sorted by texture as drawChunks' (BlockMesh::Arena::draw's order)
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
@@ -1791,7 +2020,7 @@ int VulkanTerrain::replaySeeThrough(VkCommandBuffer commands)
 {
     int draws = 0;
     unsigned int bound = ~0u;
-    float pushed = -1.0f;
+    float pushedMaterial = -1.0f, pushedFade = 0.0f;
     for (const Draw &draw : m_draws)
     {
         if (draw.texture >= m_textures.size())
@@ -1802,7 +2031,7 @@ int VulkanTerrain::replaySeeThrough(VkCommandBuffer commands)
                                     1, &m_textures[draw.texture].set, 0, nullptr);
             bound = draw.texture;
         }
-        pushMaterial(commands, draw.material, pushed);
+        pushMaterial(commands, draw.material, draw.pattern, pushedMaterial, pushedFade);
         vkCmdDrawIndexed(commands, static_cast<uint32_t>(draw.count / 4 * 6), 1, 0, draw.first, 0);
         ++draws;
     }
@@ -1811,16 +2040,19 @@ int VulkanTerrain::replaySeeThrough(VkCommandBuffer commands)
 
 // Step 10c: what the next draws are made of (blocksSun.vert hands it to
 // sun.frag), pushed only when it changes: a texture's ranges all carry its
-// one material (LandWorld's landMaterials()), so about once a texture.
-// `pushed` starts as -1, which no tag is: the first draw always pushes.
-void VulkanTerrain::pushMaterial(VkCommandBuffer commands, float material, float &pushed) const
+// one material (LandWorld's landMaterials()), so about once a texture; and the
+// pattern of those that change places (Chunk::pattern), else 0.
+// `pushedMaterial` starts as -1, which no tag is: the first draw always pushes.
+void VulkanTerrain::pushMaterial(VkCommandBuffer commands, float material, float fade,
+                                 float &pushedMaterial, float &pushedFade) const
 {
-    if (!m_sun || material == pushed)
+    if (!m_sun || (material == pushedMaterial && fade == pushedFade))
         return; // (without the sun the layout has no push constants)
-    const float tag[4] = {material, 0.0f, 0.0f, 0.0f};
+    const float tag[4] = {material, fade, 0.0f, 0.0f};
     vkCmdPushConstants(commands, m_sets.layout(), VK_SHADER_STAGE_VERTEX_BIT, kMaterialOffset,
                        sizeof(tag), tag);
-    pushed = material;
+    pushedMaterial = material;
+    pushedFade = fade;
 }
 
 bool VulkanTerrain::hasLandWater(const float glClip[16]) const
@@ -1830,7 +2062,7 @@ bool VulkanTerrain::hasLandWater(const float glClip[16]) const
     const Frustum view(glClip);
     for (int number : m_selected)
         if (const Chunk &chunk = m_chunks[static_cast<size_t>(number)];
-            chunk.shown && !chunk.water.empty() && view.sees(chunk.waterLo, chunk.waterHi))
+            chunk.casts && !chunk.water.empty() && view.sees(chunk.waterLo, chunk.waterHi))
             return true;
     return false;
 }
@@ -1841,7 +2073,7 @@ bool VulkanTerrain::roundLandWater(const float eye[3]) const
         return false;
     for (int number : m_selected)
         if (const Chunk &chunk = m_chunks[static_cast<size_t>(number)];
-            chunk.shown && !chunk.water.empty() &&
+            chunk.casts && !chunk.water.empty() &&
             BlockMesh::maybeInWater(eye, chunk.waterLo, chunk.waterHi))
             return true;
     return false;
@@ -1859,7 +2091,7 @@ int VulkanTerrain::recordLandWater(VkCommandBuffer commands, const float glClip[
     m_draws.clear();
     for (int number : m_selected)
         if (const Chunk &chunk = m_chunks[static_cast<size_t>(number)];
-            chunk.shown && !chunk.water.empty() && view.sees(chunk.waterLo, chunk.waterHi))
+            chunk.casts && !chunk.water.empty() && view.sees(chunk.waterLo, chunk.waterHi))
             for (const Range &range : chunk.water)
                 m_draws.push_back({range.texture, range.first, range.count, range.material});
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
@@ -1932,8 +2164,8 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16],
     m_visible.clear();
     for (int number : m_selected)
         if (const Chunk &chunk = m_chunks[static_cast<size_t>(number)];
-            chunk.shown && (!m_streaming || chunk.hi[1] >= pipelines.clipBelowY) &&
-            view.sees(chunk.lo, chunk.hi))
+            chunk.shown && (pipelines.sunLit || chunk.casts) &&
+            (!m_streaming || chunk.hi[1] >= pipelines.clipBelowY) && view.sees(chunk.lo, chunk.hi))
             m_visible.push_back(&chunk);
     m_chunksDrawn = static_cast<int>(m_visible.size());
     VkPipeline pipeline = pipelines.cutout; // begin() bound it
@@ -1941,35 +2173,42 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16],
     {
         m_draws.clear();
         for (const Chunk *chunk : m_visible)
+        {
+            const float fade = pipelines.sunLit ? chunk->pattern : 0.0f;
             for (const Range &range : pass == 0 ? chunk->solid : chunk->plant)
                 if (!m_streaming ||
                     (range.hi[1] >= pipelines.clipBelowY && view.sees(range.lo, range.hi)))
-                    m_draws.push_back({range.texture, range.first, range.count, range.material});
+                    m_draws.push_back(
+                        {range.texture, range.first, range.count, range.material, fade});
+        }
         std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
-            return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
+            if (a.texture != b.texture)
+                return a.texture < b.texture;
+            if ((a.pattern != 0.0f) != (b.pattern != 0.0f))
+                return a.pattern == 0.0f;
+            return a.first < b.first;
         });
         unsigned int bound = ~0u;
-        float pushed = -1.0f;
+        float pushedMaterial = -1.0f, pushedFade = 0.0f;
         for (const Draw &draw : m_draws)
         {
             if (draw.texture >= m_textures.size())
                 continue;
+            // Step 10l: settled blocks of a texture with no cut-out use the
+            // solid pipeline (Early-Z, backs culled); cross-fading draws and
+            // plants use the cut-out pipeline for screen-door Bayer discard.
+            const bool solid = pass == 0 && m_solid[draw.texture] && draw.pattern == 0.0f;
+            const VkPipeline want =
+                solid && pipelines.solid != VK_NULL_HANDLE ? pipelines.solid : pipelines.cutout;
+            if (want != pipeline)
+            {
+                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, want);
+                if (want == pipelines.solid && m_cullSolidBacks) // (its dynamic state)
+                    vkCmdSetFrontFace(commands, pipelines.front);
+                pipeline = want;
+            }
             if (draw.texture != bound)
             {
-                // Step 10l: a block of a texture with no cut-out with the
-                // solid pipeline, as BlockMesh::Arena::draw() swaps in
-                // kOpaque and culls; the plants (pass 1) with the cut-out
-                // one. The sets and push constants stay: one layout.
-                const bool solid = pass == 0 && m_solid[draw.texture];
-                const VkPipeline want =
-                    solid && pipelines.solid != VK_NULL_HANDLE ? pipelines.solid : pipelines.cutout;
-                if (want != pipeline)
-                {
-                    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, want);
-                    if (want == pipelines.solid && m_cullSolidBacks) // (its dynamic state)
-                        vkCmdSetFrontFace(commands, pipelines.front);
-                    pipeline = want;
-                }
                 const auto &picture = m_textures[draw.texture];
                 const VkDescriptorSet set =
                     m_samplers[draw.texture] == &m_clamp
@@ -1980,7 +2219,7 @@ void VulkanTerrain::drawChunks(VkCommandBuffer commands, const float glClip[16],
                                         1, 1, &set, 0, nullptr);
                 bound = draw.texture;
             }
-            pushMaterial(commands, draw.material, pushed);
+            pushMaterial(commands, draw.material, draw.pattern, pushedMaterial, pushedFade);
             if (draw.material > 0.0f)
                 ++m_materialDraws;
             // 6 indices for each 4 vertices, read from index 0, each one
@@ -2025,8 +2264,10 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
     for (int number : m_selected)
     {
         const Chunk &chunk = m_chunks[static_cast<size_t>(number)];
-        if (!chunk.shown || !light.sees(chunk.lo, chunk.hi))
+        // (the camera's own depth, for its rays, is of what the camera sees)
+        if (!(pass.camera ? chunk.shown : chunk.casts) || !light.sees(chunk.lo, chunk.hi))
             continue;
+        const float fade = pass.camera ? chunk.pattern : 0.0f;
         int first = 0, count = 0;
         const auto flush = [&] {
             if (!count)
@@ -2048,7 +2289,7 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
                 count += range.count;
             }
             else
-                m_draws.push_back({range.texture, range.first, range.count, range.material});
+                m_draws.push_back({range.texture, range.first, range.count, range.material, fade});
         }
         flush();
     }
@@ -2058,24 +2299,28 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
         return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
     });
     unsigned int bound = ~0u;
+    float pushedMaterial = -1.0f, pushedFade = 0.0f;
+    pushMaterial(commands, 0.0f, 0.0f, pushedMaterial, pushedFade); // (the material is not read)
     const bool cull = pass.camera && m_depthSolidPipeline != VK_NULL_HANDLE;
     VkPipeline pipeline = m_shadowPipeline;
     for (const Draw &draw : m_draws)
     {
         if (draw.texture >= m_textures.size())
             continue;
+        // (as drawChunks() swaps them)
+        const VkPipeline want = cull && m_solid[draw.texture] && draw.pattern == 0.0f
+                                    ? m_depthSolidPipeline
+                                    : m_shadowPipeline;
+        if (want != pipeline)
+        {
+            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, want);
+            if (want == m_depthSolidPipeline)
+                vkCmdSetFrontFace(commands, frontOf(pass.clip));
+            pipeline = want;
+        }
+        pushMaterial(commands, 0.0f, draw.pattern, pushedMaterial, pushedFade);
         if (draw.texture != bound)
         {
-            // (as drawChunks() swaps them)
-            const VkPipeline want =
-                cull && m_solid[draw.texture] ? m_depthSolidPipeline : m_shadowPipeline;
-            if (want != pipeline)
-            {
-                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, want);
-                if (want == m_depthSolidPipeline)
-                    vkCmdSetFrontFace(commands, frontOf(pass.clip));
-                pipeline = want;
-            }
             vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(), 1,
                                     1, &m_textures[draw.texture].set, 0, nullptr);
             bound = draw.texture;
