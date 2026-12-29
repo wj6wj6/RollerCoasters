@@ -84,6 +84,9 @@ flowchart LR
     Dive -->|相機相對水面高度| Lens[SeaUniforms / 合成時折射場景與光暈]
     Score -->|elapsedAt 換算事件時刻| Pace
     SparksOpening -->|tourShell 提供每發煙火的綻放時刻| Score
+    Window -->|J 或 L 依播放時間前後移動五秒| Pace
+    Window -->|跳轉或 K 恢復後依新位置清空舊緩衝| AudioSeek[TourAudio / Player]
+    Pace -->|elapsedAt 對應畫面時間| AudioSeek
     Pace -->|反查演出位置| Show[TourShow / 弧長查表、演出事件、日照與視角]
     Story[TourStory / 帶路的光、顏色、字幕] -->|得到顏色、熄滅與亮起的時刻| Score
     Show -->|到站後四秒| Curtain[TrainWindow / 海灣淡出與五色片尾]
