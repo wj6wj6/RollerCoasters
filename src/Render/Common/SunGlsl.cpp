@@ -283,7 +283,11 @@ void main()
     // wet in streaks where the water runs down them.
     float exposure = smoothstep(0.5, 0.95, vExtra.w);
     float wet = 0.0;
-    if (vWorldPos.y > uWaterLevel) {
+    bool dry = false;
+#ifdef VULKAN
+    dry = inTunnel(vWorldPos);
+#endif
+    if (!dry && vWorldPos.y > uWaterLevel) {
         float shore = 1.0 - smoothstep(0.2, 1.8, vWorldPos.y - uWaterLevel);
         float rain = uWetness * exposure * (0.6 + 0.4 * max(n.y, 0.0));
         if (abs(n.y) < 0.5) {
@@ -297,7 +301,7 @@ void main()
 
     vec3 l = normalize(uLightDir);
     float submerge = 0.0;
-    if (vWorldPos.y < uWaterLevel)
+    if (!dry && vWorldPos.y < uWaterLevel)
         submerge = smoothstep(0.0, 0.9, uWaterLevel - vWorldPos.y);
     float shadow = 1.0;
     // (under water the edge only a little softer, for the light the water
@@ -338,7 +342,7 @@ void main()
     vec3 skyAmbient = uSkyAmbient * vExtra.w;
     vec3 groundAmbient = uGroundAmbient * vExtra.w;
     vec3 waterFill = vec3(0.0);
-    if (vWorldPos.y < uWaterLevel) {
+    if (!dry && vWorldPos.y < uWaterLevel) {
         // Under water sunlight bends steeper (Snell), loses red first and
         // focuses into moving coloured caustics. Transition softly near the
         // surface, tone caustics down on vertical walls so they do not stretch
@@ -448,6 +452,9 @@ const char *const kMainLight = R"GLSL(
     ambient = tracedAmbient(ambient, shadeCool); // (or as rays found it, ADR 0037)
 #endif
 
+    // Warm bounce from the lamps along the covered line.
+    if (dry)
+        ambient += vec3(0.16, 0.095, 0.045);
     vec3 color = albedo * (ambient + waterFill * max(dot(n, lightVec), 0.0));
     float specScale = mix(foliage ? 0.15 : 1.0, 0.25, submerge);
     color += blinnPhong(albedo, n, lightVec, v, wet, specScale) * light;
@@ -1178,6 +1185,7 @@ std::string port(std::string &error)
         parts += part;
     parts += "\n#include \"materialOptics.glsl\"\n";
     parts += kMaterialLightingGlsl;
+    parts += SeaGlsl::replaceWord(SeaGlsl::kTunnel, "uTunnel", "sun.tunnel");
     return "#version 460\n" + std::string(kVulkanNote) + materialCount() + kVulkanHead +
            SeaGlsl::precise(parts) + kVulkanRays + SeaGlsl::precise(shared);
 }

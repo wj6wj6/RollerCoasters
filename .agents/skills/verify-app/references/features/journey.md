@@ -66,4 +66,5 @@
 - 第一次進這個世界要多等幾秒算遠處的地，之後讀 `data/saves/realm.world`。
 - `--journey` 跳到後面再截圖時，頭幾幀附近的小塊還沒載入，會看到沒挖開的簡化版（鏡頭埋在樹葉或土裡）。加 `--frames 90` 再看。
 - `--screenshot` 的時間是停住的，剛亮的放大效果只在那一瞬間看得到。
-- 在玻璃隧道裡（`--test-steps tunnel-inside`）看得到水與焦散：管子裡走得動、不用游，但海的畫法還不知道它是乾的。
+- `smoke -Only dry`：`dry-mouth` 看昔日入口的海面不能橫切車廂與鐵軌，`dry-window`、`dry-ruins` 和 `dry-hall` 看管內及大廳的車燈、鐵拱與月台，沒有藍霧、漂浮微粒或海床光紋，窗外仍有水色。第一人稱與跟車鏡頭都看一次。
+- `dry-opening` 是荒廢時代剩下的斷口，位在深水，跟車鏡頭在管外，應有水色。另看 `journey-test-dive` 的微粒與海床。想看真正穿過海面的入口要用 `past,tunnel-mouth`。

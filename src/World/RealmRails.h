@@ -173,6 +173,7 @@ bool railsBetween(int line, int from, int to, Network network);
 // How much of all the rails there still is, 0 to 1.
 float share(Network network);
 
+constexpr float kHallLong = 47.0f, kHallWide = 22.0f;
 // Is it dry at (x, y, z), below the sea? In the glass tube on its bed, where
 // `network` has it, and in the hall of the Sunken Beach: to the very block
 // (RealmLand.cpp, RealmSites.cpp build them so).

@@ -74,6 +74,7 @@
 #pragma once
 
 #include "Materials.h"
+#include "SeaPlan.h"
 #include "SunLight.h"
 #include "VulkanRayLight.h"
 #include "VulkanRays.h"
@@ -477,6 +478,7 @@ class VulkanSun final : public VulkanRenderer::Overlay
         // Step 10n: the clouds' map: x and z of its corner, 1 / its reach;
         // w: 1 while it holds this frame's
         float cloudArea[4];
+        SeaPlan::Tunnel tunnel;
     };
     // What differs between the passes.
     struct PassInput

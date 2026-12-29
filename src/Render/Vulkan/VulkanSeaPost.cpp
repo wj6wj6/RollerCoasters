@@ -152,7 +152,8 @@ void VulkanSea::fillPost(int frame, const SeaUniforms::Frame &scene)
         SeaPlan::wetWanted(weather.wetness, m_underwater, SeaPlan::orthographic(m_projection));
     // the rain's streaks (step 9c; drawRain), drawn after the water on land
     m_rainWanted =
-        SeaPlan::rainWanted(weather.rain, m_underwater, SeaPlan::orthographic(m_projection))
+        SeaPlan::rainWanted(weather.rain, m_underwater || scene.dryEye,
+                            SeaPlan::orthographic(m_projection))
             ? RenderPlan::particleCount(SeaPlan::rainStreaks(weather.rain), m_particlesPlan)
             : 0;
     if (m_rainWanted > 0)

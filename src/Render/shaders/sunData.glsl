@@ -36,4 +36,5 @@ layout(set = SUN_SET, binding = 0) uniform Sun
     // and z of its corner, 1 / how far it reaches; .w: 1 while it holds
     // this frame's
     vec4 cloudArea;
+    vec4 tunnel[66]; // SeaPlan::Tunnel, zero outside the archipelago
 } sun;
