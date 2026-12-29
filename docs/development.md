@@ -51,6 +51,7 @@ pwsh -File scripts/check.ps1 -Stage all -Compiler clang -Config Release
 
 `all` 依序執行格式、repository 規範與腳本語法、MSVC 靜態分析、一般編譯、CTest、安裝與已安裝程式的版本檢查。任一步驟失敗立即停止。
 repository 規範另外檢查曾經漏掉過的同步：`src/`（含子目錄）的 `.cpp` 都在 `CMakeLists.txt` 的 Windows 目標（`Utilities`、`RollerCoastersCore`、`RollerCoasters`）清單裡（Linux 建置自動收集，抓不到這種漏列）、每個 `tests/*.cpp` 在 `tests/Checks.cmake` 都有一行 `check()` 並寫在下方「測試範圍」裡、每個 `src/` 模組（含子目錄）在功能地圖的對照表裡都有對應列、`src/` 第一層沒有程式檔、檔名不重複（不分大小寫）、生成世界的每個 `Land*.cpp`／`Sea*.cpp` 都有編譯時間戳並寫進 `buildStamps()`（世界存檔的 key）、`src/` 不留 `EXAMPLE_SOLUTION` 死巨集或過時 `TODO` 註解、`.githooks/` 的 hooks 與 `*.sh` 腳本在 git 裡是可執行檔（`git ls-files -s` 的 mode `100755`；Linux、macOS 的 git 會略過不可執行的 hook，Windows 上新增的檔案卻是 `100644`，修正用 `git update-index --chmod=+x <檔案>`）、repository 內所有 Markdown（內附函式庫除外）沒有超過 800 字的單行。名稱都整個比對（清單裡的路徑、`check(` 開頭的行、反引號裡的名稱），註解或包含它的較長名稱不算數。再犯同一種錯時，優先把它加成這裡的檢查，而不是在 AGENTS.md 多寫一條規則。
+`src/` 與 `tests/` 的手寫 C++ 檔案（排除自動產生的 `src/Render/shaders/SpirV.cpp`）同時受 `scripts/file-size-limits.json` 檔案行數棘輪限制：新檔不得超過 800 行，既有超標檔案只准縮減不得再長胖；縮減達 50 行以上或降回 800 行以內時，須同步收緊或移除清單項目。
 `-Compiler` 預設為 `msvc`；設為 `clang` 時，編譯、測試與封裝都使用 clang-cl 的產物。`lint` 仍執行共用 MSVC `/analyze`，不將它當成 Clang Static Analyzer。
 MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Config>/`。
 
@@ -62,7 +63,7 @@ MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Con
 | 正式元件整合與 smoke tests | `-Stage test -Config Debug`（先 build） |
 | 安裝與版本驗證 | `-Stage package -Config Debug`（先 build） |
 | 快速檢查 | `-Stage quick`（格式、repository 政策與腳本語法） |
-| Vulkan shader 轉 SPIR-V | `-Stage shaders`：把 `src/Render/shaders/*.vert`、`*.frag`（與它們 `#include` 的 `.glsl`）編進 `src/Render/shaders/SpirV.h`（需要 `glslc` 或 `glslangValidator`；建置本身不需要）。改了 shader 沒重產，`-Stage quick` 會失敗 |
+| Vulkan shader 轉 SPIR-V | `-Stage shaders`：把 `src/Render/shaders/*.vert`、`*.frag`（與它們 `#include` 的 `.glsl`）編進 `src/Render/shaders/SpirV.h`（宣告）與 `SpirV.cpp`（陣列定義，需要 `glslc` 或 `glslangValidator`；建置本身不需要）。改了 shader 沒重產，`-Stage quick` 會失敗 |
 
 `check.ps1` 預設只用一個建置程序，避免筆電卡住；`-Jobs N` 改為 N 個，`-Jobs 0` 用上所有處理器（CI 使用）。
 
