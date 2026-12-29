@@ -343,7 +343,7 @@ flowchart LR
 | `src/Track/JourneyWake.h/.cpp` | 整張地圖醒了多少：1,024×1,024 的一張圖，列車的光一路塗上去，不會退掉。合成時由 `tonemap.frag` 讀，`M` 的地圖與「亮了多少」也用它。 |
 | `src/Track/JourneySound.h/.cpp` | 點亮群島的聲音，由 `TourAudio::Player` 播放：熄滅時稀疏、點亮後完整的一段旋律，車輪、風聲與鐘聲，全部即時合成。遠征改播六層配樂，一位旅人一種樂器（`setAboard()`），各自淡入淡出。 |
 | `src/App/JourneyPlay.h/.cpp`、`JourneyBuild.cpp` | 點亮群島的前端：進出這個世界時保存與還原設定，按鍵、鏡頭（`SceneCameras::hold()`）、站著與上車的人，以及 `--journey` 的自動玩家。一次只有一個 `Mode`：`Ride`、`Foot`、`Drone`、`Look`；後兩個結束時回到人所在的地方（`m_afoot`），`Esc` 先退出它們與地圖（`back()`），演出中按住則跳過（`escape()`）。每幀 `play()` 走規則或演出，`comeUpon()` 把票券與景色交給 HUD，`showWorld()` 把時刻寫進設定，把時代與天氣交給 `VulkanScene::setEraLook()`、斷橋交給 `Archipelago::setBridgeBreaks()`；舊旅程與離開時兩者都還原。存檔由另一條執行緒從遊戲的副本寫出。`JourneyBuild.cpp` 是鋪軌：準星指到的錨點、軌道或落點，預覽先過 `JourneyGame::allowed()` 與無人機的訊號（`judge()`），鋪與拆，挖開與放回地形。 |
-| `src/App/JourneyHud.h/.cpp` | 點亮群島寫在畫面上與標在世界裡的東西，不需視窗：說明、按鍵、橫幅、卡片、儀表、地圖、懷錶、片名，與大燈、蒸汽、滑翔傘、浮標、回聲與天文台的光束（極光由 `VulkanScene` 調色）。只讀 `JourneyPlay` 每幀給的 `View`；文字以 `wrapped()` 折行，320×240 單位的最小介面也放得下。 |
+| `src/App/JourneyHud.h/.cpp` | 點亮群島寫在畫面上與標在世界裡的東西，不需視窗：說明、按鍵、橫幅、卡片、儀表、地圖、懷錶、片名，與大燈、蒸汽、滑翔傘、浮標、回聲、極光與天文台的光束。只讀 `JourneyPlay` 每幀給的 `View`；文字以 `wrapped()` 折行，320×240 單位的最小介面也放得下。 |
 | `src/App/ExpeditionCutscene.h/.cpp` | 遠征只能看的部分，不需視窗：185 秒的開場（滿載的昔日、隧道裡換成荒廢的軌道、獨自停在斷橋前）、重逢時的鏡頭與往回跑的光、90 秒的終章。用 `lead()` 沿 `RailWay` 開車、轉時代、排聲部、給鏡頭與光；按住就跳到同一個結尾。`ExpeditionPlayCheck` 測試。 |
 | `src/Edit/PlayerController.h/.cpp` | 點亮群島裡走路的人（純計算，不需視窗）：在方塊之間走、跑、跳、自動上一格、抓邊爬上一格；滑翔傘的下沉、俯衝、減速、轉向與熱氣流（`Thermal`）；浮在水面游泳並用 callback 攪動水面；跳車時帶著列車的速度。世界只透過 `World` 的函式得知。`PlayerControllerCheck` 測試。 |
 | `src/Edit/DroneBuilder.h/.cpp` | 工程無人機（純計算）：訊號範圍是人與每個連通錨點周圍的圓（半徑 160，升級到 280）的聯集，靠近邊緣時平順減速；範圍輪廓、預覽的綠黃紅、超出訊號的原因。`RailLedger` 記鋪了與退回多少軌道（全額退回）；`TrainCall` 把列車叫到最近的錨點或放到指定的軌道上。`DroneBuilderCheck` 測試。 |

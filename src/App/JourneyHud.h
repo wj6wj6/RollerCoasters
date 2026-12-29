@@ -140,7 +140,7 @@ class JourneyHud
     void paintLamps(EditOverlay::Painter &painter, const View &v) const;
     void paintBeacon(EditOverlay::Painter &painter, const View &v,
                      const JourneyGame::Beacon &beacon) const;
-    void paintBeam(EditOverlay::Painter &painter, const View &v) const;
+    void paintSky(EditOverlay::Painter &painter, const View &v) const;
     void paintSteam(EditOverlay::Painter &painter, const View &v) const;
     void paintGlider(EditOverlay::Painter &painter, const View &v) const;
     void paintThermals(EditOverlay::Painter &painter, const View &v) const;
