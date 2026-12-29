@@ -1,11 +1,16 @@
 # Where src/NvidiaSdk.cmake finds an SDK, with made-up ones:
-#   cmake -DWORK=<empty folder to use> -P tests/NvidiaSdkCheck.cmake
+#   cmake -DWORK=<folder to work in> -P tests/NvidiaSdkCheck.cmake
 cmake_minimum_required(VERSION 3.25)
 include("${CMAKE_CURRENT_LIST_DIR}/../src/NvidiaSdk.cmake")
 
+if("${WORK}" STREQUAL "")
+    message(FATAL_ERROR "Give a folder to work in: -DWORK=<folder>")
+endif()
 # (the paths found are absolute, with forward slashes)
 file(TO_CMAKE_PATH "${WORK}" WORK)
 get_filename_component(WORK "${WORK}" ABSOLUTE)
+# Only this folder is ever deleted, whatever else WORK holds.
+set(WORK "${WORK}/nvidia-sdk-check")
 file(REMOVE_RECURSE "${WORK}")
 set(main "${WORK}/main checkout")
 set(tree "${WORK}/worktree")

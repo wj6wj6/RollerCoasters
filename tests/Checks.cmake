@@ -114,5 +114,5 @@ check(ClassicParityCheck TIMEOUT 120 IN_ROOT ARGS ${ROLLERCOASTERS_PARITY_ARGS})
 
 # Where the build finds NVIDIA's SDKs (src/NvidiaSdk.cmake): a CMake script, no program.
 add_test(NAME NvidiaSdkCheck COMMAND "${CMAKE_COMMAND}"
-    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/nvidia-sdk-check" -P "${_checks_root}/tests/NvidiaSdkCheck.cmake")
+    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}" -P "${_checks_root}/tests/NvidiaSdkCheck.cmake")
 set_tests_properties(NvidiaSdkCheck PROPERTIES TIMEOUT 30 LABELS integration)
