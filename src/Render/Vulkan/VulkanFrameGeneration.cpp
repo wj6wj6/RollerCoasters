@@ -628,7 +628,7 @@ VkResult VulkanFrameGeneration::createInstance(const VkInstanceCreateInfo &info,
                 return VK_ERROR_LAYER_NOT_PRESENT;
             previous.resize(length);
         }
-        auto path = (directory() / L"fgsync").wstring();
+        auto path = (VulkanDlss::programFolder() / L"fgsync").wstring();
         if (path.find(L';') != std::wstring::npos)
             return VK_ERROR_LAYER_NOT_PRESENT;
         if (!previous.empty())
