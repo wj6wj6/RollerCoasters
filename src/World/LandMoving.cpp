@@ -564,6 +564,8 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
         return TourShow::fade(show, 0, 0.55f) * (1 - TourShow::fade(show, 6, 7)) *
                (1 - TourShow::fade(distance, 7, 21));
     };
+    // Stable spawn order keeps the same skin through hops and seeks.
+    int frogIndex = 0;
     for (const auto &a : m.foragers)
     {
         if (a.kind == Mobs::FROG)
@@ -575,7 +577,7 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
             rotate(model, pose.yaw, 0, 1, 0);
             scale(model, 0.20f, 0.20f * (1 - 0.22f * pose.squat), 0.20f);
             Mobs::quads(a.kind, pose.stride, woolColour(a.phase), model, kMovingSkins, batches,
-                        pose.leap);
+                        pose.leap, frogIndex++ % 4 == 1);
             continue;
         }
         const float clockTime = a.kind == Mobs::CHICKEN ? rideTime : time;

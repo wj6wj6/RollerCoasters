@@ -55,6 +55,7 @@ enum Skin
     GOAT_SKIN,
     FROG_SKIN,
     STRIDER_SKIN,
+    TEMPERATE_FROG_SKIN,
     SKIN_COUNT
 };
 
@@ -79,7 +80,7 @@ bool fits(int width, int height);
 bool fitsParrot(int width, int height);
 inline auto validator(int skin)
 {
-    if (skin == FROG_SKIN)
+    if (skin == FROG_SKIN || skin == TEMPERATE_FROG_SKIN)
         return +[](int w, int h) { return w == h && w >= 48 && w % 48 == 0; };
     if (skin == STRIDER_SKIN)
         return +[](int w, int h) { return w >= 64 && w % 64 == 0 && h == w * 2; };
@@ -128,7 +129,7 @@ void upload(Skins &skins, int skin, const Picture &picture);
 // skin (out grows to hold them), in world space, its texture coordinates
 // for square() pictures; no glow and all the sky's light.
 void quads(int kind, float stride, const float wool[3], const float where[16], int firstSkin,
-           BlockMesh::Batches &out, float leap = 0.f);
+           BlockMesh::Batches &out, float leap = 0.f, bool temperateFrog = false);
 
 // Motion along the unobstructed mud rays measured at placement.
 struct FrogPose

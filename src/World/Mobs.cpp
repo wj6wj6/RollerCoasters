@@ -284,9 +284,10 @@ Picture builtin(int skin)
     case PANDA_SKIN:
     case GOAT_SKIN:
     case FROG_SKIN:
+    case TEMPERATE_FROG_SKIN:
     case STRIDER_SKIN: {
         Picture p;
-        p.width = skin == FROG_SKIN ? 48 : 64;
+        p.width = (skin == FROG_SKIN || skin == TEMPERATE_FROG_SKIN) ? 48 : 64;
         p.height = skin == STRIDER_SKIN ? 128 : p.width;
         p.rgba.resize(static_cast<size_t>(p.width) * p.height * 4);
         const Colour coal{32, 29, 38}, cream{249, 240, 212}, ginger{231, 120, 51};
@@ -320,16 +321,17 @@ Picture builtin(int skin)
             for (int x : {42, 44, 48, 50})
                 put(p, x, 58, 40, 28, 20);
         }
-        else if (skin == FROG_SKIN)
+        else if (skin == FROG_SKIN || skin == TEMPERATE_FROG_SKIN)
         {
+            const Colour body = skin == FROG_SKIN ? Colour{89, 136, 42} : ginger;
             fillNet(p, 3, 1, 7, 3, 9, cream, 8, 90);
-            fillNet(p, 0, 13, 7, 2, 9, ginger, 12, 91);
-            fillNet(p, 0, 0, 3, 2, 3, ginger, 7, 92);
-            fillNet(p, 0, 5, 3, 2, 3, ginger, 7, 93);
+            fillNet(p, 0, 13, 7, 2, 9, body, 12, 91);
+            fillNet(p, 0, 0, 3, 2, 3, body, 7, 92);
+            fillNet(p, 0, 5, 3, 2, 3, body, 7, 93);
             for (int y : {3, 8})
                 fill(p, 3, y, 3, 2, coal, 3, 94);
-            fillNet(p, 0, 32, 2, 3, 3, ginger, 7, 95);
-            fillNet(p, 0, 25, 3, 3, 4, ginger, 9, 96);
+            fillNet(p, 0, 32, 2, 3, 3, body, 7, 95);
+            fillNet(p, 0, 25, 3, 3, 4, body, 9, 96);
         }
         else
         {
@@ -433,8 +435,11 @@ const char *packNames(int skin)
     case GOAT_SKIN:
         return "goat/goat";
     case FROG_SKIN:
-        return "frog/frog_warm|frog/warm_frog|frog/frog_temperate|frog/temperate_frog|"
-               "frog/frog_cold|frog/cold_frog";
+        return "frog/frog_cold|frog/cold_frog|frog/frog_temperate|frog/temperate_frog|"
+               "frog/frog_warm|frog/warm_frog";
+    case TEMPERATE_FROG_SKIN:
+        return "frog/frog_temperate|frog/temperate_frog|frog/frog_cold|frog/cold_frog|"
+               "frog/frog_warm|frog/warm_frog";
     case STRIDER_SKIN:
         return "strider/strider";
     default:
@@ -576,7 +581,7 @@ Picture square(Picture picture, int skin)
         side *= 2;
     // Keep UV edges on integral texels. A frog occupies 48/64 of each
     // axis, including for HD variants that need a larger power-of-two atlas.
-    const int span = skin == FROG_SKIN ? side / 4 * 3 : side;
+    const int span = (skin == FROG_SKIN || skin == TEMPERATE_FROG_SKIN) ? side / 4 * 3 : side;
     if (span == side && picture.width == side && extent == side)
         return picture;
     Picture padded{side, side, {}};
@@ -665,7 +670,7 @@ FrogPose frogPose(const float reach[4], float seconds, float phase)
 }
 
 void quads(int kind, float stride, const float wool[3], const float where[16], int firstSkin,
-           BlockMesh::Batches &out, float leap)
+           BlockMesh::Batches &out, float leap, bool temperateFrog)
 {
     static const std::vector<Box> kModels[KIND_COUNT] = {
         model(SHEEP), model(PIG),        model(COW),         model(CHICKEN),
@@ -683,10 +688,12 @@ void quads(int kind, float stride, const float wool[3], const float where[16], i
     static const float kWhite[3] = {1.0f, 1.0f, 1.0f};
     for (const Box &b : kModels[idx])
     {
+        const int texture =
+            firstSkin + (temperateFrog && idx == FROG ? TEMPERATE_FROG_SKIN : b.skin);
         const float *colour = b.skin == SHEEP_WOOL ? wool : kWhite;
         if (b.leg == 0)
         {
-            boxQuads(b, Out{out, firstSkin + b.skin, where, colour, atlas});
+            boxQuads(b, Out{out, texture, where, colour, atlas});
             continue;
         }
         // glTranslatef, glRotatef, glTranslatef back, as the leg was drawn
@@ -701,7 +708,7 @@ void quads(int kind, float stride, const float wool[3], const float where[16], i
             translate(leg, side, joint, cz);
             rotate(leg, side * ((idx == BEE ? 15.0f : 80.0f) + stride * 39.0f), 0, 0, 1);
             translate(leg, -side, -joint, -cz);
-            boxQuads(b, Out{out, firstSkin + b.skin, leg, colour, atlas});
+            boxQuads(b, Out{out, texture, leg, colour, atlas});
             continue;
         }
         const float hip = b.skin == SHEEP_WOOL ? 12.0f : b.y1;
@@ -711,7 +718,7 @@ void quads(int kind, float stride, const float wool[3], const float where[16], i
             angle += leap * (b.leg <= 2 ? -32.f : 55.f);
         rotate(leg, angle, 1.0f, 0.0f, 0.0f);
         translate(leg, -cx, -hip, -cz);
-        boxQuads(b, Out{out, firstSkin + b.skin, leg, colour, atlas});
+        boxQuads(b, Out{out, texture, leg, colour, atlas});
     }
 }
 
