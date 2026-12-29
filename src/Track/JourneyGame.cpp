@@ -2016,14 +2016,14 @@ bool JourneyGame::load(const std::string &text)
                 m_works.begin();
                 m_points = m_findWorks(m_net);
                 // (its train may stand on any of them, and is as long as it says)
-                bool told = false;
+                bool known = false;
                 std::istringstream all(text);
                 for (std::string each; std::getline(all, each);)
                     if (each.rfind("works", 0) == 0 || each.rfind("coupled", 0) == 0 ||
                         each.rfind("waits", 0) == 0 || each.rfind("points", 0) == 0 ||
                         each.rfind("openall", 0) == 0)
-                        told = m_works.read(each) || told;
-                if (!told)
+                        known = m_works.read(each) || known;
+                if (!known)
                     pastWorks(text);
             }
         }

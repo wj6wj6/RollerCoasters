@@ -3697,8 +3697,9 @@ Built buildSites(const std::atomic<bool> &cancel)
     const int first = SITES + static_cast<int>(stations.size());
     const int works = first + static_cast<int>(streets().size());
     // (the harbour's box is its station's)
-    constexpr WorkPlaces::Work kWorks[] = {WorkPlaces::BROOK_SIGNAL, WorkPlaces::SWING_BRIDGE,
-                                           WorkPlaces::SEA_GATE, WorkPlaces::BEACON_GATE};
+    constexpr int kWorks[] = {WorkPlaces::BROOK_SIGNAL, WorkPlaces::SWING_BRIDGE,
+                              WorkPlaces::SEA_GATE, WorkPlaces::BEACON_GATE,
+                              WorkPlaces::BROOK_LANE};
     const int count = works + static_cast<int>(std::size(kWorks));
     std::vector<Both> stamps(static_cast<size_t>(count));
     std::atomic<int> next{0};
@@ -3840,7 +3841,7 @@ const std::vector<Quarter> &quarters()
         }
         for (const Street &street : streets())
             add(street.middle.x, street.middle.z, kStreetHalf, kStreetHalf);
-        for (int work = 0; work < WorkPlaces::OBSTACLES; ++work)
+        for (int work = 0; work <= WorkPlaces::BROOK_LANE; ++work)
             if (const WorkPlaces::Extent room = WorkPlaces::extentOf(work); room.half > 0)
                 add(room.x, room.z, room.half, room.half);
         return out;

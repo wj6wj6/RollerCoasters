@@ -119,6 +119,41 @@ void signalCabin(Grid &g, bool old)
     }
 }
 
+// Old and overgrown, but no tree nearer than a crown is wide.
+void brookLane(Grid &g, bool old)
+{
+    if (!old)
+        return;
+    const Extent lane = extentOf(BROOK_LANE), cabin = extentOf(BROOK_SIGNAL);
+    const RealmRails::Line &ring = RealmRails::lines()[RealmRails::RING];
+    const int last = obstacle(BROOK_SIGNAL).point;
+    for (int x = blockOf(lane.x) - lane.half; x <= blockOf(lane.x) + lane.half; ++x)
+        for (int z = blockOf(lane.z) - lane.half; z <= blockOf(lane.z) + lane.half; ++z)
+        {
+            const int top = g.top(x, z) + 1;
+            if ((abs(x - blockOf(cabin.x)) <= cabin.half + 1 &&
+                 abs(z - blockOf(cabin.z)) <= cabin.half + 1) ||
+                !g.inside(x, top, z) || g.get(x, top, z) != AIR || g.get(x, top - 1, z) != GRASS)
+                continue;
+            float off = 1.0e9f;
+            for (int point = last - 14; point < last; ++point)
+            {
+                const Point a = RealmRails::at(ring, point), b = RealmRails::at(ring, point + 1);
+                const float dx = b.x - a.x, dz = b.z - a.z;
+                const float t =
+                    (std::min)(1.0f, (std::max)(0.0f, ((centerOf(x) - a.x) * dx +
+                                                       (centerOf(z) - a.z) * dz) /
+                                                          (std::max)(0.01f, dx * dx + dz * dz)));
+                off = (std::min)(off, std::hypot(a.x + dx * t - centerOf(x),
+                                                 a.z + dz * t - centerOf(z)));
+            }
+            const unsigned int h = hashOf(x, z, 1507u) % 23u;
+            if (off > 5.0f && off < 21.0f)
+                g.plant[g.index(x, top, z)] =
+                    h == 0u ? OXEYE : (h == 1u ? CORNFLOWER : (h < 6u ? FERN : TALL_GRASS));
+        }
+}
+
 // Eight-sided, up to a little over the water; on three sides steps down into it.
 void swingPier(Grid &g, bool old)
 {
@@ -388,6 +423,9 @@ void build(Land::Grid &g, int work, bool old)
     {
     case BROOK_SIGNAL:
         signalCabin(g, old);
+        break;
+    case BROOK_LANE:
+        brookLane(g, old);
         break;
     case SWING_BRIDGE:
         swingPier(g, old);

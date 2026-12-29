@@ -842,6 +842,13 @@ class Scene
         add(portal, frame, sea ? Materials::Iron : Materials::Plain);
         const float up = leafUp(m_moved, work);
         const float shakes = up > 0.0f && up < kLeaf ? 0.03f * sinf(47.0f * m_state.time) : 0.0f;
+        // Up under its frame it hangs as high as the camera behind a train: right
+        // before the eye it is left out, or it would fill the picture of whoever
+        // stands there (a train that waits past the points of the springs' yard).
+        const Pnt3f to = minus(m_state.eye, frame.point(0, 0, 0));
+        if (up > kLeaf && fabsf(dot(to, frame.axis(2))) < 9.0f &&
+            fabsf(dot(to, frame.axis(0))) < kPost + 3.0f && to.y > kLeaf - 2.0f)
+            return;
         add(leaf, frame.moved(shakes, up, 0.0f), Materials::Iron);
     }
     void seaGate()

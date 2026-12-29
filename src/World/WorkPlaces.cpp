@@ -315,6 +315,10 @@ Extent extentOf(int work)
         return {-1701.0f, 21.0f, 7, 22};
     case BEACON_GATE:
         return {centerOf(crag().x), centerOf(crag().z), 24, 44};
+    case BROOK_LANE: {
+        const Obstacle &o = obstacle(BROOK_SIGNAL);
+        return {o.at.x - o.wayX * 42.0f, o.at.z - o.wayZ * 42.0f, 20, 6};
+    }
     default: // (the harbour's is built with its station)
         return {0.0f, 0.0f, 0, 0};
     }

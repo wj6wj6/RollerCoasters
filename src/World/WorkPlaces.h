@@ -107,8 +107,11 @@ bool besideSpur(int station, float along, float side, float &off);
 
 // The top of the ground there, as the blocks have it.
 float groundTop(float x, float z);
-// The blocks round one of the first WORKS (nothing at the cars'), in a grid
-// that has the place; `old`: as the years have left it.
+// Not a work: the last stretch before the first signal, where the woods keep
+// back and whoever drives sees it (they grow in no column that build() touched).
+constexpr int BROOK_LANE = WORKS;
+// The blocks round one of the first WORKS (nothing at the cars'), or in the
+// lane, in a grid that has the place; `old`: as the years have left it.
 void build(Land::Grid &g, int work, bool old);
 struct Extent
 {
