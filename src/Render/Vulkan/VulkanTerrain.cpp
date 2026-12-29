@@ -27,6 +27,11 @@ namespace
 // Where the material's tag sits in the push constants: after the shadow
 // pass's matrix (blocksSun.vert's `layout(offset = 64)`)
 const uint32_t kMaterialOffset = 16 * sizeof(float);
+
+bool swayingQuad(const BlockMesh::PackedVertex *p)
+{
+    return p[0].extra[1] > 0 || p[1].extra[1] > 0 || p[2].extra[1] > 0 || p[3].extra[1] > 0;
+}
 } // namespace
 
 VulkanTerrain::~VulkanTerrain()
@@ -503,10 +508,7 @@ void VulkanTerrain::rayQuads(std::vector<uint32_t> &quads, std::vector<uint32_t>
             // (a pack may replace the picture with one without holes).
             if (m_moving)
             {
-                const auto *p = m_movingVertices.data() + v;
-                const bool sways = p[0].extra[1] > 0 || p[1].extra[1] > 0 || p[2].extra[1] > 0 ||
-                                   p[3].extra[1] > 0;
-                if (sways != garden)
+                if (swayingQuad(m_movingVertices.data() + v) != garden)
                     continue;
             }
             quads.push_back(v);
@@ -1348,6 +1350,29 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
     for (const Chunk &chunk : m_chunks)
         if (light.sees(chunk.lo, chunk.hi))
         {
+            if (pass.camera && m_moving)
+            {
+                // Like static plants, the garden must stay out of rayDepth.
+                // shadowBlocks.vert would write its unbent silhouette and
+                // sun.frag would skip tracing the ground behind that ghost.
+                // A texture range may also contain ordinary moving geometry.
+                for (const Range &range : chunk.solid)
+                {
+                    int start = range.first;
+                    const int end = range.first + range.count;
+                    for (int v = start; v + 3 < end; v += 4)
+                    {
+                        if (!swayingQuad(m_movingVertices.data() + v))
+                            continue;
+                        if (v > start)
+                            m_draws.push_back({range.texture, start, v - start, range.material});
+                        start = v + 4;
+                    }
+                    if (start < end)
+                        m_draws.push_back({range.texture, start, end - start, range.material});
+                }
+                continue;
+            }
             for (const Range &range : chunk.solid)
                 m_draws.push_back({range.texture, range.first, range.count, range.material});
             // Keep the trestles' original map shadows without RT. The camera
