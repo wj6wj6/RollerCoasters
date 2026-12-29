@@ -95,6 +95,7 @@
 #include "VulkanSun.h"
 
 #include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -222,7 +223,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     }
     size_t streamShapeBytes() const
     {
-        return static_cast<size_t>(m_store.bytes());
+        return static_cast<size_t>(m_store->bytes());
     }
     // changes whenever what is shown does (for the shadow maps kept)
     uint64_t streamVersion() const
@@ -472,7 +473,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     void dropRays();
     VulkanRays *m_rays = nullptr;
     VulkanRays::Shape m_blockShape;
-    VulkanPlantRays m_plantRays;
+    const std::unique_ptr<VulkanPlantRays> m_plantRays = std::make_unique<VulkanPlantRays>();
     VulkanRays::Moving m_movingShape; // (setMoving()'s)
     // ... and its tables, for each frame in flight: the quads, then the
     // triangles' indices, written by the processor
@@ -562,7 +563,9 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     size_t m_waiting = 0;
     std::vector<VkBufferCopy> m_copies; // from it into the buffer
     std::vector<PieceRays> m_pieceRays;
-    VulkanRays::Store m_store; // the pieces' shapes, by number
+    // the pieces' shapes, by number (these and m_plantRays not in place: a
+    // test has three terrains on its stack)
+    const std::unique_ptr<VulkanRays::Store> m_store = std::make_unique<VulkanRays::Store>();
     // two words for every four vertices of the buffer (VulkanRays::quadWord())
     VkBuffer m_streamQuads = VK_NULL_HANDLE;
     VkDeviceMemory m_streamQuadMemory = VK_NULL_HANDLE;

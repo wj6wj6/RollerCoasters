@@ -710,7 +710,10 @@ bool checkStream(VulkanRenderer &renderer, VulkanSun &sun, bool can, std::string
     };
     // (the first puts the shapes there, the second traces them)
     const auto both = [&] {
-        return shoot(false, unlit) && shoot(true, shaded) && shoot(true, shaded);
+        for (const bool rays : {false, true, true})
+            if (!shoot(rays, rays ? shaded : unlit))
+                return false;
+        return true;
     };
     const BlockMesh::PackedChunk little = littleWorld(World::Little)[0];
     const BlockMesh::PackedChunk stone = littleWorld(World::Stone)[0];
@@ -767,7 +770,7 @@ bool checkStream(VulkanRenderer &renderer, VulkanSun &sun, bool can, std::string
     // pieces come and go in every frame, more often than any is shrunk
     for (int i = 0; ok && i < 40; ++i)
     {
-        ok = terrain.putPiece(i % kPieces, i % 3 ? little : stone) &&
+        ok = terrain.putPiece(i % kPieces, (i % 3) != 0 ? little : stone) &&
              renderer.drawFrame(kBlack, error, VulkanRenderer::Workload(),
                                 {&copies, &sun, &terrain});
         terrain.dropPiece((i + 3) % kPieces);
@@ -829,7 +832,8 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
         const std::unique_ptr<VulkanRenderer> held = std::make_unique<VulkanRenderer>();
         VulkanRenderer &renderer = *held;
         renderer.allowRayTracing(allow);
-        VulkanSun sun;
+        const std::unique_ptr<VulkanSun> light = std::make_unique<VulkanSun>();
+        VulkanSun &sun = *light;
         VulkanTerrain terrain, movers, mapOnly;
         VulkanSeaLife life;
         terrain.setCullSolidBacks(true);

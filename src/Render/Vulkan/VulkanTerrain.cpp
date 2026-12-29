@@ -808,7 +808,7 @@ void VulkanTerrain::dropPiece(int number)
     m_pieceSpans[piece] = Span();
     if (m_pieceRays[piece].built)
     {
-        m_store.drop(number);
+        m_store->drop(number);
         --m_streamShapes;
     }
     m_pieceRays[piece] = PieceRays();
@@ -924,7 +924,7 @@ void VulkanTerrain::recordCopies(VkCommandBuffer commands, int frame)
         copyBatch(commands, m_staging[frame].buffer);
     }
     m_waiting = 0;
-    if (m_store.started())
+    if (m_store->started())
         recordShapes(commands);
 }
 
@@ -1072,7 +1072,7 @@ bool VulkanTerrain::makeRays(VulkanRays &rays, std::string &error)
         const VkDeviceAddress plantQuads =
             rays.addressOf(m_quadBuffer) +
             static_cast<VkDeviceSize>(ends[1]) * 2 * sizeof(uint32_t);
-        ok = ok && m_plantRays.make(*m_renderer, whole.vertices, plantQuads, patches, error);
+        ok = ok && m_plantRays->make(*m_renderer, whole.vertices, plantQuads, patches, error);
         m_blockObject.vertices = whole.vertices;
         m_blockObject.vertexStride = whole.stride;
         m_blockObject.quads = rays.addressOf(m_quadBuffer);
@@ -1106,7 +1106,7 @@ void VulkanTerrain::addRays(VulkanRays &rays, VkCommandBuffer commands, int fram
         return;
     }
     rays.add(m_blockShape, VulkanRays::kSolid | (m_ride ? VulkanRays::kRide : 0u), m_blockObject);
-    m_plantRays.add(rays, commands, m_sun->eye(), m_sun->seconds(), m_plantObject);
+    m_plantRays->add(rays, commands, m_sun->eye(), m_sun->seconds(), m_plantObject);
 }
 
 // What moves, as it stands this frame: its boxes made again in the frame's
@@ -1196,7 +1196,7 @@ bool VulkanTerrain::makeStreamRays(VulkanRays &rays, std::string &error)
     m_rays = &rays;
     if (!rays.table(m_holes.data(), m_holes.size() * sizeof(uint32_t), m_holeBuffer, m_holeMemory,
                     error) ||
-        !m_store.start(*m_renderer, static_cast<int>(m_chunks.size()), error))
+        !m_store->start(*m_renderer, static_cast<int>(m_chunks.size()), error))
     {
         dropRays();
         return false;
@@ -1204,8 +1204,8 @@ bool VulkanTerrain::makeStreamRays(VulkanRays &rays, std::string &error)
     m_streamAddress = rays.addressOf(m_vertexBuffer);
     m_streamQuadAddress = rays.addressOf(m_streamQuads);
     m_indexAddress = rays.addressOf(m_indexBuffer);
-    if (!m_plantRays.beginStream(*m_renderer, m_streamAddress, m_streamQuadAddress, m_indexAddress,
-                                 error))
+    if (!m_plantRays->beginStream(*m_renderer, m_streamAddress, m_streamQuadAddress, m_indexAddress,
+                                  error))
     {
         dropRays();
         return false;
@@ -1233,7 +1233,7 @@ bool VulkanTerrain::raysReady(bool wait, std::string &error)
     while (!m_raysCaughtUp && m_streamRayError.empty())
         if (!m_renderer->runNow(
                 [&](VkCommandBuffer commands) {
-                    m_store.frame(commands);
+                    m_store->frame(commands);
                     buildShapes(commands);
                 },
                 error))
@@ -1245,7 +1245,7 @@ bool VulkanTerrain::raysReady(bool wait, std::string &error)
 // rays were asked for in a while all of them go.
 void VulkanTerrain::recordShapes(VkCommandBuffer commands)
 {
-    m_store.frame(commands);
+    m_store->frame(commands);
     if (++m_raysUnasked <= kKeptFrames)
     {
         buildShapes(commands);
@@ -1258,7 +1258,7 @@ void VulkanTerrain::recordShapes(VkCommandBuffer commands)
     for (int number : m_residents)
         if (PieceRays &rays = m_pieceRays[static_cast<size_t>(number)]; rays.built)
         {
-            m_store.drop(number);
+            m_store->drop(number);
             rays.built = false;
         }
     m_streamShapes = 0;
@@ -1314,11 +1314,11 @@ void VulkanTerrain::buildShapes(VkCommandBuffer commands)
     m_raysCaughtUp = m_raysCaughtUp || !left;
     for (int number : m_residents)
         order(number);
-    if (m_orders.empty() || m_store.make(commands, m_orders, m_streamRayError))
+    if (m_orders.empty() || m_store->make(commands, m_orders, m_streamRayError))
         return;
     // (no room: the shadow maps from the next frame on)
     for (const VulkanRays::Store::Order &made : m_orders)
-        if (!m_store.shape(made.number).made())
+        if (!m_store->shape(made.number).made())
         {
             m_pieceRays[static_cast<size_t>(made.number)].built = false;
             --m_streamShapes;
@@ -1346,7 +1346,7 @@ void VulkanTerrain::addStreamRays(VulkanRays &rays, VkCommandBuffer commands)
                     (std::max)((std::max)(chunk.lo[k] - eye[k], eye[k] - chunk.hi[k]), 0.0f);
                 away += off * off;
             }
-            rays.add(m_store.shape(number),
+            rays.add(m_store->shape(number),
                      VulkanRays::kSolid | (number >= m_ridePieces ? VulkanRays::kRide : 0u), object,
                      away > kHolesSeen * kHolesSeen);
         }
@@ -1364,15 +1364,15 @@ void VulkanTerrain::addStreamRays(VulkanRays &rays, VkCommandBuffer commands)
             m_plantPieces.push_back(plants);
         }
     }
-    m_plantRays.follow(m_plantPieces, m_sun->eye());
-    m_plantRays.add(rays, commands, m_sun->eye(), m_sun->seconds(), m_plantObject);
+    m_plantRays->follow(m_plantPieces, m_sun->eye());
+    m_plantRays->add(rays, commands, m_sun->eye(), m_sun->seconds(), m_plantObject);
 }
 
 // (with the card idle)
 void VulkanTerrain::dropRays()
 {
     m_raysMade = m_raysCaughtUp = false;
-    m_store.stop();
+    m_store->stop();
     m_streamShapes = 0;
     for (PieceRays &piece : m_pieceRays)
         piece.built = false;
@@ -1386,7 +1386,7 @@ void VulkanTerrain::dropRays()
         table = MovingTable();
     }
     m_rays->drop(m_blockShape);
-    m_plantRays.drop();
+    m_plantRays->drop();
     destroyBuffer(m_device, m_quadBuffer, m_quadMemory);
     destroyBuffer(m_device, m_holeBuffer, m_holeMemory);
     m_rays = nullptr;

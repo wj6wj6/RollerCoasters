@@ -84,7 +84,7 @@
 #include <string>
 #include <vector>
 
-class VulkanSun : public VulkanRenderer::Overlay
+class VulkanSun final : public VulkanRenderer::Overlay
 {
   public:
     // One shadow map being drawn: what a caster needs to draw into it.
