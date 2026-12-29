@@ -277,11 +277,18 @@ bool drawVulkan(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
         return false;
     bool ok = false;
     {
-        // (not on the stack: with the rest it is over 16 KB)
+        // (not on the stack: all of it is over 16 KB)
         const std::unique_ptr<VulkanRenderer> held = std::make_unique<VulkanRenderer>();
         VulkanRenderer &renderer = *held;
-        VulkanSun sun;
-        VulkanTerrain terrain, supports, movers;
+        struct Stage
+        {
+            VulkanSun sun;
+            VulkanTerrain terrain, supports, movers;
+        };
+        const std::unique_ptr<Stage> stage = std::make_unique<Stage>();
+        VulkanSun &sun = stage->sun;
+        VulkanTerrain &terrain = stage->terrain, &supports = stage->supports;
+        VulkanTerrain &movers = stage->movers;
         supports.setRide(true);
         terrain.setCullSolidBacks(true); // as LandWorld::draw() (step 10l)
         VulkanRide ride;
