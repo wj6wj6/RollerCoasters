@@ -3,6 +3,9 @@
 cmake_minimum_required(VERSION 3.25)
 include("${CMAKE_CURRENT_LIST_DIR}/../src/NvidiaSdk.cmake")
 
+# (the paths found are absolute, with forward slashes)
+file(TO_CMAKE_PATH "${WORK}" WORK)
+get_filename_component(WORK "${WORK}" ABSOLUTE)
 file(REMOVE_RECURSE "${WORK}")
 set(main "${WORK}/main checkout")
 set(tree "${WORK}/worktree")
