@@ -121,6 +121,8 @@ float PlayerController::waterAt(const Pnt3f &at) const
 float PlayerController::updraft(const Pnt3f &at) const
 {
     float rises = 0.0f;
+    if (!m_glider.thermals)
+        return rises;
     for (const Thermal &thermal : m_thermals)
     {
         const float off =
@@ -158,9 +160,16 @@ void PlayerController::reset()
 {
     World world = std::move(m_world);
     std::vector<Thermal> thermals = std::move(m_thermals);
+    const Glider glider = m_glider;
     *this = PlayerController();
+    m_glider = glider;
     m_world = std::move(world);
     m_thermals = std::move(thermals);
+}
+
+void PlayerController::setGlider(float speed, float fall, bool thermals)
+{
+    m_glider = {(std::max)(0.1f, speed), (std::max)(0.1f, fall), thermals};
 }
 
 void PlayerController::place(const Pnt3f &feet)
@@ -190,6 +199,18 @@ void PlayerController::eject(const Pnt3f &feet, const Pnt3f &forward, float spee
               forward.z / flat * speed);
     m_mode = Mode::Air;
     m_thrown = true;
+}
+
+void PlayerController::glideFrom(const Pnt3f &feet, float heading)
+{
+    reset();
+    m_at = feet;
+    getOut();
+    m_lag = 0.0f;
+    const float fast = kGlide * m_glider.speed;
+    m_velocity = Pnt3f(cosf(heading) * fast, -kSinks * m_glider.fall, sinf(heading) * fast);
+    m_mode = Mode::Glide;
+    m_opened = 1.0f;
 }
 
 // In a block (one was put there, or a hill was): up, to the first room.
@@ -363,10 +384,10 @@ void PlayerController::fall(float dt, const Input &input)
 void PlayerController::glide(float dt, const Input &input)
 {
     const float ahead = kept(input.ahead, -1.0f, 1.0f), aside = kept(input.aside, -1.0f, 1.0f);
-    const float own =
-        ahead > 0.0f ? kGlide + (kDive - kGlide) * ahead : kGlide + (kGlide - kSlowGlide) * ahead;
-    const float sinks = ahead > 0.0f ? kSinks + (kDiveSinks - kSinks) * ahead
-                                     : kSinks + (kSinks - kSlowSinks) * ahead;
+    const float own = m_glider.speed * (ahead > 0.0f ? kGlide + (kDive - kGlide) * ahead
+                                                     : kGlide + (kGlide - kSlowGlide) * ahead);
+    const float sinks = m_glider.fall * (ahead > 0.0f ? kSinks + (kDiveSinks - kSinks) * ahead
+                                                      : kSinks + (kSinks - kSlowSinks) * ahead);
     float fast = speed();
     // where it looks, and further to the side with A and D
     const float flies = fast > 0.5f ? atan2f(m_velocity.z, m_velocity.x) : input.heading;

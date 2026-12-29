@@ -173,6 +173,8 @@ add_library(RollerCoastersCore STATIC
     src/Render/Common/Frustum.h src/Render/Common/Frustum.cpp
     src/App/GraphicsSettings.h src/App/GraphicsSettings.cpp
     src/App/GameMenu.h src/App/GameMenu.cpp
+    src/App/ExpeditionCutscene.h src/App/ExpeditionCutscene.cpp
+    src/App/JourneyHud.h src/App/JourneyHud.cpp
     src/App/JourneyPlay.h src/App/JourneyPlay.cpp src/App/JourneyBuild.cpp
     src/Render/Common/Headlight.h
     src/Edit/KeyBinds.h src/Edit/KeyBinds.cpp

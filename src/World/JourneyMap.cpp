@@ -129,19 +129,6 @@ void layLegs(RailNetwork &net)
     }
 }
 
-// Someone waits on the platform of the Sea Station, beside the rails.
-void seatHalt(JourneyGame &game)
-{
-    constexpr int kWaits = 1;
-    const RealmRails::Station &sea = RealmRails::stations()[kWaits];
-    const Pnt3f rails =
-        point(RealmRails::at(RealmRails::lines()[static_cast<size_t>(sea.line)], sea.point));
-    Pnt3f halt = rails;
-    (sea.alongX ? halt.z : halt.x) += 9.0f;
-    halt.y = Realm::platformOver(rails.y);
-    game.setHalt(JourneyMap::stationAnchor(game.net(), kWaits), halt, rails);
-}
-
 // The five who wait: past the brook, the harbour's bridge (two of them), the
 // canyon and the strait, so three of them can be the first. And the two towns
 // where nobody does.
@@ -218,16 +205,12 @@ void furnish(JourneyGame &game, const RailNetwork::Land &land, RealmRails::Netwo
         find.mark = Pnt3f(mark[0], mark[1], mark[2]);
         find.name = site.name;
         find.isle = site.region + 1;
-        // (on the expedition only the travelers get on)
-        find.friendly = site.friendly && network == RealmRails::INTACT;
         finds.push_back(find);
     }
     game.setBeacons(std::move(beacons));
     game.setFinds(std::move(finds));
     if (network == RealmRails::WEATHERED)
         seatTravelers(game, land);
-    else
-        seatHalt(game);
 }
 
 std::function<JourneyGame::Begin(RailNetwork &)> laying(RealmRails::Network network)
@@ -276,7 +259,14 @@ void JourneyMap::begin(JourneyGame &game, const RailNetwork::Land &land,
 {
     game.start(land, laying(network), layLegs);
     furnish(game, land, network);
-    game.setIsles(regionAt);
+    // (asked for every texel of the map: worked out once, or an opening ride
+    // that is skipped would stop the picture for half a second)
+    static const JourneyWake kIsles = [] {
+        JourneyWake isles;
+        isles.start(regionAt);
+        return isles;
+    }();
+    game.setIsles([](float x, float z) { return kIsles.isleAt(x, z); });
     std::vector<Pnt3f> lamps;
     for (const Archipelago::SeaLamp &lamp : Archipelago::seaLamps())
         lamps.emplace_back(lamp.at[0], lamp.at[1], lamp.at[2]);

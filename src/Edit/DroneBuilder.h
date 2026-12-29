@@ -52,6 +52,9 @@ class DroneBuilder
     {
         m_radius = radiusAfter(upgrades);
     }
+    // As far as whoever sends it has the signal for (Expedition::Abilities):
+    // kept between kRadius and kWidest.
+    void setRadius(float radius);
     float radius() const
     {
         return m_radius;

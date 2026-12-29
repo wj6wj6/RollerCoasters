@@ -140,6 +140,10 @@ void setSubdivision(int level);
 // sits in it. All of them, whole and full, until set (ADR 0045: a train that
 // grows by those who get on).
 void setVehicles(int count, float last = 1.0f, bool seated = true);
+// In which of them someone sits at all (bit 1 is the first cart): everywhere,
+// until set. For a train that empties seat by seat.
+constexpr unsigned int kAllSeated = ~0u;
+void setSeated(unsigned int cars);
 
 // One of the riders not in a cart: their hips at the origin of `hips`
 // (column major, looking along its third axis), legs down (`sitting` 0) to

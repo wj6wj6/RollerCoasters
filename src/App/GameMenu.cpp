@@ -351,7 +351,10 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
             // a move, tilt or new point in progress: Esc cancels that first
             if (tw.trainView->editor.editing())
                 return false;
-            // off the journey's map, or back on its train
+            // held it skips the journey's scene; else off its map, or back on
+            // its train
+            if (tw.journey.escape(true))
+                return true;
             if (tw.journey.active() && tw.journey.back())
                 return true;
             show(tw, Screen::Pause);
@@ -386,7 +389,7 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
         // a move, tilt or new point in progress keeps the keys until it ends
         if (tw.trainView->editor.editing())
             return false;
-        if (tw.journey.active()) // (its keys are its own; T still stops the time)
+        if (tw.journey.active()) // (its keys are its own; T stops the time where it is no watch)
         {
             if (!keys.matches(Action::FreezeTime, e))
                 return false; // (JourneyPlay::mouse() keeps the rest)
@@ -428,6 +431,11 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
         {
             if (m_pickModifier != 0 && KeyBinds::normalize(e.key) == m_pickModifier)
                 setPickedKey(tw, m_pickModifier, e.state);
+            return true;
+        }
+        if (e.key == Key::Escape && tw.journey.escape(false) && !open())
+        {
+            show(tw, Screen::Pause);
             return true;
         }
         tw.journey.key(e);
@@ -654,7 +662,7 @@ void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)
     {
         if (perfShown)
             drawPerf(tw, gui);
-        else
+        else if (!tw.journey.watches()) // (a scene says itself how to skip it)
             gui.text(2, 2, tw.journey.deeper() ? "Esc  Back" : "Esc  Menu", {255, 255, 255, 170});
         if (s.frozen)
             gui.text(gui.width() / 2, gui.height() / 2 - 20,
@@ -1004,12 +1012,28 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
             show(tw, Screen::Video);
         if (gui.button({cx - 102, y + 48, 204, kButtonH}, "Controls..."))
             show(tw, Screen::Controls);
-        if (gui.button({cx - 102, y + 72, 204, kButtonH}, "Start Again"))
+        int below = y + 72;
+        if (tw.journey.canSandbox())
+        {
+            // everything the travelers would teach, at once
+            const bool again = tw.journey.canReplay();
+            bool sandbox = tw.journey.sandbox();
+            if (gui.toggle({cx - 102, below, again ? 98 : 204, kButtonH},
+                           again ? "Sandbox" : "Sandbox Unlock", sandbox))
+                tw.journey.setSandbox(sandbox);
+            if (again && gui.button({cx + 4, below, 98, kButtonH}, "Aurora Again"))
+            {
+                tw.journey.replayFinale();
+                show(tw, Screen::None);
+            }
+            below += 24;
+        }
+        if (gui.button({cx - 102, below, 204, kButtonH}, "Start Again"))
             confirm(tw, "Take all your track away and start again?", [](TrainWindow &window) {
                 window.journey.enter(true);
                 window.menu.show(window, Screen::None);
             });
-        quitToTitle(tw, gui, y + 108);
+        quitToTitle(tw, gui, below + 36);
         return;
     }
     if (gui.button({cx - 102, y + 24, 98, kButtonH}, "Ride..."))

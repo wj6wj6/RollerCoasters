@@ -14,7 +14,9 @@
                     shows at some hours and in some weather (PocketWatch,
                     Viewlines);
                   * old tickets, stamps and parts of blueprints in all the
-                    corners of the map (Album), and a scrapbook (Scrapbook).
+                    corners of the map (Album), and a scrapbook (Scrapbook);
+                  * people of the old days who can still be seen, faintly, at
+                    what they did there (Echoes).
 
                   Nothing here can be lost or done too late. No window, no
                   graphics: tests/ExpeditionPuzzlesCheck.cpp.
@@ -359,6 +361,54 @@ class Scrapbook
 
 //************************************************************************
 //
+// * Echoes of the old days
+//========================================================================
+// Who still sits, waits or works where they always did: seen only from close
+// by, as light, and gone again when one goes. Nothing depends on them.
+struct Echo
+{
+    enum Doing : unsigned char
+    {
+        Sitting,
+        Standing,
+        Waving,
+        Working
+    };
+    const char *name;
+    int region;
+    float x, z;
+    bool platform; // on a station's: else on the ground there
+    Doing doing;
+    int people;  // side by side
+    float faces; // radians, 0 towards +x
+};
+const std::vector<Echo> &echoes();
+
+class Echoes
+{
+  public:
+    static constexpr float kNear = 42.0f, kFar = 95.0f; // units: all of it, nothing
+    static constexpr float kComes = 1.6f;               // seconds
+    // Someone is at (x, z): the echo they have come upon, once each time they
+    // do; -1: none.
+    int advance(float x, float z, float seconds);
+    float strength(int echo) const; // as it is seen, 0 to 1
+    bool met(int echo) const;       // ever
+    void set(int echo);
+    int count() const;
+    unsigned int mask() const
+    {
+        return m_met;
+    }
+
+  private:
+    unsigned int m_met = 0;
+    int m_at = -1; // the one they are with
+    std::vector<float> m_strength;
+};
+
+//************************************************************************
+//
 // * All of it
 //========================================================================
 struct Progress
@@ -371,6 +421,7 @@ struct Progress
     PocketWatch watch;
     Viewlines viewlines;
     Scrapbook scrapbook;
+    Echoes echoes;
 
     Abilities abilities() const
     {
@@ -386,10 +437,10 @@ struct Progress
     // What the player comes upon there; -1: nothing new.
     struct Found
     {
-        int ticket = -1, secret = -1, scrap = -1;
+        int ticket = -1, secret = -1, scrap = -1, echo = -1;
         bool any() const
         {
-            return ticket >= 0 || secret >= 0 || scrap >= 0;
+            return ticket >= 0 || secret >= 0 || scrap >= 0 || echo >= 0;
         }
     };
     Found explore(const Moment &moment, const Weather &weather, float seconds);

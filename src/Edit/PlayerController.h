@@ -100,6 +100,10 @@ class PlayerController
     {
         m_thermals = std::move(thermals);
     }
+    // The paraglider one has: how much faster it flies and slower it sinks than
+    // the first, and whether it is made for warm air (else a thermal does not
+    // carry it).
+    void setGlider(float speed, float fall, bool thermals);
     // The feet there, at rest: on what is just below, and out of what is in
     // the way there.
     void place(const Pnt3f &feet);
@@ -107,6 +111,8 @@ class PlayerController
     // went. The paraglider can be opened at once; with the jump key still held
     // down it opens by itself at the top.
     void eject(const Pnt3f &feet, const Pnt3f &forward, float speed);
+    // Under the open paraglider there, the way it looks: where someone left off.
+    void glideFrom(const Pnt3f &feet, float heading);
     // Everything as new.
     void reset();
 
@@ -142,7 +148,7 @@ class PlayerController
     float speed() const; // over the ground
     // Over the ground or the water below.
     float altitude() const;
-    // How fast the air there rises.
+    // How fast the air there lifts the paraglider.
     float updraft(const Pnt3f &at) const;
     float opened() const // the paraglider, 0 to 1
     {
@@ -174,6 +180,12 @@ class PlayerController
 
     World m_world;
     std::vector<Thermal> m_thermals;
+    struct Glider
+    {
+        float speed = 1.0f, fall = 1.0f;
+        bool thermals = true;
+    };
+    Glider m_glider;
     Pnt3f m_at = Pnt3f(0.0f, 0.0f, 0.0f), m_velocity = Pnt3f(0.0f, 0.0f, 0.0f);
     Mode m_mode = Mode::Air;
     float m_lag = 0.0f;     // how far the feet are above where they are seen

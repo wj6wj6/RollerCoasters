@@ -66,6 +66,15 @@ void line(JourneyGame &game)
     });
 }
 
+// Only a train that nobody is on can be called.
+void stepOff(JourneyGame &game, const Pnt3f &feet)
+{
+    JourneyGame::Body body;
+    body.state = JourneyGame::Body::Walking;
+    body.feet = feet;
+    game.setBody(body);
+}
+
 DroneBuilder::Input towards(float x, float z, bool fast = false)
 {
     DroneBuilder::Input input;
@@ -338,14 +347,12 @@ void keeps()
     JourneyGame::Find place;
     place.at = place.mark = Pnt3f(120.0f, 7.0f, 20.0f);
     place.name = "Found";
-    place.friendly = true;
     game.setFinds({place});
     game.setSeaLamps({Pnt3f(360.0f, 0.0f, 10.0f)}); // (it takes some speed)
     game.go();
     for (float t = 0.0f; t < 6.0f; t += kFrame)
         game.advance(kFrame);
-    expect(game.found() == 1 && game.friends() == 1 && game.beaconsLit() == 1 &&
-               game.seaLampsLit() == 1,
+    expect(game.found() == 1 && game.beaconsLit() == 1 && game.seaLampsLit() == 1,
            "something is lit and found on the way");
     game.rush();
     for (float t = 0.0f; t < 1.0f; t += kFrame)
@@ -362,10 +369,15 @@ void keeps()
         TrainCall::nearestRails(game.net(), Pnt3f(520.0f, 5.0f, 8.0f), 16.0f);
     expect(TrainCall::put(game, stop, Pnt3f(1.0f, 0.0f, 0.0f)) && game.standing(),
            "a train under way stands there at once");
-    expect(rest(game.save()) == rest(before) && game.friends() == 1, "all of the journey is kept");
+    expect(rest(game.save()) == rest(before), "all of the journey is kept");
     expect(game.steam() == steam && game.light() == light, "its steam and its light too");
+    const std::string at = game.save();
     TrainCall call;
-    expect(call.start(game, game.net().anchors()[2].id) && rest(game.save()) == rest(before) &&
+    expect(!call.start(game, game.net().anchors()[2].id) && game.save() == at,
+           "whoever is on it does not call it");
+    stepOff(game, Pnt3f(520.0f, 5.0f, 8.0f));
+    const std::string off = game.save();
+    expect(call.start(game, game.net().anchors()[2].id) && rest(game.save()) == rest(off) &&
                game.steam() == steam,
            "and when it is called");
 }
@@ -404,6 +416,7 @@ void calls()
            "what was laid before can still be undone");
 
     // called: it rolls in and stops at the anchor
+    stepOff(game, Pnt3f(520.0f, 5.0f, 8.0f));
     TrainCall call;
     for (const int k : {0, 2, 4})
     {

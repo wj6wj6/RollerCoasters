@@ -44,6 +44,9 @@ enum class Bell
     Lever,  // moved a notch
     Rush,   // steam let go
     Whistle,
+    Echo,   // three seconds of the opening ride's tune, from far away
+    Ticket, // an old ticket, a stamp: into the album
+    Clock,  // a town's great clock: something is whole again
     Kinds
 };
 // Any thread may call these; the one that plays takes what is there at the

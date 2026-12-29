@@ -290,7 +290,6 @@ void checkRide()
             expect(flat(again.front().at, game.front().at) < 0.05f && again.standing(),
                    "the train where it was");
             expect(again.beaconsLit() == 3 && again.found() == game.found() &&
-                       again.friends() == game.friends() && again.aboard() == game.aboard() &&
                        again.seaLampsLit() == game.seaLampsLit() &&
                        std::fabs(again.map().share(-1) - game.map().share(-1)) < 0.02f,
                    "and what it lit and found");
@@ -329,7 +328,7 @@ void checkRide()
     expect(game.beaconsLit() == static_cast<int>(game.beacons().size()) - 1,
            "and lights the great lamps beside it");
     expect(fastest > 130.0f && fastest < 200.0f, "fast where it goes down");
-    expect(kept && game.aboard(), "and nobody is left waiting");
+    expect(kept, "it was kept on the way");
 }
 
 // Rails of the old line that are newer than what was saved.
@@ -1024,7 +1023,7 @@ void checkWeathered()
     JourneyMap::begin(game, over(world()), WEATHERED);
     expect(!whole.expedition() && whole.net().edges().size() == 137, "the old days: all of it");
     expect(game.expedition() && game.beacons().size() == whole.beacons().size() &&
-               game.finds().size() == whole.finds().size() && !game.hasHalt(),
+               game.finds().size() == whole.finds().size(),
            "the expedition: the same map, others who wait");
     float left = 0.0f, all = 0.0f;
     for (const RailNetwork::Edge &edge : whole.net().edges())
@@ -1152,7 +1151,7 @@ void checkExpedition()
     JourneyMap::begin(intact, over(world()));
     const std::string before = intact.save();
     if (intact.load(half))
-        expect(!intact.expedition() && intact.cars() == 1, "and not one of the old days");
+        expect(!intact.expedition() && intact.cars() == 6, "and not one of the old days");
     else
         expect(intact.save() == before, "or refused");
 }
@@ -1181,6 +1180,12 @@ void checkSavedBefore()
                flat(again.front().at, game.front().at) < 0.05f && !again.era().broken(0),
            "and nothing of it is lost");
     expect(again.save() == text, "written again it is the same");
+    // (that one still had someone waiting at a halt, aboard or not)
+    std::string first = text;
+    first.insert(first.find("\nisles ") + 1, "halt 1 1 3\n");
+    JourneyGame other;
+    JourneyMap::begin(other, over(world()));
+    expect(other.load(first) && other.save() == text, "who waited at the first halt is no matter");
     // over a journey that went further: nothing of that one is left
     for (int i = 0; i < 20 * 60; ++i)
     {

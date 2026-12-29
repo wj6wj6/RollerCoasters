@@ -9,15 +9,22 @@
                   small light on it burns, and how wide a way of the grey map
                   it wakes for good (JourneyWake). Near one of the great lamps
                   the light goes over into it, and it keeps what it got; places
-                  with a name are found by riding past. Nothing here can be
-                  lost, and nothing has to be done in any order.
+                  with a name are found by whoever comes near, on the train
+                  or on foot, under the paraglider or in the water (Body).
+                  Nothing here can be lost, and nothing has to be done in any
+                  order.
+
+                  Someone has to be on the train for it to go (manned()): left
+                  alone it brakes and stands, whatever is laid ahead of it,
+                  until it is boarded or called (rollIn()).
 
                   Its expedition (docs/expedition-design.md, setExpedition())
                   is played on what the years left of the old railway: five
                   travelers wait at their stations, each brings a blueprint
                   (ExpeditionPuzzles), what may be laid depends on those
                   (allowed()), and a town wakes when the train comes
-                  (EraLayer). Without it none of that is there.
+                  (EraLayer). Without it none of that is there, and the train
+                  is as long as it was in the old days.
 
                   JourneyPlay (src/App) has its keys, cameras and picture.
 
@@ -86,8 +93,7 @@ class JourneyGame
         Pnt3f mark; // over it
         std::string name;
         int isle = 0;
-        bool friendly = false; // someone there gets on
-        float since = -1.0f;   // seconds since it was found; negative: not yet
+        float since = -1.0f; // seconds since it was found; negative: not yet
     };
     void setFinds(std::vector<Find> finds);
     const std::vector<Find> &finds() const
@@ -97,23 +103,11 @@ class JourneyGame
     int found() const;
     // The one found since this was last asked; -1: none.
     int newFind();
-    // The island the train came to for the first time since then; 0: none.
+    // The island come to for the first time since then; 0: none.
     int newIsle();
     bool visited(int isle) const
     {
         return isle >= 0 && isle < 32 && (m_visited >> isle & 1u) != 0;
-    }
-    int friends() const // who got on at the places found
-    {
-        return m_friends;
-    }
-    float sinceFriend() const // seconds since the last of them did
-    {
-        return m_sinceFriend;
-    }
-    int haltCart() const // the one who waited sits in: 1 is the first
-    {
-        return 1 + m_before;
     }
     // Which island lies where (0: the sea): the map to wake.
     void setIsles(const std::function<int(float x, float z)> &isle);
@@ -122,10 +116,40 @@ class JourneyGame
         return m_map;
     }
 
-    // Someone waits beside the rails at an anchor. `halt`: the middle of what
-    // they stand on, `rails`: the rails there. After start().
-    void setHalt(int anchor, const Pnt3f &halt, const Pnt3f &rails);
     void advance(float seconds);
+
+    // Where the player is. Off the train they carry a small lantern: what they
+    // come near is found and wakes as it does round the train, and the train
+    // stands. Kept with the journey.
+    struct Body
+    {
+        enum State : unsigned char
+        {
+            Riding,
+            Walking,
+            Swimming,
+            Gliding
+        };
+        State state = Riding;
+        Pnt3f feet = Pnt3f(0.0f, 0.0f, 0.0f); // (riding: no matter)
+        float heading = 0.0f, pitch = 0.0f;   // where they look, radians
+    };
+    void setBody(const Body &body);
+    const Body &body() const
+    {
+        return m_body;
+    }
+    bool manned() const
+    {
+        return m_body.state == Body::Riding;
+    }
+    // Where that is: the feet, or the train's front.
+    Pnt3f whereabouts() const
+    {
+        return manned() ? front().at : m_body.feet;
+    }
+    // The same for what lies about (explore()).
+    Expedition::Moment moment(float whaleAway = 1.0e6f) const;
 
     // The journey so far as text, and from there on again, in place of this
     // one: after everything above has been set. False when it is none of this
@@ -176,6 +200,17 @@ class JourneyGame
     int newTraveler();
     // The stop whose traveler is getting on, and for how many seconds: they
     // sit after kSits, and it goes on after kMet. -1: none.
+    static constexpr float kCartComes = 1.5f, kHops = 2.3f, kSits = 3.2f, kMet = 12.0f;
+    bool meeting() const
+    {
+        return m_reuniting >= 0;
+    }
+    // Enough of it: they sit at once, and it goes on.
+    void endReunion();
+    float sinceTraveler() const // seconds since the last of them sat down
+    {
+        return m_sinceTraveler;
+    }
     int reuniting() const
     {
         return m_reuniting;
@@ -184,8 +219,20 @@ class JourneyGame
     {
         return m_reunitingFor;
     }
-    // The furnace and those with someone in them: 1 to 6.
+    // The furnace, and a car for each traveler aboard: 1 to 6. In the old days
+    // it is the whole train.
     int cars() const;
+    // The end of it: all five aboard, and the train comes to the observatory.
+    // True from then on, until it has been seen (setFinaleSeen()).
+    bool finaleDue() const;
+    bool finaleSeen() const
+    {
+        return m_finaleSeen;
+    }
+    void setFinaleSeen()
+    {
+        m_finaleSeen = true;
+    }
 
     const Expedition::Progress &progress() const
     {
@@ -238,8 +285,8 @@ class JourneyGame
     bool newSlip();
     // Other old rails in place of these, and none of the player's: under a
     // train that goes on as if nothing had happened, for the tunnel of the
-    // opening ride. Who waited beside the others (setHalt(), setExpedition())
-    // is gone with them. False, and nothing has changed, when the train would
+    // opening ride. Who waited beside the others (setExpedition()) is gone with
+    // them. False, and nothing has changed, when the train would
     // have none under it.
     bool exchange(const std::function<Begin(RailNetwork &)> &lay,
                   std::function<void(RailNetwork &)> later = {});
@@ -261,10 +308,18 @@ class JourneyGame
     {
         return m_drive > 0 ? m_notch : m_drive;
     }
+    // (All of them do nothing while nobody is on the train.)
     void faster(); // from a stop straight to the cruise
     void slower(); // stopping: harder; standing: back
     void go();     // on, at the cruise if it stood
     void brake();  // as hard as it can, to a stop
+    // With nobody on it: slowly on to whoever called it, until brake().
+    void rollIn();
+    // A scene has the train (ExpeditionCutscene): on by exactly so many units,
+    // over the forks as they are set. No lever, nothing is found or lit, and
+    // the ages go on.
+    void lead(float units, float seconds);
+    void stand(); // at once, wherever it is
     // Off the lever, rolling as the slopes have it, down and back again; and
     // on it again. From a stand it lets go of the brakes.
     void coast();
@@ -323,42 +378,6 @@ class JourneyGame
     // from the edge's first anchor, going on from there (`on`) or towards it.
     // Nothing else changes. False: no such edge, or someone gets on.
     bool place(int edge, float along, bool on);
-
-    // The one who waits at the halt. Its lantern wakes with a train near by;
-    // when one stops there they get on, in a cart of their own.
-    const Pnt3f &halt() const
-    {
-        return m_halt;
-    }
-    const Pnt3f &haltRails() const // (the rails beside it)
-    {
-        return m_haltRails;
-    }
-    bool hasHalt() const
-    {
-        return m_haltAnchor >= 0;
-    }
-    int haltAnchor() const
-    {
-        return m_haltAnchor;
-    }
-    float haltAwake() const // seconds; negative: asleep
-    {
-        return m_haltAwake;
-    }
-    static constexpr float kCartComes = 1.5f, kHops = 2.3f, kSits = 3.2f, kMet = 3.8f;
-    float met() const // seconds the train has stood there; kMet: long gone on
-    {
-        return m_met;
-    }
-    bool meeting() const
-    {
-        return (m_met > 0.0f && m_met < kMet) || m_reuniting >= 0;
-    }
-    bool aboard() const
-    {
-        return m_met >= kSits;
-    }
 
     // Building: each can be undone and done again. (A train that waits where
     // the rails ended goes on by itself.) lay() gives the anchor at the far
@@ -479,13 +498,14 @@ class JourneyGame
 
   private:
     void move(float dt);
-    void meet(float dt);
     void reunite(float dt);
     void goOn();
     void slip(float dt);
     float holds() const; // the steepest it does not roll back on
     float waitsAt(float from) const;
     bool waits(const Station &stop) const;
+    void sitDown();
+    void revive(int region);
     void survey(bool tell);
     void stir(float seconds);
     float stationsAwake() const;
@@ -507,9 +527,10 @@ class JourneyGame
     std::vector<Beacon> m_beacons{Beacon()};
     size_t m_at = 0;
     std::vector<Find> m_finds;
-    int m_newFind = -1, m_newIsle = 0, m_friends = 0;
-    int m_before = 0; // of them, before the one at the halt
-    float m_sinceFriend = 1.0e3f;
+    int m_newFind = -1, m_newIsle = 0;
+    float m_sinceTraveler = 1.0e3f;
+    Body m_body;
+    bool m_called = false; // it rolls in by itself
     unsigned int m_visited = 0;
     JourneyWake m_map;
     bool m_ranOut = false; // it stands where the rails ended
@@ -521,11 +542,8 @@ class JourneyGame
     bool m_coasts = false, m_rushes = false, m_hard = false; // (hard: the brakes)
     float m_steam = 1.0f, m_grinds = 0.0f, m_whistled = 1.0e3f;
     float m_rests = 0.0f; // seconds it has hardly rolled
-    Pnt3f m_halt, m_haltRails;
-    int m_haltAnchor = -1;
     bool m_startsOver = false;
     std::function<void(RailNetwork &)> m_later;
-    float m_haltAwake = -1.0f, m_met = 0.0f;
     bool m_goOn = false; // (once the one who gets on sits)
     float m_light = 0.0f, m_seconds = 0.0f;
     bool m_pouring = false, m_begun = false;
@@ -538,6 +556,7 @@ class JourneyGame
     Expedition::Progress m_progress;
     EraLayer m_era;
     float m_awake = 0.0f;
+    bool m_finaleSeen = false;
     int m_reuniting = -1;
     float m_reunitingFor = 0.0f;
     int m_newJoined = -1, m_newCrossing = -1, m_newTraveler = -1;
