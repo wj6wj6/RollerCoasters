@@ -29,6 +29,26 @@ static_assert(offsetof(TrackVertex, normal) == offsetof(TrainModel::Vertex, norm
                   offsetof(TrackVertex, texCoord) == offsetof(TrainModel::Vertex, texCoord),
               "the track's and the train's vertices are laid out alike");
 
+// TrackMesh::triangles()' in pieces for the frustum, none of which is both iron
+// and ballast (from `gravel` on).
+static std::vector<TrackSpans::Span> spansOf(const TrackMesh &mesh,
+                                             const std::vector<uint32_t> &indices, uint32_t wood,
+                                             uint32_t gravel)
+{
+    const std::vector<uint32_t> rest(indices.begin() + gravel, indices.end());
+    std::vector<TrackSpans::Span> spans =
+        TrackSpans::build(mesh.vertices(), {indices.begin(), indices.begin() + gravel}, wood,
+                          static_cast<uint32_t>(mesh.plateVertexCount() / 4) * 6,
+                          static_cast<uint32_t>(TrackMesh::kPlateBoxes));
+    for (TrackSpans::Span span : TrackSpans::build(mesh.vertices(), rest, 0, 0, 1))
+    {
+        span.first += gravel;
+        span.end += gravel;
+        spans.push_back(span);
+    }
+    return spans;
+}
+
 VulkanRide::~VulkanRide()
 {
     stop();
@@ -61,7 +81,7 @@ bool VulkanRide::start(VulkanRenderer &renderer, std::string &error, VulkanSun *
 
 //************************************************************************
 //
-// * The pictures: white, the track's two, the train's
+// * The pictures: white, the track's three, the train's
 //========================================================================
 bool VulkanRide::uploadPictures(TrackPictures track, std::string &error)
 {
@@ -74,10 +94,12 @@ bool VulkanRide::uploadPictures(TrackPictures track, std::string &error)
         track.wood.empty() ? trackWoodPixels() : std::move(track.wood);
     const std::vector<unsigned char> iron =
         track.iron.empty() ? trackIronPixels() : std::move(track.iron);
-    for (int k : {kWood, kIron})
+    const std::vector<unsigned char> gravel =
+        track.gravel.empty() ? trackGravelPixels() : std::move(track.gravel);
+    for (int k : {kWood, kIron, kGravel})
     {
         Picture &picture = pictures[static_cast<size_t>(k)];
-        picture.levels = PixelArt::mipmaps(k == kWood ? wood : iron);
+        picture.levels = PixelArt::mipmaps(k == kWood ? wood : k == kIron ? iron : gravel);
         picture.width = picture.height = static_cast<uint32_t>(PixelArt::sizeOf(picture.levels[0]));
     }
     // TrainModel's: one level each (GL_TEXTURE_MAX_LEVEL 0), any shape
@@ -131,8 +153,7 @@ bool VulkanRide::makeTextures(TrackPictures track, std::string &error)
 // between levels, the white one and the train's are clamped.
 VkDescriptorImageInfo VulkanRide::pictureOf(size_t t) const
 {
-    const int k = static_cast<int>(t);
-    return {k == kWood || k == kIron ? m_repeat : m_clamp, m_textures[t].image.view,
+    return {isTrack(static_cast<int>(t)) ? m_repeat : m_clamp, m_textures[t].image.view,
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 }
 
@@ -450,9 +471,8 @@ bool VulkanRide::setTrack(const TrackMesh &mesh, std::string &error)
     }
     m_trackIndices = static_cast<uint32_t>(indices.size());
     m_woodIndices = static_cast<uint32_t>(wood);
-    m_spans = TrackSpans::build(vertices, indices, m_woodIndices,
-                                static_cast<uint32_t>(mesh.plateVertexCount() / 4) * 6,
-                                TrackMesh::kPlateBoxes);
+    m_gravelFirst = m_trackIndices - static_cast<uint32_t>(mesh.gravelIndexCount());
+    m_spans = spansOf(mesh, indices, m_woodIndices, m_gravelFirst);
     m_opening = mesh.opening();
     m_trackVertexCount = static_cast<int>(vertices.size());
     return true;
@@ -553,9 +573,8 @@ bool VulkanRide::makeSiding(const std::vector<ControlPoint> &points, Siding &sid
     vkUnmapMemory(m_device, siding.stagingMemory);
     siding.indices = static_cast<uint32_t>(indices.size());
     siding.wood = static_cast<uint32_t>(wood);
-    siding.spans = TrackSpans::build(vertices, indices, siding.wood,
-                                     static_cast<uint32_t>(mesh.plateVertexCount() / 4) * 6,
-                                     TrackMesh::kPlateBoxes);
+    siding.gravel = siding.indices - static_cast<uint32_t>(mesh.gravelIndexCount());
+    siding.spans = spansOf(mesh, indices, siding.wood, siding.gravel);
     siding.samples = static_cast<int>(mesh.railSamples().size());
     siding.uniform = mesh.uniformSampleCount();
     return true;
@@ -623,8 +642,12 @@ int VulkanRide::drawSidings(VkCommandBuffer commands, const float *glClip, Of of
         const VkDeviceSize offset = 0;
         vkCmdBindVertexBuffers(commands, 0, 1, &siding.vertices, &offset);
         vkCmdBindIndexBuffer(commands, siding.vertices, siding.indexOffset, VK_INDEX_TYPE_UINT32);
-        draws += drawSpans(commands, siding.spans, glClip, of == Of::Iron ? siding.wood : 0,
-                           of == Of::Wood ? siding.wood : siding.indices);
+        const uint32_t first = of == Of::Iron ? siding.wood : of == Of::Gravel ? siding.gravel : 0;
+        const uint32_t end = of == Of::Wood   ? siding.wood
+                             : of == Of::Iron ? siding.gravel
+                                              : siding.indices;
+        if (end > first)
+            draws += drawSpans(commands, siding.spans, glClip, first, end);
     }
     return draws;
 }
@@ -653,10 +676,15 @@ bool VulkanRide::makeRays(VulkanRays &rays, std::string &error)
         track.triangles = m_woodIndices / 3;
         VulkanRays::Triangles iron = track;
         iron.indices += static_cast<VkDeviceSize>(m_woodIndices) * sizeof(uint32_t);
-        iron.triangles = (m_trackIndices - m_woodIndices) / 3;
+        iron.triangles = (m_gravelFirst - m_woodIndices) / 3;
+        VulkanRays::Triangles gravel = track;
+        gravel.indices += static_cast<VkDeviceSize>(m_gravelFirst) * sizeof(uint32_t);
+        gravel.triangles = (m_trackIndices - m_gravelFirst) / 3;
         if ((track.triangles > 0 && !m_woodShape.made() &&
              !rays.make({track}, m_woodShape, error)) ||
-            (iron.triangles > 0 && !m_ironShape.made() && !rays.make({iron}, m_ironShape, error)))
+            (iron.triangles > 0 && !m_ironShape.made() && !rays.make({iron}, m_ironShape, error)) ||
+            (gravel.triangles > 0 && !m_gravelShape.made() &&
+             !rays.make({gravel}, m_gravelShape, error)))
             return false;
     }
     for (const TrainModel::Part &part : m_parts)
@@ -696,7 +724,14 @@ void VulkanRide::addRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
         object.indices = rays.addressOf(m_trackIndexBuffer);
         object.picture = firstPicture + kWood;
         rays.add(m_woodShape, VulkanRays::kSolid | VulkanRays::kRide, object);
-        object.indices += static_cast<uint64_t>(m_woodIndices) * sizeof(uint32_t);
+        const uint64_t indices = object.indices;
+        if (m_trackIndices > m_gravelFirst)
+        {
+            object.indices = indices + static_cast<uint64_t>(m_gravelFirst) * sizeof(uint32_t);
+            object.picture = firstPicture + kGravel;
+            rays.add(m_gravelShape, VulkanRays::kSolid | VulkanRays::kRide, object);
+        }
+        object.indices = indices + static_cast<uint64_t>(m_woodIndices) * sizeof(uint32_t);
         object.picture = firstPicture + kIron;
         object.material = Materials::tag(Materials::Steel);
         rays.add(m_ironShape, VulkanRays::kSolid | VulkanRays::kRide, object);
@@ -735,12 +770,13 @@ void VulkanRide::dropTrack()
     {
         m_rays->drop(m_woodShape);
         m_rays->drop(m_ironShape);
+        m_rays->drop(m_gravelShape);
     }
     m_trackVertexCount = 0;
     destroyBuffer(m_device, m_trackVertices, m_trackVertexMemory);
     destroyBuffer(m_device, m_trackIndexBuffer, m_trackIndexMemory);
     m_spans.clear();
-    m_trackIndices = m_woodIndices = 0;
+    m_trackIndices = m_woodIndices = m_gravelFirst = 0;
     m_opening = {};
     m_ranges.clear();
 }
@@ -919,15 +955,14 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
         const size_t index = static_cast<size_t>(t);
         const auto &picture = m_textures[index];
         const VkDescriptorSet set =
-            t == kWood || t == kIron
-                ? m_sets.detailed(index, picture.set, picture.image.view, true, mipBias)
-                : picture.set;
+            isTrack(t) ? m_sets.detailed(index, picture.set, picture.image.view, true, mipBias)
+                       : picture.set;
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_sets.layout(), 1, 1,
                                 &set, 0, nullptr);
     };
 
-    // The track: already in world coordinates, white, two materials (the
-    // sleepers' wood, then the iron: polished steel, step 10c), as
+    // The track: already in world coordinates, white, three materials (the
+    // wood, the ballast, then the iron: polished steel, step 10c), as
     // TrackRenderer::draw.
     if (drawsTrack())
     {
@@ -957,6 +992,13 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
             if (m_trackIndices > 0)
                 m_drawCalls += drawSpans(commands, m_spans, glClip, 0, m_woodIndices);
             m_drawCalls += drawSidings(commands, glClip, Of::Wood);
+            texture(kGravel);
+            m_drawCalls += drawSidings(commands, glClip, Of::Gravel);
+            if (m_trackIndices > m_gravelFirst)
+            {
+                bindTrack();
+                m_drawCalls += drawSpans(commands, m_spans, glClip, m_gravelFirst, m_trackIndices);
+            }
             texture(kIron);
             still.options[3] = Materials::tag(Materials::Steel);
             vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(still), &still);
@@ -964,7 +1006,7 @@ void VulkanRide::draw(VkCommandBuffer commands, int frame, int pass, VkPipeline 
             if (m_trackIndices > 0)
             {
                 bindTrack();
-                iron += drawSpans(commands, m_spans, glClip, m_woodIndices, m_trackIndices);
+                iron += drawSpans(commands, m_spans, glClip, m_woodIndices, m_gravelFirst);
             }
             m_drawCalls += iron;
             m_materialDraws += iron;
@@ -1049,7 +1091,7 @@ int VulkanRide::recordShadow(VkCommandBuffer commands, int frame, const VulkanSu
             vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(constants), &constants);
             if (m_trackIndices > 0)
                 draws += drawSpans(commands, m_spans, pass.glClip, 0, m_trackIndices);
-            draws += drawSidings(commands, pass.glClip, Of::Both);
+            draws += drawSidings(commands, pass.glClip, Of::All);
         }
     }
     if (pass.train && !m_parts.empty() && m_trainVertices != VK_NULL_HANDLE)
@@ -1153,7 +1195,7 @@ void VulkanRide::recordPlanarShadows(VkCommandBuffer commands, VkExtent2D extent
             vkCmdPushConstants(commands, m_sets.layout(), stages, 0, sizeof(constants), &constants);
             if (m_trackIndices > 0)
                 m_planarDraws += drawSpans(commands, m_spans, nullptr, 0, m_trackIndices);
-            m_planarDraws += drawSidings(commands, nullptr, Of::Both);
+            m_planarDraws += drawSidings(commands, nullptr, Of::All);
         }
     }
     if (!m_parts.empty() && m_trainVertices != VK_NULL_HANDLE)

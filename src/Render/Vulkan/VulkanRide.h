@@ -65,7 +65,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
     // either empty: the built-in one.
     struct TrackPictures
     {
-        std::vector<unsigned char> wood, iron;
+        std::vector<unsigned char> wood, iron, gravel;
     };
     // The pictures (the track's, the train's: TrainModel::pictures()),
     // the layouts, the pipeline and the train's shapes. With the sun (step
@@ -222,13 +222,14 @@ class VulkanRide : public VulkanRenderer::Overlay,
     std::vector<TrackSpans::Span> m_spans;
     int drawSpans(VkCommandBuffer commands, const std::vector<TrackSpans::Span> &spans,
                   const float *glClip, uint32_t first, uint32_t end) const;
-    // The sidings: their wood, their iron or both, with everything but
-    // their buffers bound.
+    // The sidings: their wood, their iron, their ballast or all of it, with
+    // everything but their buffers bound.
     enum class Of
     {
         Wood,
         Iron,
-        Both
+        Gravel,
+        All
     };
     int drawSidings(VkCommandBuffer commands, const float *glClip, Of of) const;
     struct Siding
@@ -243,7 +244,7 @@ class VulkanRide : public VulkanRenderer::Overlay,
         VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
         VkDeviceSize indexOffset = 0;
         int copiedIn = -1;
-        uint32_t indices = 0, wood = 0;
+        uint32_t indices = 0, wood = 0, gravel = 0; // where the ballast's start
         std::vector<TrackSpans::Span> spans;
         int samples = 0, uniform = 0;
         int frames = 0; // left out: how many more may still draw it
@@ -304,8 +305,12 @@ class VulkanRide : public VulkanRenderer::Overlay,
         VkDescriptorSet set = VK_NULL_HANDLE; // set 1: this image and its sampler
     };
     // m_textures' order: a white one (a part with no picture), the wood,
-    // the iron, then TrainModel::pictures().
-    static const int kWhite = 0, kWood = 1, kIron = 2, kTrainPictures = 3;
+    // the iron, the ballast, then TrainModel::pictures().
+    static const int kWhite = 0, kWood = 1, kIron = 2, kGravel = 3, kTrainPictures = 4;
+    static bool isTrack(int texture)
+    {
+        return texture == kWood || texture == kIron || texture == kGravel;
+    }
 
     VulkanRenderer *m_renderer = nullptr;
     VkDevice m_device = VK_NULL_HANDLE;
@@ -328,10 +333,11 @@ class VulkanRide : public VulkanRenderer::Overlay,
     VkFormat m_hdrFormat = VK_FORMAT_UNDEFINED;
     VulkanSun *m_sun = nullptr;
 
-    // the track: its vertices and triangles, wood first
+    // the track: its vertices and triangles, wood first, ballast last (from
+    // m_gravelFirst on; none of a light one)
     VkBuffer m_trackVertices = VK_NULL_HANDLE, m_trackIndexBuffer = VK_NULL_HANDLE;
     VkDeviceMemory m_trackVertexMemory = VK_NULL_HANDLE, m_trackIndexMemory = VK_NULL_HANDLE;
-    uint32_t m_trackIndices = 0, m_woodIndices = 0;
+    uint32_t m_trackIndices = 0, m_woodIndices = 0, m_gravelFirst = 0;
     // the train: every part's shapes, and 0 1 2 0 2 3, 4 5 6 4 6 7, ...
     VkBuffer m_trainVertices = VK_NULL_HANDLE, m_trainIndexBuffer = VK_NULL_HANDLE;
     VkDeviceMemory m_trainVertexMemory = VK_NULL_HANDLE, m_trainIndexMemory = VK_NULL_HANDLE;
@@ -341,7 +347,8 @@ class VulkanRide : public VulkanRenderer::Overlay,
     // their number), and which light shader the pipelines are of
     bool castsRays(const TrainModel::Part &part) const;
     VulkanRays *m_rays = nullptr;
-    VulkanRays::Shape m_woodShape, m_ironShape; // the track's sleepers, its rails
+    VulkanRays::Shape m_woodShape, m_ironShape,
+        m_gravelShape; // the track's sleepers, rails, ballast
     std::map<std::pair<int, int>, VulkanRays::Shape> m_partShapes;
     int m_trackVertexCount = 0;
     bool m_windowRays = false, m_hdrRays = false;

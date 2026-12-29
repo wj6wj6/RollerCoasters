@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <sstream>
 
@@ -28,6 +29,11 @@ constexpr float kPartsIn = 62.0f; // from a fork on, two ways may still be close
 constexpr float kSeaLevel = -1.0f;
 constexpr int kSamples = 12; // between two control points
 constexpr const char *kFormat = "rails 1";
+constexpr float kCell = 16.0f;   // a square of the grid
+constexpr int kPiece = 3;        // samples to a piece: about two and a half units
+constexpr float kOverrun = 0.4f; // where the rails end, the last sleeper
+constexpr float kJoint = 0.45f;  // each piece over the next: a bend's outer side is whole
+constexpr float kStepUp = 2.6f;  // PlayerController's
 
 Pnt3f plus(const Pnt3f &a, const Pnt3f &b, float t)
 {
@@ -255,6 +261,157 @@ std::vector<std::shared_ptr<const RailNetwork::Rails>> RailNetwork::rails() cons
                          [&edge](const auto &other) { return other->id == edge.rails->id; }))
             all.push_back(edge.rails);
     return all;
+}
+
+//************************************************************************
+//
+// * What of it is solid
+//========================================================================
+float RailNetwork::Bed::top(float aside)
+{
+    aside = fabsf(aside);
+    if (aside > kDeckHalf)
+        return kNoRails;
+    if (fabsf(aside - kGauge) <= kRailHalf)
+        return kRailTop;
+    if (aside <= kSleeperHalf)
+        return kSleeperTop;
+    const float t = (aside - kBallastTopHalf) / (kBallastFootHalf - kBallastTopHalf);
+    return kBallastTop + (kBallastFoot - kBallastTop) * (std::min)(1.0f, t);
+}
+
+// The pieces of all rails, and for each square of the map those that come near
+// it. The squares are found by a number made of both their places (hash()), so
+// only those with rails take any room; two that share a number share a list.
+struct RailNetwork::Grid
+{
+    struct Piece
+    {
+        Pnt3f a, b;
+        float length = 0.0f; // over the ground
+        float tall = 1.0f;   // its section, up and down: more on a slope
+        bool first = false, last = false;
+    };
+    std::vector<Piece> pieces;
+    std::vector<uint32_t> start; // of each list in `lists`, and the end of the last
+    std::vector<uint32_t> lists;
+    uint32_t mask = 0;
+
+    uint32_t hash(int cx, int cz) const
+    {
+        return (static_cast<uint32_t>(cx) * 73856093u ^ static_cast<uint32_t>(cz) * 19349663u) &
+               mask;
+    }
+    explicit Grid(const std::vector<std::shared_ptr<const Rails>> &all)
+    {
+        for (const std::shared_ptr<const Rails> &rails : all)
+        {
+            const std::vector<Rails::Sample> &samples = rails->samples;
+            for (size_t i = 0; i + 1 < samples.size(); i += kPiece)
+            {
+                const size_t to = (std::min)(i + kPiece, samples.size() - 1);
+                Piece piece;
+                piece.a = samples[i].at;
+                piece.b = samples[to].at;
+                piece.length = (std::max)(1.0e-3f, across(piece.a, piece.b));
+                piece.tall = size(minus(piece.b, piece.a)) / piece.length;
+                piece.first = i == 0;
+                piece.last = to + 1 == samples.size();
+                pieces.push_back(piece);
+            }
+        }
+        struct Near
+        {
+            int cx, cz;
+            uint32_t piece;
+        };
+        std::vector<Near> near;
+        const auto cell = [](float v) { return static_cast<int>(floorf(v / kCell)); };
+        for (size_t i = 0; i < pieces.size(); ++i)
+        {
+            const Piece &p = pieces[i];
+            const float wide = Bed::kDeckHalf + kJoint;
+            for (int cx = cell((std::min)(p.a.x, p.b.x) - wide);
+                 cx <= cell((std::max)(p.a.x, p.b.x) + wide); ++cx)
+                for (int cz = cell((std::min)(p.a.z, p.b.z) - wide);
+                     cz <= cell((std::max)(p.a.z, p.b.z) + wide); ++cz)
+                    near.push_back({cx, cz, static_cast<uint32_t>(i)});
+        }
+        uint32_t lots = 16;
+        while (lots < near.size())
+            lots *= 2;
+        mask = lots - 1;
+        start.assign(static_cast<size_t>(lots) + 1, 0);
+        for (const Near &n : near)
+            ++start[hash(n.cx, n.cz) + 1];
+        for (size_t i = 1; i < start.size(); ++i)
+            start[i] += start[i - 1];
+        lists.resize(near.size());
+        std::vector<uint32_t> next(start.begin(), start.end() - 1);
+        for (const Near &n : near)
+            lists[next[hash(n.cx, n.cz)]++] = n.piece;
+    }
+};
+
+const RailNetwork::Grid &RailNetwork::grid() const
+{
+    if (!m_grid || m_gridVersion != m_version)
+    {
+        m_grid = std::make_shared<const Grid>(rails());
+        m_gridVersion = m_version;
+    }
+    return *m_grid;
+}
+
+template <class Hit> void RailNetwork::tracksAt(float x, float z, Hit hit) const
+{
+    if (m_edges.empty())
+        return;
+    const Grid &grid = this->grid();
+    const uint32_t list =
+        grid.hash(static_cast<int>(floorf(x / kCell)), static_cast<int>(floorf(z / kCell)));
+    for (uint32_t i = grid.start[list]; i < grid.start[list + 1]; ++i)
+    {
+        const Grid::Piece &p = grid.pieces[grid.lists[i]];
+        const float wx = (p.b.x - p.a.x) / p.length, wz = (p.b.z - p.a.z) / p.length;
+        const float along = (x - p.a.x) * wx + (z - p.a.z) * wz;
+        if (along < (p.first ? -kOverrun : -kJoint) ||
+            along > p.length + (p.last ? kOverrun : kJoint))
+            continue;
+        const float on = (std::min)(p.length, (std::max)(0.0f, along));
+        const float top = Bed::top((z - p.a.z) * wx - (x - p.a.x) * wz);
+        if (top == kNoRails)
+            continue;
+        const float line = p.a.y + (p.b.y - p.a.y) * on / p.length;
+        if (hit(line + Bed::kDeckBottom * p.tall, line + top * p.tall))
+            return;
+    }
+}
+
+float RailNetwork::railSurfaceAt(float x, float y, float z) const
+{
+    float highest = kNoRails;
+    tracksAt(x, z, [&](float, float top) {
+        if (top <= y + kStepUp)
+            highest = (std::max)(highest, top);
+        return false;
+    });
+    return highest;
+}
+
+bool RailNetwork::railSolidAt(float x, float y, float z) const
+{
+    return railBlocks(x, y, y, z);
+}
+
+bool RailNetwork::railBlocks(float x, float low, float high, float z) const
+{
+    bool blocks = false;
+    tracksAt(x, z, [&](float bottom, float top) {
+        blocks = low < top && high > bottom;
+        return blocks;
+    });
+    return blocks;
 }
 
 std::vector<bool> RailNetwork::connected() const

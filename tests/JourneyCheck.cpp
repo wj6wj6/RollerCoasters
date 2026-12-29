@@ -18,6 +18,7 @@
 #include "TourAudio.h"
 #include "TrackRenderer.H"
 #include "TrackSampling.h"
+#include "PlayerController.h"
 
 #include <algorithm>
 #include <array>
@@ -48,6 +49,11 @@ void expect(bool ok, const char *what)
 float flat(const Pnt3f &a, const Pnt3f &b)
 {
     return std::hypot(a.x - b.x, a.z - b.z);
+}
+
+float dot(const Pnt3f &a, const Pnt3f &b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
 RailNetwork::Spot on(int anchor)
@@ -327,7 +333,7 @@ void checkRide()
     // (the harbour's stands apart: a reason to lay rails of one's own)
     expect(game.beaconsLit() == static_cast<int>(game.beacons().size()) - 1,
            "and lights the great lamps beside it");
-    expect(fastest > 130.0f && fastest < 200.0f, "fast where it goes down");
+    expect(fastest > 95.0f && fastest < 160.0f, "fast where it goes down");
     expect(kept, "it was kept on the way");
 }
 
@@ -431,12 +437,12 @@ void checkTrain()
         expect(game.landmark() > 0.1f, "the lamp has some of its light");
         if (hill)
         {
-            expect(fastest > JourneyGame::kCruise + 25.0f && brightest > 0.75f,
+            expect(fastest > game.cruise() + 20.0f && brightest > 0.75f,
                    "a hill makes it fast and bright");
             expect(slowest >= JourneyGame::kCreep - 1.0f, "and does not stop it");
         }
         else
-            expect(std::fabs(fastest - JourneyGame::kCruise) < 7.0f, "level: it cruises");
+            expect(std::fabs(fastest - game.cruise()) < 7.0f, "level: it cruises");
         const float before = game.landmark();
         for (int trips = 0; trips < 12 && !game.lit(); ++trips)
         {
@@ -510,22 +516,34 @@ void checkDriving()
         game.faster();
         expect(game.lever() == Lever::Slow, "one press and it goes, slowly");
         pass(game, 4.0f);
-        expect(game.speed() > 20.0f, "it does go");
+        // no faster than somebody walks beside it
+        expect(game.speed() > 6.0f && game.speed() <= 16.0f, "it does go");
         game.faster();
-        expect(game.lever() == Lever::Cruise, "a notch at a time");
+        expect(game.lever() == Lever::Leisure, "a notch at a time");
+        pass(game, 6.0f);
+        const float leisure = game.speed();
+        game.faster();
+        expect(game.lever() == Lever::Cruise, "and another");
         pass(game, 8.0f);
         const float cruise = game.speed();
         game.faster();
+        expect(game.lever() == Lever::Full, "to the last");
+        game.faster();
+        expect(game.lever() == Lever::Full, "of four");
         pass(game, 8.0f);
         const float full = game.speed(), left = game.steam();
-        game.slower();
-        game.slower();
-        expect(game.lever() == Lever::Slow, "two notches down");
-        pass(game, 8.0f);
+        for (int i = 0; i < 3; ++i)
+            game.slower();
+        expect(game.lever() == Lever::Slow, "three notches down");
+        pass(game, 10.0f);
         const float slow = game.speed();
-        std::printf("the lever: slow %.0f, cruise %.0f, full %.0f; steam %.2f after full\n", slow,
-                    cruise, full, left);
-        expect(slow < 0.65f * cruise && full > 1.15f * cruise && left < 0.95f, "three speeds");
+        std::printf("the lever: slow %.0f, leisure %.0f, cruise %.0f, full %.0f; steam %.2f after "
+                    "full\n",
+                    slow, leisure, cruise, full, left);
+        expect(slow > 8.0f && slow <= 16.0f, "slow is slow");
+        expect(leisure > 23.0f && leisure < 34.0f && cruise > 53.0f && cruise < 72.0f &&
+                   full > 95.0f && full < 127.0f && left < 0.95f,
+               "four speeds");
         game.slower();
         expect(game.lever() == Lever::Stop, "and none");
         pass(game, 4.0f);
@@ -536,7 +554,8 @@ void checkDriving()
         game.faster();
         expect(game.lever() == Lever::Slow, "from back to the first");
         game.faster();
-        pass(game, 4.0f);
+        game.faster();
+        pass(game, 5.0f);
         expect(game.speed() > 40.0f, "and on");
     }
     {
@@ -551,10 +570,8 @@ void checkDriving()
             if (hard)
                 game.brake();
             else
-            {
-                game.slower();
-                game.slower();
-            }
+                while (game.lever() > Lever::Stop)
+                    game.slower();
             for (int i = 0; i < 1000 && !game.standing(); ++i)
                 game.advance(0.02f);
             took[hard ? 1 : 0] = flat(game.front().at, at);
@@ -584,7 +601,7 @@ void checkDriving()
                     fastest, lasted, game.steam(), game.speed());
         expect(game.steam() > 0.6f && game.speed() > 60.0f, "it rolls on, and gathers steam");
     }
-    for (const int notch : {1, 2, 3, 4})
+    for (const int notch : {1, 2, 3, 4, 5})
     {
         // from rest on a slope: the engine pulls away from its slowest
         JourneyGame game = onLine(100.0f);
@@ -596,20 +613,22 @@ void checkDriving()
         pass(game, 3.0f);
         const float x = game.front().at.x;
         game.go();
-        if (notch == 1)
-            game.slower();
-        else if (notch == 3)
-            game.faster();
-        else if (notch == 4)
+        if (notch == 5)
             game.rush();
+        else
+        {
+            while (game.lever() > notch)
+                game.slower();
+            while (game.lever() < notch)
+                game.faster();
+        }
         pass(game, 3.0f);
+        constexpr const char *names[] = {"", "slow", "leisure", "cruise", "full", "a rush"};
+        constexpr float least[] = {0.0f, 6.0f, 18.0f, 28.0f, 45.0f, 60.0f};
         std::printf("%s from rest up a slope of %.2f at %.0f: %.0f units/s after 3 s\n",
-                    notch == 4   ? "a rush"
-                    : notch == 3 ? "full"
-                    : notch == 2 ? "cruise"
-                                 : "slow",
-                    game.front().forward.y, x, game.speed());
-        expect(game.speed() > (notch == 1 ? 25.0f : 34.0f), "it gets under way");
+                    names[notch], game.front().forward.y, x, game.speed());
+        expect(game.speed() > least[notch], "it gets under way");
+        expect(notch != 1 || game.speed() <= 16.0f, "and slowly at the first notch");
     }
     {
         // rolling at a hill that is too high for it: back again, and to rest
@@ -637,7 +656,7 @@ void checkDriving()
             if (i > 60)
                 slowest = std::fmin(slowest, game.speed());
         }
-        expect(slowest > 20.0f, "the engine takes it over");
+        expect(slowest > JourneyGame::kCreep - 2.0f, "the engine takes it over");
     }
     {
         // as far in each frame as in the next, however long they are
@@ -1156,6 +1175,310 @@ void checkExpedition()
         expect(intact.save() == before, "or refused");
 }
 
+// The lever's speeds as numbers, for every furnace there is; and the train
+// without anybody who waits for it.
+void checkPaces()
+{
+    using Lever = JourneyGame::Lever;
+    JourneyGame game;
+    JourneyMap::begin(game, over(world()), RealmRails::WEATHERED);
+    for (int aboard = 0; aboard <= Expedition::TRAVELERS; ++aboard)
+    {
+        if (aboard > 0)
+            game.progress().blueprints.reunite(aboard - 1);
+        const float slow = game.speedOf(Lever::Slow), leisure = game.speedOf(Lever::Leisure),
+                    cruise = game.speedOf(Lever::Cruise), full = game.speedOf(Lever::Full);
+        expect(game.speedOf(Lever::Stop) == 0.0f, "none at all");
+        expect(slow >= 10.0f && slow <= 14.0f && leisure >= 26.0f && leisure <= 32.0f &&
+                   cruise >= 56.0f && cruise <= 70.0f && full >= 100.0f && full <= 125.0f &&
+                   full + JourneyGame::kRush <= 150.0f,
+               "each notch within its bounds, whatever is burnt");
+        expect(cruise == game.cruise() && game.cars() == 1 + aboard &&
+                   game.train() == TrainModel::grandLength(1 + aboard),
+               "a car more for each");
+    }
+    static_assert(JourneyGame::kCreep <= 10.0f && JourneyGame::kBack <= 14.0f,
+                  "nor back in a hurry");
+
+    // nobody waits: nobody is stopped for, and nothing is missed
+    JourneyGame alone;
+    JourneyMap::begin(alone, over(world()), RealmRails::WEATHERED);
+    alone.setTravelersEnabled(false);
+    for (int i = 0; i < RealmRails::CROSSINGS; ++i)
+        mend(alone, i);
+    JourneyMap::Rider rider;
+    float seconds = 0.0f;
+    int came = 0;
+    bool met = false, back = false;
+    for (; seconds < 1200.0f && came < Expedition::TRAVELERS; seconds += 0.05f)
+    {
+        rider.play(alone);
+        const float before = alone.distance();
+        const int cars = alone.cars();
+        alone.advance(0.05f);
+        met = met || alone.meeting();
+        if (alone.newTraveler() >= 0)
+            ++came;
+        // (a car more behind it does not push it on)
+        back = back || (alone.cars() > cars && std::fabs(alone.distance() - before) > 10.0f);
+    }
+    std::printf("without travelers: %d cars after %.0f s, span %.0f\n", alone.cars(), seconds,
+                alone.abilities().span);
+    expect(came == Expedition::TRAVELERS && alone.cars() == 6 && !met && !back,
+           "every car and blueprint, and no stop for them");
+    expect(alone.abilities().span == 260.0f, "as with them");
+}
+
+// How far a part reaches, in the world's directions.
+struct Extent
+{
+    Pnt3f low = Pnt3f(1.0e9f, 1.0e9f, 1.0e9f), high = Pnt3f(-1.0e9f, -1.0e9f, -1.0e9f);
+};
+Extent extentOf(const TrainModel::Part &part)
+{
+    Extent extent;
+    const std::vector<TrainModel::Vertex> &all = TrainModel::vertices();
+    for (int i = part.first; i < part.first + part.count; ++i)
+    {
+        const float *const v = all[static_cast<size_t>(i)].position, *const m = part.model;
+        const Pnt3f at(m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12],
+                       m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13],
+                       m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14]);
+        extent.low = Pnt3f(std::fmin(extent.low.x, at.x), std::fmin(extent.low.y, at.y),
+                           std::fmin(extent.low.z, at.z));
+        extent.high = Pnt3f(std::fmax(extent.high.x, at.x), std::fmax(extent.high.y, at.y),
+                            std::fmax(extent.high.z, at.z));
+    }
+    return extent;
+}
+
+// Somebody on foot: two legs, side by side, that never cross.
+void checkFigure()
+{
+    using TrainModel::Pose;
+    float hips[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, TrainModel::hipHeight(), 0, 1};
+    const auto figure = [&hips](Pose pose, float phase, float speed) {
+        std::vector<TrainModel::Part> parts;
+        TrainModel::personPose(0, hips, pose, phase, speed, 1.3f, parts);
+        return parts;
+    };
+    // (the first four parts: a leg and its trousers, and the other's)
+    constexpr size_t kLeft = 0, kRight = 2;
+    const float turn = 6.2831853f;
+    float nearest = 1.0e9f, widest = 0.0f, sunk = 0.0f, floats = 0.0f;
+    bool against = true, even = true;
+    for (const Pose pose : {Pose::Idle, Pose::Walk, Pose::Run, Pose::Jump, Pose::Glide, Pose::Swim})
+        for (int k = 0; k < 32; ++k)
+        {
+            const float phase = turn * static_cast<float>(k) / 32.0f;
+            const float speed = pose == Pose::Idle ? 0.0f : pose == Pose::Walk ? 0.6f : 1.0f;
+            const std::vector<TrainModel::Part> parts = figure(pose, phase, speed);
+            const Extent left = extentOf(parts[kLeft]), right = extentOf(parts[kRight]);
+            nearest = std::fmin(nearest, right.low.x - left.high.x);
+            if (pose == Pose::Idle)
+                even = even && std::fabs(left.low.z - right.low.z) < 0.01f &&
+                       std::fabs(left.high.z - right.high.z) < 0.01f &&
+                       left.high.z - left.low.z < 1.0f && std::fabs(left.low.y) < 0.1f &&
+                       std::fabs(right.low.y) < 0.1f;
+            if (pose != Pose::Walk && pose != Pose::Run)
+                continue;
+            // one forward when the other is back; a foot always on the ground
+            const float a = left.low.z + left.high.z, b = right.low.z + right.high.z;
+            against = against && std::fabs(a + b) < 0.05f;
+            widest = std::fmax(widest, 0.5f * std::fabs(a - b));
+            const float foot = std::fmin(left.low.y, right.low.y);
+            sunk = std::fmax(sunk, -foot);
+            floats = std::fmax(floats, foot);
+        }
+    std::printf("on foot: %.2f between the legs at least, steps %.1f wide, soles %.2f under the "
+                "ground and %.2f over it at most\n",
+                nearest, widest, sunk, floats);
+    expect(nearest > 0.0f, "the legs never cross");
+    expect(even, "at rest they stand side by side, on the ground");
+    expect(against && widest > 1.0f, "walking they go one against the other");
+    expect(sunk < 0.45f && floats < 0.25f, "on the ground");
+    // it comes to rest wherever it is in its stride, and a stride ends as it begins
+    const auto same = [](const std::vector<TrainModel::Part> &a,
+                         const std::vector<TrainModel::Part> &b) {
+        float most = 0.0f;
+        for (size_t i = 0; i < a.size(); ++i)
+            for (int k = 0; k < 16; ++k)
+                most = std::fmax(most, std::fabs(a[i].model[k] - b[i].model[k]));
+        return a.size() == b.size() ? most : 1.0e9f;
+    };
+    const std::vector<TrainModel::Part> rests = figure(Pose::Walk, 1.4f, 0.0f);
+    const Extent left = extentOf(rests[kLeft]), right = extentOf(rests[kRight]);
+    expect(std::fabs(left.low.z - right.low.z) < 0.01f, "it stops with its feet together");
+    expect(same(figure(Pose::Walk, 0.0f, 0.6f), figure(Pose::Walk, turn, 0.6f)) < 0.001f,
+           "round and round without a jolt");
+    // those in the train still sit, their legs forward
+    std::vector<TrainModel::Part> sits;
+    TrainModel::person(0, hips, 1.0f, 0.0f, 1.3f, sits);
+    const Extent legs = extentOf(sits[0]);
+    expect(legs.high.z > 1.5f && legs.low.y > TrainModel::hipHeight() - 1.0f, "seated");
+}
+
+// Do two boxes of the train touch?
+bool touch(const TrainModel::CarBox &a, const TrainModel::CarBox &b)
+{
+    const Pnt3f mine[3] = {a.side, a.up, a.forward}, its[3] = {b.side, b.up, b.forward};
+    const Pnt3f off(b.at.x - a.at.x, b.at.y - a.at.y, b.at.z - a.at.z);
+    const auto apart = [&](const Pnt3f &axis) {
+        if (dot(axis, axis) < 1.0e-6f)
+            return false;
+        const auto reach = [&axis](const Pnt3f(&way)[3], const Pnt3f &half) {
+            return half.x * std::fabs(dot(way[0], axis)) + half.y * std::fabs(dot(way[1], axis)) +
+                   half.z * std::fabs(dot(way[2], axis));
+        };
+        return std::fabs(dot(off, axis)) > reach(mine, a.half) + reach(its, b.half);
+    };
+    for (int i = 0; i < 3; ++i)
+    {
+        if (apart(mine[i]) || apart(its[i]))
+            return false;
+        for (const Pnt3f &other : its)
+            if (apart(mine[i] * other))
+                return false;
+    }
+    return true;
+}
+
+// The grand train on all of the old railway: its cars keep apart in every bend,
+// lie over the rails, and end where the game says the train does.
+void checkGrand()
+{
+    JourneyGame game;
+    JourneyMap::begin(game, over(world()));
+    JourneyMap::Rider rider;
+    TrainModel::setVehicles(6);
+    CTrack track;
+    std::vector<TrainModel::CarBox> boxes;
+    int laid = -1, places = 0;
+    bool whole = true, apart = true;
+    float off = 0.0f, high = 0.0f, longest = 0.0f, shortest = 1.0e9f;
+    const int all = static_cast<int>(game.net().edges().size());
+    for (int step = 0; step < 20 * 1500 && rider.been() < all; ++step)
+    {
+        rider.play(game);
+        game.advance(0.05f);
+        if (step % 5 != 0)
+            continue;
+        if (game.route().laid() != laid)
+        {
+            laid = game.route().laid();
+            track = game.route().track();
+        }
+        track.trainU = game.front().u;
+        TrainModel::carBoxes(track, TRACK_SPLINE_BSPLINE, boxes);
+        whole = whole && boxes.size() == 7;
+        if (boxes.size() != 7)
+            break;
+        ++places;
+        for (size_t i = 0; i < boxes.size(); ++i)
+        {
+            for (size_t k = i + 1; k < boxes.size(); ++k)
+                if (boxes[i].vehicle != boxes[k].vehicle)
+                    apart = apart && !touch(boxes[i], boxes[k]);
+            // its underside is over the rails, and not beside them
+            const TrainModel::CarBox &box = boxes[i];
+            const float down = box.half.y + TrainModel::kGrandBottom;
+            const Pnt3f under(box.at.x - box.up.x * down, box.at.y - box.up.y * down,
+                              box.at.z - box.up.z * down);
+            const float top = game.net().railSurfaceAt(under.x, under.y, under.z);
+            off = std::fmax(off, std::fabs(top - under.y));
+            high = std::fmax(high, 2.0f * box.half.y + TrainModel::kGrandBottom);
+        }
+        const TrainModel::CarBox &last = boxes.back();
+        const Pnt3f end(last.at.x - last.forward.x * last.half.z,
+                        last.at.y - last.forward.y * last.half.z,
+                        last.at.z - last.forward.z * last.half.z);
+        const Pnt3f front = game.front().at;
+        const float reach = std::hypot(flat(end, front), end.y - front.y);
+        longest = std::fmax(longest, reach);
+        shortest = std::fmin(shortest, reach);
+    }
+    std::printf("the grand train at %d places: %.1f to %.1f from end to end (%.1f of rails), its "
+                "middle up to %.2f off them\n",
+                places, shortest, longest, game.train(), off);
+    expect(whole && places > 1000, "two boxes for the engine and one for each coach");
+    expect(apart, "no car touches another, in any bend");
+    expect(off < 1.6f, "they lie over their rails");
+    expect(longest < game.train() + 6.0f && longest > game.train() - 4.0f,
+           "as long as the game takes it to be");
+    static_assert(TrainModel::kGrandTop > 6.0f && TrainModel::kGrandHalfWidth > 2.5f,
+                  "a real train, not a minecart");
+    expect(high <= TrainModel::kGrandTop + 0.01f, "no higher than it says");
+    // a loop has the minecarts
+    track.open = false;
+    TrainModel::carBoxes(track, TRACK_SPLINE_BSPLINE, boxes);
+    expect(boxes.empty(), "none on a closed track");
+}
+
+// On foot along every stretch of the old railway, with nothing else to stand
+// on: nobody falls through, off a bridge or out of a bend.
+void checkOnFoot()
+{
+    JourneyGame game;
+    JourneyMap::begin(game, over(world()));
+    const RailNetwork &net = game.net();
+    PlayerController player;
+    PlayerController::World bare;
+    bare.solid = [](float, float, float) { return false; };
+    bare.water = [](float, float, float) { return PlayerController::kDry; };
+    bare.rails = [&net](float x, float low, float high, float z) {
+        return net.railBlocks(x, low, high, z);
+    };
+    player.setWorld(bare);
+    int walked = 0, fell = 0, stuck = 0;
+    long asked = 0;
+    float way = 0.0f, deepest = 0.0f;
+    const auto start = std::chrono::steady_clock::now();
+    for (const RailNetwork::Edge &edge : net.edges())
+    {
+        const float length = edge.length();
+        if (length < 12.0f)
+            continue;
+        ++walked;
+        const Pnt3f from = edge.along(2.0f).at;
+        player.place(Pnt3f(from.x, from.y + 1.5f, from.z));
+        float along = 2.0f, seconds = 0.0f;
+        PlayerController::Input input;
+        input.ahead = 1.0f;
+        input.fast = walked % 2 == 0;
+        bool falls = false;
+        for (; along < length - 4.0f && seconds < length / 8.0f && !falls; seconds += 1.0f / 30.0f)
+        {
+            const Pnt3f ahead = edge.along((std::min)(length, along + 5.0f)).at;
+            input.heading = std::atan2(ahead.z - player.feet().z, ahead.x - player.feet().x);
+            player.advance(1.0f / 30.0f, input);
+            // (where that is along it)
+            while (along < length - 1.0f && flat(edge.along(along + 1.0f).at, player.feet()) <
+                                                flat(edge.along(along).at, player.feet()))
+                along += 1.0f;
+            const float under = edge.along(along).at.y - player.feet().y;
+            deepest = std::fmax(deepest, under);
+            falls = under > 2.0f;
+            ++asked;
+        }
+        fell += falls ? 1 : 0;
+        if (!falls && along < length - 5.0f)
+        {
+            std::printf("  stuck at %.0f of %.0f, by %.0f %.0f %.0f\n", along, length,
+                        player.feet().x, player.feet().y, player.feet().z);
+            ++stuck;
+        }
+        way += along;
+    }
+    std::printf("on foot over %d stretches, %.0f units: %d falls, %d times stuck, %.2f under the "
+                "line at most; %.0f us a frame\n",
+                walked, way, fell, stuck, deepest,
+                1.0e6f *
+                    std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() /
+                    static_cast<float>(asked));
+    expect(walked > 100 && fell == 0, "nobody falls through the rails");
+    expect(stuck == 0, "nor trips over them");
+}
+
 // What was saved before there was an expedition (as PR #242 wrote it: no line
 // of it knows of one).
 void checkSavedBefore()
@@ -1231,7 +1554,7 @@ void checkTunnel()
             expect(game.era().look().shade == 1.0f, "it is dark");
             expect(JourneyMap::change(game, RealmRails::WEATHERED), "other rails");
             expect(flat(game.front().at, at) < 0.3f && game.speed() == speed &&
-                       way.x * game.front().forward.x + way.z * game.front().forward.z > 0.99f,
+                       dot(way, game.front().forward) > 0.99f,
                    "and the train does not feel it");
             expect(game.expedition() && !game.era().intactOldBridges() &&
                        game.era().tunnel() == EraLayer::Tunnel::Dark,
@@ -1363,12 +1686,12 @@ void checkSlips()
             end = game.lay(plan);
         }
         game.go();
-        if (how != WithRunUp)
+        while (how != WithRunUp && game.lever() > JourneyGame::Slow)
             game.slower();
         expect(game.lever() == (how == WithRunUp ? JourneyGame::Cruise : JourneyGame::Slow),
                "slowly, or not");
         bool slips = false, down = false;
-        for (float t = 0.0f; t < 60.0f && !down; t += 0.05f)
+        for (float t = 0.0f; t < 90.0f && !down; t += 0.05f)
         {
             game.advance(0.05f);
             slips = slips || game.slipping();
@@ -1504,10 +1827,13 @@ int main()
     checkLater();
     checkDriving();
     checkRiders();
+    checkFigure();
     {
-        // (each has journeys of its own and only reads the map)
+        // (each has journeys of its own and only reads the map; the train's
+        // shapes are only checkGrand()'s by now)
         std::vector<std::thread> threads;
-        for (void (*check)() : {checkWeathered, checkExpedition, checkSavedBefore, checkTunnel})
+        for (void (*check)() : {checkWeathered, checkExpedition, checkSavedBefore, checkTunnel,
+                                checkPaces, checkGrand, checkOnFoot})
             threads.emplace_back(check);
         for (std::thread &thread : threads)
             thread.join();

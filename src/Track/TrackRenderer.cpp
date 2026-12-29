@@ -15,11 +15,13 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <math.h>
 
 #include "TrackRenderer.H"
 #include "EditOverlay.h"
 #include "Materials.h"
+#include "RailNetwork.h"
 #include "TourShow.h"
 #include "GrandTour.h"
 #include "TexturePack.h"
@@ -27,27 +29,41 @@
 namespace
 {
 
-// Track dimensions in world units (the default track is about 100 units across).
-// As a block game's rails sit inside its minecarts' width: the carts
-// (TrainModel) are a little wider than the rails' outer edges.
-const float kRailOffset = 1.1f; // distance from the centre line to each rail
-// A rail's cross-section, as a real rail's: a head the wheels run on, a thin
-// web and a wide foot, in units across the rail and up from the track.
-const float kRailTop = 0.46f;        // stays just below the bottom of the train car
-const float kHeadHalfWidth = 0.13f;  // the head
-const float kHeadBottom = 0.34f;     //
-const float kWebHalfWidth = 0.05f;   // the web
-const float kFootHalfWidth = 0.19f;  // the foot
-const float kFootTop = 0.21f;        //
-const float kRailBottom = 0.15f;     // on a tie plate on the sleeper
-const float kPlateHalfWidth = 0.27f; // tie plates: across the rail
-const float kPlateHalfDepth = 0.32f; // and along it
-const float kSpikeHalf = 0.05f;      // a spike's square head beside the foot
-const float kSleeperHalfLength = 1.85f;
-const float kSleeperHalfDepth = 0.45f;
-const float kSleeperBottom = -0.18f;
-const float kSleeperTop = 0.12f;    // the tie plates and rails sit on it
-const float kSleeperSpacing = 1.5f; // target centre-to-centre spacing along the track
+// A track across, in world units: across from its middle and up from the line
+// it is laid along. A rail has a head the wheels run on, a thin web and a wide
+// foot, as a real one.
+struct Section
+{
+    float gauge;                       // from the centre line to each rail
+    float railTop, headBottom;         // the head
+    float footTop, railBottom;         // the foot, on a tie plate on the sleeper
+    float headHalf, webHalf, footHalf; // each across the rail
+    float plateHalfWidth;              // tie plates: across the rail
+    float plateHalfDepth;              // and along it
+    float spikeHalf;                   // a spike's square head beside the foot
+    float sleeperHalfLength, sleeperHalfDepth;
+    float sleeperBottom, sleeperTop; // the tie plates and rails sit on it
+    float spacing;                   // target centre-to-centre spacing along the track
+};
+// The minecarts' (a loop, about 100 units across at first): as a block game's
+// rails sit inside its carts' width, they are a little wider than the rails'
+// outer edges, and the rails stay just below their bottoms.
+const Section kLight = {1.1f,  0.46f, 0.34f, 0.21f, 0.15f, 0.13f,  0.05f, 0.19f,
+                        0.27f, 0.32f, 0.05f, 1.85f, 0.45f, -0.18f, 0.12f, 1.5f};
+// The grand train's (a track with two ends): wide and heavy, in ballast.
+using Bed = RailNetwork::Bed;
+const Section kHeavy = {Bed::kGauge, Bed::kRailTop, 0.52f,
+                        0.28f,       0.17f,         0.17f,
+                        0.065f,      0.30f,         0.44f,
+                        0.36f,       0.07f,         Bed::kSleeperHalf,
+                        0.50f,       -0.40f,        Bed::kSleeperTop,
+                        2.0f};
+
+const Section &sectionOf(const CTrack &track)
+{
+    return track.open ? kHeavy : kLight;
+}
+
 const int kArcSamplesPerSegment =
     TrackMesh::kUniformSamplesPerSegment; // density of the arc-length table
 
@@ -112,6 +128,28 @@ std::vector<unsigned char> makeWoodPixels()
                 setTexel(pixels, x, y, 126, 98, 55, noise);
         }
     }
+    return pixels;
+}
+
+// Crushed stone: lighter lumps, each a few texels, in the dark between them.
+std::vector<unsigned char> makeGravelPixels()
+{
+    std::vector<unsigned char> pixels(static_cast<size_t>(kTextureSize) * kTextureSize * 4);
+    for (int y = 0; y < kTextureSize; ++y)
+        for (int x = 0; x < kTextureSize; ++x)
+        {
+            // (each stone two by two, every other row of them half a stone on)
+            const int row = y / 2, column = ((x + row % 2) % kTextureSize) / 2;
+            const unsigned int stone = hash2(column, row, 11u), h = hash2(x, y, 13u);
+            int grey = 92 + static_cast<int>(stone % 5) * 13;
+            if (y % 2 == 1) // (its lower edge in shade)
+                grey -= 15;
+            if (h % 7 == 0)
+                grey = 66;
+            const int noise = static_cast<int>(h % 9) - 4;
+            const int warm = stone % 4 == 0 ? 9 : 0; // some of it brown
+            setTexel(pixels, x, y, grey + warm, grey, grey - 4 - warm, noise);
+        }
     return pixels;
 }
 
@@ -210,12 +248,12 @@ TrackVertex makeVertex(const Pnt3f &position, const Pnt3f &normal, float s, floa
 // put into the world with the frame. s0..s1 / t0..t1 pick the part of the wood
 // texture shown on the large faces. Six quads, in the order they were once
 // drawn one by one.
-void appendSleeperBox(std::vector<TrackVertex> &out, const Frame &f, float s0, float s1, float t0,
-                      float t1, float tHeight)
+void appendSleeperBox(std::vector<TrackVertex> &out, const Section &section, const Frame &f,
+                      float s0, float s1, float t0, float t1, float tHeight)
 {
-    const float x0 = -kSleeperHalfLength, x1 = kSleeperHalfLength;
-    const float y0 = kSleeperBottom, y1 = kSleeperTop;
-    const float z0 = -kSleeperHalfDepth, z1 = kSleeperHalfDepth;
+    const float x0 = -section.sleeperHalfLength, x1 = section.sleeperHalfLength;
+    const float y0 = section.sleeperBottom, y1 = section.sleeperTop;
+    const float z0 = -section.sleeperHalfDepth, z1 = section.sleeperHalfDepth;
     const float sEnd = (z1 - z0) * kTexelsPerUnit / kTextureSize;
 
     Pnt3f normal;
@@ -318,6 +356,70 @@ struct RailFrame
     Pnt3f up;
     float s; // texture coordinate along the rail
 };
+
+// One face of what the heavy track lies in, swept along it: its two edges in
+// the section (clockwise round it, seen along the track).
+struct BedFace
+{
+    float x0, y0, x1, y1;
+};
+// The timber deck: its two edges and sides, and its underside.
+const BedFace kDeckFaces[] = {
+    {Bed::kBallastFootHalf, Bed::kBallastFoot, Bed::kDeckHalf, Bed::kBallastFoot},
+    {Bed::kDeckHalf, Bed::kBallastFoot, Bed::kDeckHalf, Bed::kDeckBottom},
+    {Bed::kDeckHalf, Bed::kDeckBottom, -Bed::kDeckHalf, Bed::kDeckBottom},
+    {-Bed::kDeckHalf, Bed::kDeckBottom, -Bed::kDeckHalf, Bed::kBallastFoot},
+    {-Bed::kDeckHalf, Bed::kBallastFoot, -Bed::kBallastFootHalf, Bed::kBallastFoot},
+};
+// The ballast on it: a slope, the top, a slope.
+const BedFace kBallastFaces[] = {
+    {-Bed::kBallastFootHalf, Bed::kBallastFoot, -Bed::kBallastTopHalf, Bed::kBallastTop},
+    {-Bed::kBallastTopHalf, Bed::kBallastTop, Bed::kBallastTopHalf, Bed::kBallastTop},
+    {Bed::kBallastTopHalf, Bed::kBallastTop, Bed::kBallastFootHalf, Bed::kBallastFoot},
+};
+
+void appendBed(std::vector<TrackVertex> &out, const std::vector<RailFrame> &frames,
+               const BedFace *faces, int count)
+{
+    float t = 0.0f; // on across the section, so that the texture goes round it
+    for (int k = 0; k < count; ++k)
+    {
+        const BedFace &face = faces[k];
+        const float dx = face.x1 - face.x0, dy = face.y1 - face.y0;
+        const float wide = sqrtf(dx * dx + dy * dy);
+        const float t1 = t + wide * kTexelsPerUnit / kTextureSize;
+        const auto corner = [&](const RailFrame &f, float x, float y, float at) {
+            const Pnt3f normal = f.side * (-dy / wide) + f.up * (dx / wide);
+            out.push_back(makeVertex(f.position + f.side * x + f.up * y, normal, f.s, at));
+        };
+        for (size_t i = 0; i + 1 < frames.size(); ++i)
+        {
+            const RailFrame &a = frames[i], &b = frames[i + 1];
+            corner(a, face.x0, face.y0, t);
+            corner(b, face.x0, face.y0, t);
+            corner(b, face.x1, face.y1, t1);
+            corner(a, face.x1, face.y1, t1);
+        }
+        t = t1;
+    }
+}
+
+// Where the rails end: the section's outline, from the narrower edge above to
+// the wider one below, across the track.
+void appendEnd(std::vector<TrackVertex> &out, const RailFrame &f, float along, float topHalf,
+               float top, float bottomHalf, float bottom)
+{
+    const Pnt3f normal = f.side * f.up * along; // (side x up: on along the track)
+    const auto corner = [&](float x, float y) {
+        out.push_back(makeVertex(f.position + f.side * x + f.up * y, normal,
+                                 x * kTexelsPerUnit / kTextureSize,
+                                 y * kTexelsPerUnit / kTextureSize));
+    };
+    corner(-bottomHalf * along, bottom);
+    corner(bottomHalf * along, bottom);
+    corner(topHalf * along, top);
+    corner(-topHalf * along, top);
+}
 
 } // namespace
 
@@ -428,6 +530,9 @@ void TrackMesh::build(const CTrack &track, TrackSplineType splineType)
     m_sleeperVertices = 0;
     m_plateVertices = 0;
     m_railStripVertices = 0;
+    m_deckVertices = 0;
+    m_gravelVertices = 0;
+    const Section &section = sectionOf(track);
     if (track.points.size() < 4)
         return;
     m_arcTable.build(track, splineType, kArcSamplesPerSegment);
@@ -437,7 +542,7 @@ void TrackMesh::build(const CTrack &track, TrackSplineType splineType)
 
     // Sleepers. Round to a whole number of them so the spacing is identical
     // all the way round, including across the seam where the loop closes.
-    const int count = std::max(1, static_cast<int>(floorf(total / kSleeperSpacing + 0.5f)));
+    const int count = std::max(1, static_cast<int>(floorf(total / section.spacing + 0.5f)));
     const float spacing = total / static_cast<float>(count);
     // The rails: adaptive subdivision, or the arc-length table's even steps.
     m_railSamples = m_adaptive ? sampleTrackAdaptive(track, splineType) : m_arcTable.samples();
@@ -483,8 +588,8 @@ void TrackMesh::build(const CTrack &track, TrackSplineType splineType)
             m_opening.rails.push_back(sample.u);
     std::vector<Frame> sleeperFrames;
     sleeperFrames.reserve(static_cast<size_t>(count));
-    const float depthTexels = 2.0f * kSleeperHalfDepth * kTexelsPerUnit;
-    const float heightTexels = (kSleeperTop - kSleeperBottom) * kTexelsPerUnit;
+    const float depthTexels = 2.0f * section.sleeperHalfDepth * kTexelsPerUnit;
+    const float heightTexels = (section.sleeperTop - section.sleeperBottom) * kTexelsPerUnit;
     for (int i = 0; i < count; ++i)
     {
         const float u = m_arcTable.parameterAtDistance(spacing * static_cast<float>(i));
@@ -499,7 +604,7 @@ void TrackMesh::build(const CTrack &track, TrackSplineType splineType)
         const bool flip = (hash2(i, 1, 5u) & 1u) != 0;
         const float t0 = static_cast<float>(band * 4) / kTextureSize;
         const float t1 = t0 + depthTexels / kTextureSize;
-        appendSleeperBox(m_vertices, frame, flip ? 1.0f : 0.0f, flip ? 0.0f : 1.0f, t0, t1,
+        appendSleeperBox(m_vertices, section, frame, flip ? 1.0f : 0.0f, flip ? 0.0f : 1.0f, t0, t1,
                          heightTexels / kTextureSize);
         if (tour)
             m_opening.ties.push_back({u, frame.side.x, frame.side.z});
@@ -512,16 +617,21 @@ void TrackMesh::build(const CTrack &track, TrackSplineType splineType)
     for (const Frame &frame : sleeperFrames)
         for (int rail = -1; rail <= 1; rail += 2)
         {
-            const float c = kRailOffset * static_cast<float>(rail);
-            const float plateLo[3] = {c - kPlateHalfWidth, kSleeperTop, -kPlateHalfDepth};
-            const float plateHi[3] = {c + kPlateHalfWidth, kRailBottom, kPlateHalfDepth};
+            const float c = section.gauge * static_cast<float>(rail);
+            const float plateLo[3] = {c - section.plateHalfWidth, section.sleeperTop,
+                                      -section.plateHalfDepth};
+            const float plateHi[3] = {c + section.plateHalfWidth, section.railBottom,
+                                      section.plateHalfDepth};
             appendIronBox(m_vertices, frame, plateLo, plateHi, kDullT0, kDullT1);
             for (int spike = -1; spike <= 1; spike += 2)
             {
-                const float x = c + static_cast<float>(spike) * (kFootHalfWidth + kSpikeHalf);
+                const float x =
+                    c + static_cast<float>(spike) * (section.footHalf + section.spikeHalf);
                 const float z = static_cast<float>(spike) * 0.12f; // staggered
-                const float lo[3] = {x - kSpikeHalf, kRailBottom, z - kSpikeHalf};
-                const float hi[3] = {x + kSpikeHalf, kRailBottom + 0.05f, z + kSpikeHalf};
+                const float lo[3] = {x - section.spikeHalf, section.railBottom,
+                                     z - section.spikeHalf};
+                const float hi[3] = {x + section.spikeHalf, section.railBottom + 0.05f,
+                                     z + section.spikeHalf};
                 appendIronBox(m_vertices, frame, lo, hi, kDullT0, kDullT1);
             }
         }
@@ -549,26 +659,28 @@ void TrackMesh::build(const CTrack &track, TrackSplineType splineType)
         float normalSide, normalUp;
         float t0, t1;
     };
-    const float h = kHeadHalfWidth, w = kWebHalfWidth, f = kFootHalfWidth;
+    const float h = section.headHalf, w = section.webHalf, f = section.footHalf;
+    const float top = section.railTop, head = section.headBottom, foot = section.footTop,
+                low = section.railBottom;
     const Face faces[kRailStrips / 2] = {
-        {-h, kRailTop, h, kRailTop, 0, 1, 0.0f, 1.0f},               // head: top
-        {h, kRailTop, h, kHeadBottom, 1, 0, kDullT0, kDullT1},       // right
-        {h, kHeadBottom, w, kHeadBottom, 0, -1, kDullT0, kDullT1},   // under, right
-        {w, kHeadBottom, w, kFootTop, 1, 0, kDullT0, kDullT1},       // web: right
-        {w, kFootTop, f, kFootTop, 0, 1, kDullT0, kDullT1},          // foot: top, right
-        {f, kFootTop, f, kRailBottom, 1, 0, kDullT0, kDullT1},       // right
-        {f, kRailBottom, -f, kRailBottom, 0, -1, kDullT0, kDullT1},  // bottom
-        {-f, kRailBottom, -f, kFootTop, -1, 0, kDullT0, kDullT1},    // left
-        {-f, kFootTop, -w, kFootTop, 0, 1, kDullT0, kDullT1},        // top, left
-        {-w, kFootTop, -w, kHeadBottom, -1, 0, kDullT0, kDullT1},    // web: left
-        {-w, kHeadBottom, -h, kHeadBottom, 0, -1, kDullT0, kDullT1}, // head: under, left
-        {-h, kHeadBottom, -h, kRailTop, -1, 0, kDullT0, kDullT1},    // left
+        {-h, top, h, top, 0, 1, 0.0f, 1.0f},           // head: top
+        {h, top, h, head, 1, 0, kDullT0, kDullT1},     // right
+        {h, head, w, head, 0, -1, kDullT0, kDullT1},   // under, right
+        {w, head, w, foot, 1, 0, kDullT0, kDullT1},    // web: right
+        {w, foot, f, foot, 0, 1, kDullT0, kDullT1},    // foot: top, right
+        {f, foot, f, low, 1, 0, kDullT0, kDullT1},     // right
+        {f, low, -f, low, 0, -1, kDullT0, kDullT1},    // bottom
+        {-f, low, -f, foot, -1, 0, kDullT0, kDullT1},  // left
+        {-f, foot, -w, foot, 0, 1, kDullT0, kDullT1},  // top, left
+        {-w, foot, -w, head, -1, 0, kDullT0, kDullT1}, // web: left
+        {-w, head, -h, head, 0, -1, kDullT0, kDullT1}, // head: under, left
+        {-h, head, -h, top, -1, 0, kDullT0, kDullT1},  // left
     };
     for (int rail = -1; rail <= 1; rail += 2)
         for (const Face &face : faces)
             for (const RailFrame &fr : frames)
             {
-                const float c = kRailOffset * static_cast<float>(rail);
+                const float c = section.gauge * static_cast<float>(rail);
                 const Pnt3f normal = fr.side * face.normalSide + fr.up * face.normalUp;
                 m_vertices.push_back(
                     makeVertex(fr.position + fr.side * (c + face.x0) + fr.up * face.y0, normal,
@@ -578,6 +690,22 @@ void TrackMesh::build(const CTrack &track, TrackSplineType splineType)
                                fr.s, face.t1));
             }
     m_railStripVertices = static_cast<int>(frames.size()) * 2;
+    if (!heavy() || frames.size() < 2)
+        return;
+
+    // What the heavy track lies in: the deck, and the ballast on it.
+    const size_t beforeDeck = m_vertices.size();
+    appendBed(m_vertices, frames, kDeckFaces, static_cast<int>(std::size(kDeckFaces)));
+    for (const bool last : {false, true})
+        appendEnd(m_vertices, last ? frames.back() : frames.front(), last ? 1.0f : -1.0f,
+                  Bed::kDeckHalf, Bed::kBallastFoot, Bed::kDeckHalf, Bed::kDeckBottom);
+    const size_t beforeGravel = m_vertices.size();
+    appendBed(m_vertices, frames, kBallastFaces, static_cast<int>(std::size(kBallastFaces)));
+    for (const bool last : {false, true})
+        appendEnd(m_vertices, last ? frames.back() : frames.front(), last ? 1.0f : -1.0f,
+                  Bed::kBallastTopHalf, Bed::kBallastTop, Bed::kBallastFootHalf, Bed::kBallastFoot);
+    m_deckVertices = static_cast<int>(beforeGravel - beforeDeck);
+    m_gravelVertices = static_cast<int>(m_vertices.size() - beforeGravel);
 }
 
 //************************************************************************
@@ -592,6 +720,11 @@ std::vector<unsigned char> trackWoodPixels()
 std::vector<unsigned char> trackIronPixels()
 {
     return makeIronPixels();
+}
+
+std::vector<unsigned char> trackGravelPixels()
+{
+    return makeGravelPixels();
 }
 
 void trackPictures(const TexturePack::Pack *pack, std::vector<unsigned char> &wood,
@@ -690,19 +823,25 @@ void TrackMesh::triangles(std::vector<uint32_t> &indices, int &woodCount) const
     const uint32_t plates = static_cast<uint32_t>(m_plateVertices);
     for (uint32_t v = 0; v + 3 < sleepers; v += 4)
         quad(v, v + 1, v + 2, v + 3);
+    const uint32_t strip = static_cast<uint32_t>(m_railStripVertices);
+    const uint32_t deck = sleepers + plates + static_cast<uint32_t>(kRailStrips) * strip;
+    const uint32_t gravel = deck + static_cast<uint32_t>(m_deckVertices);
+    for (uint32_t v = deck; v + 3 < gravel; v += 4)
+        quad(v, v + 1, v + 2, v + 3);
     woodCount = static_cast<int>(indices.size());
     for (uint32_t v = sleepers; v + 3 < sleepers + plates; v += 4)
         quad(v, v + 1, v + 2, v + 3);
-    const uint32_t strip = static_cast<uint32_t>(m_railStripVertices);
     for (int s = 0; s < kRailStrips && strip >= 4; ++s)
     {
         const uint32_t first = sleepers + plates + static_cast<uint32_t>(s) * strip;
         for (uint32_t i = 0; 2 * i + 3 < strip; ++i)
             quad(first + 2 * i, first + 2 * i + 1, first + 2 * i + 3, first + 2 * i + 2);
     }
+    for (uint32_t v = gravel; v + 3 < gravel + static_cast<uint32_t>(m_gravelVertices); v += 4)
+        quad(v, v + 1, v + 2, v + 3);
 }
 
-TrackRenderer::TrackRenderer() : m_woodTexture(0), m_ironTexture(0)
+TrackRenderer::TrackRenderer() : m_woodTexture(0), m_ironTexture(0), m_gravelTexture(0)
 {
 }
 
@@ -710,6 +849,7 @@ void TrackRenderer::releaseResources()
 {
     m_woodTexture = 0;
     m_ironTexture = 0;
+    m_gravelTexture = 0;
     m_buffer = 0;
     m_bufferStale = true;
 }
@@ -740,6 +880,8 @@ void TrackRenderer::ensureTextures()
     if (m_ironTexture == 0)
         m_ironTexture =
             uploadPixelTexture(m_ironPicture.empty() ? makeIronPixels() : m_ironPicture);
+    if (m_gravelTexture == 0 && m_mesh.heavy())
+        m_gravelTexture = uploadPixelTexture(makeGravelPixels());
 }
 
 bool TrackRenderer::bindMesh()
@@ -812,7 +954,17 @@ void TrackRenderer::draw(const CTrack &track, TrackSplineType splineType, bool d
         const auto ranges = m_mesh.opening().ranges(show);
         if (ranges.empty())
         {
+            const int strip = m_mesh.railStripVertexCount();
+            const int rails = m_mesh.sleeperVertexCount() + m_mesh.plateVertexCount();
+            const int deck = rails + TrackMesh::kRailStrips * strip;
             glDrawArrays(GL_QUADS, 0, m_mesh.sleeperVertexCount());
+            if (m_mesh.heavy())
+            {
+                glDrawArrays(GL_QUADS, deck, m_mesh.deckVertexCount());
+                if (!doingShadows)
+                    glBindTexture(GL_TEXTURE_2D, m_gravelTexture);
+                glDrawArrays(GL_QUADS, deck + m_mesh.deckVertexCount(), m_mesh.gravelVertexCount());
+            }
 
             if (!doingShadows)
             {
@@ -821,8 +973,6 @@ void TrackRenderer::draw(const CTrack &track, TrackSplineType splineType, bool d
                 glMultiTexCoord1f(GL_TEXTURE2, Materials::tag(Materials::Steel));
             }
             glDrawArrays(GL_QUADS, m_mesh.sleeperVertexCount(), m_mesh.plateVertexCount());
-            const int strip = m_mesh.railStripVertexCount();
-            const int rails = m_mesh.sleeperVertexCount() + m_mesh.plateVertexCount();
             for (int i = 0; i < TrackMesh::kRailStrips; ++i)
                 glDrawArrays(GL_QUAD_STRIP, rails + i * strip, strip);
         }
@@ -867,6 +1017,7 @@ void TrackRenderer::paintSamples(const CTrack &track, TrackSplineType splineType
     const std::vector<TrackArcSample> &samples = m_mesh.railSamples();
     if (samples.size() < 2)
         return;
+    const Section &section = sectionOf(track);
 
     // The frame at each sample, as the rails are built from it. The track's
     // direction there is the average of the pieces on either side, which is
@@ -883,9 +1034,9 @@ void TrackRenderer::paintSamples(const CTrack &track, TrackSplineType splineType
         const Pnt3f &after = samples[i + 1 < n ? i + 1 : 1].position;
         Pnt3f side, up;
         makeTrackFrame(subtract(after, before), side, up);
-        const Pnt3f centre = here + up * (kRailTop + 0.02f);
+        const Pnt3f centre = here + up * (section.railTop + 0.02f);
         line.push_back(centre);
-        const float reach = kRailOffset + kFootHalfWidth + 0.25f;
+        const float reach = section.gauge + section.footHalf + 0.25f;
         const Pnt3f a = centre + side * -reach, b = centre + side * reach;
         ribs.push_back(a);
         ribs.push_back(b);

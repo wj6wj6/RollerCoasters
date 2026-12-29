@@ -41,14 +41,22 @@
 class JourneyGame
 {
   public:
-    static constexpr float kCruise = 72.0f;             // on the level, units a second
-    static constexpr float kFaster = 6.0f;              // ... more with each great lamp that burns
-    static constexpr float kCreep = 30.0f;              // the slowest up a slope, under steam
-    static constexpr float kSlow = 0.5f, kFull = 1.25f; // of the cruise
-    static constexpr float kRush = 45.0f;               // over that, burning steam
-    static constexpr float kBack = 30.0f;               // reversing
+    // The lever's notches, on the level, units a second (somebody on foot walks
+    // 14 and runs 24): with the furnace as it is at first, and with all there
+    // is (power()).
+    struct Pace
+    {
+        float first, most;
+    };
+    static constexpr Pace kSlow = {10.0f, 14.0f};
+    static constexpr Pace kLeisure = {26.0f, 32.0f};
+    static constexpr Pace kCruise = {56.0f, 70.0f};
+    static constexpr Pace kFull = {100.0f, 125.0f};
+    static constexpr float kRush = 25.0f;  // over the last, burning steam
+    static constexpr float kBack = 14.0f;  // reversing
+    static constexpr float kCreep = 10.0f; // the slowest up a slope, under steam
     static constexpr float kGravity = 40.0f;
-    static constexpr float kTrain = 34.0f; // the train's length, and a little
+    static constexpr float kTrain = 80.0f; // the longest train (train()), and a little
     static constexpr float kPour = 210.0f; // how near the tower light goes over
 
     // On the rails that `lay` puts into the net, which are there from the first
@@ -198,6 +206,14 @@ class JourneyGame
     int newJoined();
     int newCrossing();
     int newTraveler();
+    // Whether anybody waits at the stations. Without them the train stops for
+    // nobody: each town wakes and gives its blueprint and its car
+    // (newTraveler()) as the train comes by, as those with nobody do.
+    void setTravelersEnabled(bool enabled);
+    bool travelersEnabled() const
+    {
+        return m_travelers;
+    }
     // The stop whose traveler is getting on, and for how many seconds: they
     // sit after kSits, and it goes on after kMet. -1: none.
     static constexpr float kCartComes = 1.5f, kHops = 2.3f, kSits = 3.2f, kMet = 12.0f;
@@ -222,6 +238,8 @@ class JourneyGame
     // The furnace, and a car for each traveler aboard: 1 to 6. In the old days
     // it is the whole train.
     int cars() const;
+    // How long that is, from its front to the end of its last car.
+    float train() const;
     // The end of it: all five aboard, and the train comes to the observatory.
     // True from then on, until it has been seen (setFinaleSeen()).
     bool finaleDue() const;
@@ -295,12 +313,14 @@ class JourneyGame
     {
         return m_begun;
     }
-    // The lever, a notch at a time: W and S.
+    // The lever, a notch at a time: W and S. Slow is to come up to a platform
+    // or to look about, Full takes steam.
     enum Lever
     {
         Back = -1,
         Stop,
         Slow,
+        Leisure,
         Cruise,
         Full
     };
@@ -309,7 +329,7 @@ class JourneyGame
         return m_drive > 0 ? m_notch : m_drive;
     }
     // (All of them do nothing while nobody is on the train.)
-    void faster(); // from a stop straight to the cruise
+    void faster(); // from a stop to the first
     void slower(); // stopping: harder; standing: back
     void go();     // on, at the cruise if it stood
     void brake();  // as hard as it can, to a stop
@@ -449,12 +469,14 @@ class JourneyGame
     {
         return beacon().lamp;
     }
-    // On the level, units a second: more with each great lamp that burns; on
-    // the expedition with what the travelers bring.
+    // How good the furnace is, 0 to 1: better with each great lamp that burns;
+    // on the expedition with the blueprints.
+    float power() const;
+    // How fast it goes with the lever there, on the level, units a second.
+    float speedOf(int lever) const;
     float cruise() const
     {
-        return m_expedition ? abilities().cruise
-                            : kCruise + kFaster * static_cast<float>(beaconsLit());
+        return speedOf(Cruise);
     }
     // The small lamps on the way: each wakes when the train's own light
     // reaches it, and a bright one reaches much further than a dim one.
@@ -511,6 +533,7 @@ class JourneyGame
     float holds() const; // the steepest it does not roll back on
     float waitsAt(float from) const;
     bool waits(const Station &stop) const;
+    void takeAboard(const Station &stop);
     void sitDown();
     void revive(int region);
     void survey(bool tell);
@@ -556,7 +579,7 @@ class JourneyGame
     bool m_pouring = false, m_begun = false;
 
     RailNetwork::Land m_land;
-    bool m_expedition = false;
+    bool m_expedition = false, m_travelers = true;
     std::vector<Station> m_stations;
     std::vector<Crossing> m_crossings;
     unsigned int m_joined = 0; // a bit for each stop
