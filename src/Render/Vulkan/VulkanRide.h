@@ -86,6 +86,8 @@ class VulkanRide : public VulkanRenderer::Overlay,
     // card is not waited for: those left out go once no frame draws them.
     bool setSidings(const std::vector<std::vector<ControlPoint>> &sidings, TrackSplineType spline,
                     bool adaptive, std::string &error);
+    // Before the first shadow pass. The frame slot's fence has signalled.
+    void recordSidingCopies(VkCommandBuffer commands, int frame);
     int sidingSamples(bool uniform) const; // as TrackMesh's, over them all
     void setShow(float show)
     {
@@ -234,8 +236,13 @@ class VulkanRide : public VulkanRenderer::Overlay,
         std::vector<Pnt3f> points; // what it was worked out from
         TrackSplineType spline = TRACK_SPLINE_LINEAR;
         bool adaptive = true;
-        VkBuffer vertices = VK_NULL_HANDLE, indexBuffer = VK_NULL_HANDLE;
-        VkDeviceMemory vertexMemory = VK_NULL_HANDLE, indexMemory = VK_NULL_HANDLE;
+        VkBuffer vertices = VK_NULL_HANDLE;
+        VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
+        // One transfer for both arrays. Only the index binding has an offset.
+        VkBuffer staging = VK_NULL_HANDLE;
+        VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+        VkDeviceSize indexOffset = 0;
+        int copiedIn = -1;
         uint32_t indices = 0, wood = 0;
         std::vector<TrackSpans::Span> spans;
         int samples = 0, uniform = 0;

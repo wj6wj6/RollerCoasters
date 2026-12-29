@@ -1337,11 +1337,13 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     present.pSwapchains = &m_swapchain;
     present.pImageIndices = &image;
     m_generation.presentStart();
+    waitStart = Clock::now();
     {
         const PerfScope waiting(PerfStage::Swap); // (the driver may wait here)
         const std::lock_guard<std::mutex> hold(m_queueLock);
         result = vkQueuePresentKHR(m_queue, &present);
     }
+    m_info.presentWaitMs = millisecondsSince(waitStart);
     m_generation.presentEnd();
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
         m_resized = true;

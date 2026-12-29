@@ -18,6 +18,7 @@
 *************************************************************************/
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <map>
@@ -167,6 +168,9 @@ class Land3D
     void touched(const Cut &cut, std::vector<int> &changed) const;
 
     std::vector<Stamp> m_stamps;
+    // Adjacent mesh workers need many of the same nine chunks. Serialize
+    // misses of the same chunk without blocking collision lookups in held().
+    mutable std::array<std::mutex, 64> m_buildLocks;
     mutable std::mutex m_lock; // what follows
     struct Kept
     {

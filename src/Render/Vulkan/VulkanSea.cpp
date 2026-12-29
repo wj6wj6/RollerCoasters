@@ -1650,6 +1650,8 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
 
         ScenePass scene;
         scene.pass = pass;
+        if (reflection)
+            scene.clipBelowY = m_waterLevel;
         multiply(m_projection, reflection ? m_mirrorView : m_view, scene.glClip);
         depthZeroToOne(scene.glClip, scene.clip);
         scene.extent = target.extent;
@@ -1657,6 +1659,11 @@ void VulkanSea::drawScene(VkCommandBuffer commands, int frame, int pass, Picture
             scene.mipBias = std::log2(static_cast<float>(scene.extent.width) /
                                       static_cast<float>(m_renderer->extent().width)) -
                             1.0f;
+        if (m_projection[11] == -1.0f && (reflection || !m_dlss.active()))
+        {
+            scene.depthScale = (1.0f - m_projection[10]) * 0.5f;
+            scene.depthOffset = m_projection[14] * 0.5f;
+        }
         scene.colorFormat = kHdrFormat;
         scene.depthFormat = m_depthFormat;
         scene.first = m_firstScene;

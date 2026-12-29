@@ -10,6 +10,7 @@
 #include "JourneySound.h"
 #include "TrainModel.h"
 #include "LandGrid.h"
+#include "LandTextures.h"
 #include "Realm.h"
 #include "RealmRails.h"
 #include "TourAudio.h"
@@ -878,13 +879,18 @@ void checkPieces()
     };
     float slowest = 0.0f;
     size_t most = 0;
+    int windows = 0, lamps = 0;
+    for (float glow : isles.lighting.regionGlow)
+        expect(glow == 1.0f, "all regions use the original glow by default");
+    expect(isles.lighting.windowEmission == 0.0f, "unlit panes by default");
     double least = 1.0e18, biggest = 0.0;
     // a ride of 1,500 units at 150 a second, 30 pictures a second
     for (int i = 0; i < 300; ++i)
     {
         const float eye[3] = {-700.0f + 5.0f * static_cast<float>(i), 60.0f, 200.0f};
         const auto start = std::chrono::steady_clock::now();
-        isles.choose(eye, holds, none, shown, dropped);
+        const std::vector<int> residents(held.begin(), held.end());
+        isles.choose(eye, holds, none, shown, dropped, Archipelago::kKeep, &residents);
         taken.clear();
         isles.take(taken, 4);
         slowest = std::fmax(
@@ -893,7 +899,34 @@ void checkPieces()
         for (int number : dropped)
             held.erase(number);
         for (const Archipelago::Mesh &mesh : taken)
+        {
             held.insert(mesh.number);
+            for (const BlockMesh::Mesh *part : {&mesh.chunk.solid, &mesh.chunk.glass})
+                for (const BlockMesh::Range &range : part->ranges)
+                    for (int face = range.first; face < range.first + range.count; face += 4)
+                    {
+                        const auto *v = part->memory.data() + face;
+                        const int tag = v->normal[3];
+                        if (!tag)
+                            continue;
+                        const int region = Realm::regionAt((v[0].pos[0] + v[2].pos[0]) * 0.5f,
+                                                           (v[0].pos[2] + v[2].pos[2]) * 0.5f);
+                        expect(std::abs(tag) == region + 1 && v[1].normal[3] == tag &&
+                                   v[2].normal[3] == tag && v[3].normal[3] == tag,
+                               "one region per face");
+                        if (tag < 0)
+                        {
+                            ++windows;
+                            expect(range.texture == LandTextures::WINDOW, "window lighting tag");
+                        }
+                        else
+                        {
+                            ++lamps;
+                            expect(range.texture == LandTextures::LANTERN_SMALL,
+                                   "lantern lighting tag");
+                        }
+                    }
+        }
         most = (std::max)(most, held.size());
         const double area = covers();
         least = (std::min)(least, area);
@@ -904,7 +937,8 @@ void checkPieces()
                 "ms at most\n",
                 static_cast<int>(always), static_cast<int>(wide), static_cast<int>(most),
                 1000.0f * slowest);
-    expect(least == biggest, "the map is covered once at every moment");
+    expect(least == biggest && least == 6400.0 * 6400.0, "the map is covered once at every moment");
+    expect(windows && lamps, "the ride encountered regional windows and lamps");
     std::printf("%d held after it\n", static_cast<int>(held.size()));
     expect(most < 520, "and never more than what is near is held");
     // one jump to the other end of the map
@@ -913,6 +947,20 @@ void checkPieces()
     for (int number : dropped)
         held.erase(number);
     expect(held.size() < always + 40, "all let go of after a jump");
+    const float peak[3] = {Realm::kPeakX, 750, Realm::kPeakZ};
+    const auto all = [](int) { return true; };
+    isles.choose(peak, all, none, shown, dropped, 1.0f);
+    // 160 units east of the observatory, outside the beacon's special
+    // refinement. A global 400-unit ceiling loses this nearby slope.
+    const int slope = Archipelago::numberOf({0, 42, 9});
+    expect(covers() == least && std::find(shown.begin(), shown.end(), slope) != shown.end(),
+           "the slopes around Cloud Peak are still in reach at 750");
+    for (int id : shown)
+        expect(std::find(dropped.begin(), dropped.end(), id) == dropped.end(),
+               "pressure never evicts shown children");
+    Archipelago::Mesh late;
+    late.number = slope;
+    expect(isles.current(late, peak) && !isles.current(late, there), "skip late work after a jump");
 }
 
 // What it sounds like: never out of range, and a bell only rings once.

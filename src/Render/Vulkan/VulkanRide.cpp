@@ -522,17 +522,35 @@ bool VulkanRide::makeSiding(const std::vector<ControlPoint> &points, Siding &sid
     mesh.triangles(indices, wood);
     if (vertices.empty() || indices.empty())
         return true; // too short for rails
-    if (!deviceBuffer(
-            *m_renderer, vertices.data(), vertices.size() * sizeof(TrackVertex),
-            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-            VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, siding.vertices, siding.vertexMemory, error) ||
-        !deviceBuffer(*m_renderer, indices.data(), indices.size() * sizeof(uint32_t),
-                      VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
-                      VK_ACCESS_2_INDEX_READ_BIT, siding.indexBuffer, siding.indexMemory, error))
+    // deviceBuffer waits on a fence for each array, including all previously
+    // submitted rendering on the queue. Let this frame upload both instead.
+    siding.indexOffset = vertices.size() * sizeof(TrackVertex);
+    const VkDeviceSize bytes = siding.indexOffset + indices.size() * sizeof(uint32_t);
+    if (!m_renderer->makeBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                siding.staging, siding.stagingMemory, error) ||
+        !m_renderer->makeBuffer(
+            bytes,
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+                VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, siding.vertices, siding.vertexMemory, error))
     {
         dropSiding(siding);
         return false;
     }
+    void *mapped = nullptr;
+    const VkResult result = vkMapMemory(m_device, siding.stagingMemory, 0, bytes, 0, &mapped);
+    if (result != VK_SUCCESS)
+    {
+        error = failed("vkMapMemory", result);
+        dropSiding(siding);
+        return false;
+    }
+    std::memcpy(mapped, vertices.data(), static_cast<size_t>(siding.indexOffset));
+    std::memcpy(static_cast<unsigned char *>(mapped) + siding.indexOffset, indices.data(),
+                indices.size() * sizeof(uint32_t));
+    vkUnmapMemory(m_device, siding.stagingMemory);
     siding.indices = static_cast<uint32_t>(indices.size());
     siding.wood = static_cast<uint32_t>(wood);
     siding.spans = TrackSpans::build(vertices, indices, siding.wood,
@@ -543,10 +561,50 @@ bool VulkanRide::makeSiding(const std::vector<ControlPoint> &points, Siding &sid
     return true;
 }
 
+void VulkanRide::recordSidingCopies(VkCommandBuffer commands, int frame)
+{
+    // sidings left out, once the frames that drew them are done
+    for (Siding &siding : m_leftOut)
+        if (--siding.frames <= 0)
+            dropSiding(siding);
+    m_leftOut.erase(std::remove_if(m_leftOut.begin(), m_leftOut.end(),
+                                   [](const Siding &siding) { return siding.frames <= 0; }),
+                    m_leftOut.end());
+
+    bool copied = false;
+    for (Siding &siding : m_sidings)
+    {
+        if (!siding.staging)
+            continue;
+        if (siding.copiedIn == frame)
+            destroyBuffer(m_device, siding.staging, siding.stagingMemory);
+        if (siding.copiedIn >= 0)
+            continue;
+        const VkBufferCopy region{0, 0, siding.indexOffset + siding.indices * sizeof(uint32_t)};
+        vkCmdCopyBuffer(commands, siding.staging, siding.vertices, 1, &region);
+        siding.copiedIn = frame;
+        copied = true;
+    }
+    if (!copied)
+        return;
+    VkMemoryBarrier2 barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+    barrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    barrier.dstStageMask =
+        VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT;
+    barrier.dstAccessMask = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT;
+    VkDependencyInfo dependency{};
+    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dependency.memoryBarrierCount = 1;
+    dependency.pMemoryBarriers = &barrier;
+    vkCmdPipelineBarrier2(commands, &dependency);
+}
+
 void VulkanRide::dropSiding(Siding &siding)
 {
     destroyBuffer(m_device, siding.vertices, siding.vertexMemory);
-    destroyBuffer(m_device, siding.indexBuffer, siding.indexMemory);
+    destroyBuffer(m_device, siding.staging, siding.stagingMemory);
 }
 
 int VulkanRide::sidingSamples(bool uniform) const
@@ -564,7 +622,7 @@ int VulkanRide::drawSidings(VkCommandBuffer commands, const float *glClip, Of of
     {
         const VkDeviceSize offset = 0;
         vkCmdBindVertexBuffers(commands, 0, 1, &siding.vertices, &offset);
-        vkCmdBindIndexBuffer(commands, siding.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        vkCmdBindIndexBuffer(commands, siding.vertices, siding.indexOffset, VK_INDEX_TYPE_UINT32);
         draws += drawSpans(commands, siding.spans, glClip, of == Of::Iron ? siding.wood : 0,
                            of == Of::Wood ? siding.wood : siding.indices);
     }
@@ -704,13 +762,6 @@ void VulkanRide::setPoints(const std::vector<TrainModel::Part> &points)
 void VulkanRide::set(const float glViewProjection[16], const BlockMesh::Lights &lights)
 {
     m_next = frameData(glViewProjection, lights);
-    // sidings left out, once the frames that drew them are done
-    for (Siding &siding : m_leftOut)
-        if (--siding.frames <= 0)
-            dropSiding(siding);
-    m_leftOut.erase(std::remove_if(m_leftOut.begin(), m_leftOut.end(),
-                                   [](const Siding &siding) { return siding.frames <= 0; }),
-                    m_leftOut.end());
     // (until their overlays draw this frame, if they do)
     m_horizonDraws = m_planarDraws = m_seaDraws = m_rainDrawn = 0;
     m_rainLines = nullptr; // (classicRain() gives this frame's, if it rains)

@@ -23,9 +23,11 @@
 *************************************************************************/
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -58,6 +60,16 @@ class Archipelago
     static SeaPlan::CoastArea coastArea();
     // The bare ground, the sea bed's too.
     static float bareGround(float x, float z);
+
+    // The scene reads these on the game thread each frame. The original windows
+    // reflect nearby lamps but have no light of their own. EraLayer can opt
+    // into lit panes and fade both them and lanterns with the same gain.
+    struct Lighting
+    {
+        std::array<float, Realm::REGIONS> regionGlow = {1, 1, 1, 1, 1, 1, 1};
+        float windowEmission = 0.0f;
+    };
+    Lighting lighting;
 
     Archipelago();
     ~Archipelago();
@@ -124,7 +136,11 @@ class Archipelago
     // `coming(number)`: taken already and about to be held, so not asked for.
     template <class Held, class Coming>
     void choose(const float eye[3], const Held &held, const Coming &coming, std::vector<int> &shown,
-                std::vector<int> &dropped);
+                std::vector<int> &dropped, float keep = kKeep,
+                const std::vector<int> *residents = nullptr);
+    // A finished piece may have been superseded or left behind while it
+    // waited for space in this frame's upload.
+    bool current(const Mesh &mesh, const float eye[3]) const;
     // What the threads have finished since, no more than `most` pieces.
     void take(std::vector<Mesh> &meshes, size_t most);
     // Nothing more to make for the last choose()?
@@ -165,7 +181,7 @@ class Archipelago
     template <class Held, class Coming>
     void show(const float eye[3], const Piece &piece, bool drawn, const Held &held,
               const Coming &coming, std::vector<int> &shown);
-    void ask(const float eye[3], std::vector<Piece> &wanted);
+    void ask(const float eye[3], const std::vector<Piece> &wanted);
     void work();
     Mesh make(const Piece &piece) const;
     void changed(const std::vector<int> &chunks);
@@ -181,12 +197,12 @@ class Archipelago
     std::condition_variable m_wake;
     std::vector<Piece> m_queue; // what to make, the last first
     std::vector<Piece> m_again; // ... before those: what carve() changed
-    std::vector<Mesh> m_made;
-    std::vector<int> m_making; // the numbers of those the threads are at
+    std::deque<Mesh> m_made;
+    size_t m_making = 0;
     bool m_quit = false;
     std::vector<std::atomic<uint32_t>> m_versions; // carve() makes the old ones worthless
     std::vector<Piece> m_wanted;
-    std::vector<Mesh> m_leftOver; // taken from the threads, not handed over yet
+    std::vector<uint32_t> m_pending; // queued results, indexed by piece number
 };
 
 template <class Held, class Coming>
@@ -219,7 +235,8 @@ void Archipelago::show(const float eye[3], const Piece &piece, bool drawn, const
 
 template <class Held, class Coming>
 void Archipelago::choose(const float eye[3], const Held &held, const Coming &coming,
-                         std::vector<int> &shown, std::vector<int> &dropped)
+                         std::vector<int> &shown, std::vector<int> &dropped, float keep,
+                         const std::vector<int> *residents)
 {
     shown.clear();
     dropped.clear();
@@ -234,14 +251,24 @@ void Archipelago::choose(const float eye[3], const Held &held, const Coming &com
             const Piece widest{kTop, cx, cz};
             show(eye, widest, held(numberOf(widest)), held, coming, shown);
         }
-    for (int level = 0; level < kStreamed; ++level)
-        for (int cx = 0; cx < Realm::FarLand::across(level); ++cx)
-            for (int cz = 0; cz < Realm::FarLand::across(level); ++cz)
-            {
-                const int number = numberOf({level, cx, cz});
-                if (held(number) &&
-                    distanceTo(eye, {level + 1, cx / 2, cz / 2}) > kReaches[level] * kKeep)
-                    dropped.push_back(number);
-            }
+    const auto consider = [&](int number) {
+        const Piece piece = pieceOf(number);
+        if (distanceTo(eye, {piece.level + 1, piece.cx / 2, piece.cz / 2}) >
+            kReaches[piece.level] * keep)
+            dropped.push_back(number);
+    };
+    const int end = numberOf({kStreamed, 0, 0});
+    if (residents)
+    {
+        for (int number : *residents)
+            if (number < end)
+                consider(number);
+    }
+    else
+    {
+        for (int number = 0; number < end; ++number)
+            if (held(number))
+                consider(number);
+    }
     ask(eye, m_wanted);
 }

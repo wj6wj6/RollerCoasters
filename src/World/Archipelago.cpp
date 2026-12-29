@@ -148,7 +148,8 @@ float Archipelago::bareGround(float x, float z)
     return floorf(Realm::shape(x, z, rails).height / kBlock + 1.0f) * kBlock;
 }
 
-Archipelago::Archipelago() : m_versions(static_cast<size_t>(pieceCount()))
+Archipelago::Archipelago()
+    : m_versions(static_cast<size_t>(pieceCount())), m_pending(m_versions.size())
 {
     LandWorld::Footing footing;
     footing.top = [this](float x, float z, float from) { return m_land.footing(x, z, from); };
@@ -265,7 +266,11 @@ float Archipelago::distanceTo(const float eye[3], const Piece &piece)
     const float z0 = static_cast<float>(piece.cz) * size - kHalf;
     const float dx = eye[0] - fmaxf(x0, fminf(eye[0], x0 + size));
     const float dz = eye[2] - fmaxf(z0, fminf(eye[2], z0 + size));
-    const float up = fmaxf(0.0f, eye[1] - 400.0f);
+    // Cloud Peak rises above the normal 400-unit ceiling. Keep the block
+    // level at the observatory even when the camera climbs to 750.
+    const bool peak = x0 <= Realm::kPeakX + 600 && x0 + size >= Realm::kPeakX - 600 &&
+                      z0 <= Realm::kPeakZ + 600 && z0 + size >= Realm::kPeakZ - 600;
+    const float up = fmaxf(0.0f, eye[1] - (peak ? 800.0f : 400.0f));
     const float away = sqrtf(dx * dx + dz * dz + up * up);
     if (away < kReaches[0])
         return away;
@@ -284,25 +289,28 @@ float Archipelago::distanceTo(const float eye[3], const Piece &piece)
     return away;
 }
 
-void Archipelago::ask(const float eye[3], std::vector<Piece> &wanted)
+void Archipelago::ask(const float eye[3], const std::vector<Piece> &wanted)
 {
-    // (how large it looks says how much it is missed)
-    const auto less = [&](const Piece &piece) {
-        return (distanceTo(eye, piece) + 40.0f) / Realm::FarLand::sizeOf(piece.level);
+    // Score each piece once, outside the workers' lock. A jump can ask for
+    // hundreds at a time, including ones already waiting to be uploaded.
+    struct Request
+    {
+        Piece piece;
+        float priority;
     };
-    std::sort(wanted.begin(), wanted.end(),
-              [&](const Piece &a, const Piece &b) { return less(a) > less(b); });
+    std::vector<Request> requests;
+    requests.reserve(wanted.size());
+    for (const Piece &piece : wanted)
+        requests.push_back(
+            {piece, (distanceTo(eye, piece) + 40.0f) / Realm::FarLand::sizeOf(piece.level)});
+    std::sort(requests.begin(), requests.end(),
+              [](const Request &a, const Request &b) { return a.priority > b.priority; });
     {
         std::lock_guard<std::mutex> hold(m_lock);
-        const auto coming = [&](const Piece &piece) {
-            const int number = numberOf(piece);
-            const auto same = [&](const Mesh &mesh) { return mesh.number == number; };
-            return std::find(m_making.begin(), m_making.end(), number) != m_making.end() ||
-                   std::any_of(m_made.begin(), m_made.end(), same) ||
-                   std::any_of(m_leftOver.begin(), m_leftOver.end(), same);
-        };
-        wanted.erase(std::remove_if(wanted.begin(), wanted.end(), coming), wanted.end());
-        m_queue = wanted;
+        m_queue.clear();
+        for (const Request &request : requests)
+            if (!m_pending[static_cast<size_t>(numberOf(request.piece))])
+                m_queue.push_back(request.piece);
         if (m_queue.empty())
             return;
     }
@@ -312,8 +320,7 @@ void Archipelago::ask(const float eye[3], std::vector<Piece> &wanted)
 bool Archipelago::idle()
 {
     std::lock_guard<std::mutex> hold(m_lock);
-    return m_queue.empty() && m_again.empty() && m_making.empty() && m_made.empty() &&
-           m_leftOver.empty();
+    return m_queue.empty() && m_again.empty() && m_making == 0 && m_made.empty();
 }
 
 void Archipelago::work()
@@ -329,11 +336,12 @@ void Archipelago::work()
             std::vector<Piece> &from = m_again.empty() ? m_queue : m_again;
             piece = from.back();
             from.pop_back();
-            m_making.push_back(numberOf(piece));
+            ++m_making;
+            ++m_pending[static_cast<size_t>(numberOf(piece))];
         }
         Mesh mesh = make(piece);
         std::lock_guard<std::mutex> hold(m_lock);
-        m_making.erase(std::find(m_making.begin(), m_making.end(), mesh.number));
+        --m_making;
         m_made.push_back(std::move(mesh));
     }
 }
@@ -346,24 +354,48 @@ Archipelago::Mesh Archipelago::make(const Piece &piece) const
     mesh.chunk = piece.level == 0
                      ? m_land.mesh(piece.cx + Realm::kFirstChunk, piece.cz + Realm::kFirstChunk)
                      : m_far.mesh(piece.level, piece.cx, piece.cz);
+    // The unused fourth normal byte identifies the region of each lantern
+    // (+) or window (-). Do this on the worker, per face, so a large piece
+    // crossing a region boundary still responds to both regions.
+    for (BlockMesh::Mesh *part : {&mesh.chunk.solid, &mesh.chunk.glass})
+        for (const BlockMesh::Range &range : part->ranges)
+        {
+            if (range.texture != LandTextures::WINDOW &&
+                range.texture != LandTextures::LANTERN_SMALL)
+                continue;
+            for (int i = range.first; i < range.first + range.count; i += 4)
+            {
+                auto *v = part->memory.data() + i;
+                const int region = Realm::regionAt((v[0].pos[0] + v[2].pos[0]) * 0.5f,
+                                                   (v[0].pos[2] + v[2].pos[2]) * 0.5f);
+                const int tag = (region + 1) * (range.texture == LandTextures::WINDOW ? -1 : 1);
+                for (int k = 0; k < 4; ++k)
+                    v[k].normal[3] = static_cast<signed char>(tag);
+            }
+        }
     return mesh;
+}
+
+bool Archipelago::current(const Mesh &mesh, const float eye[3]) const
+{
+    if (mesh.version != m_versions[static_cast<size_t>(mesh.number)])
+        return false;
+    const Piece piece = pieceOf(mesh.number);
+    return piece.level >= kStreamed || finer(eye, {piece.level + 1, piece.cx / 2, piece.cz / 2});
 }
 
 void Archipelago::take(std::vector<Mesh> &meshes, size_t most)
 {
     std::lock_guard<std::mutex> hold(m_lock);
-    for (Mesh &mesh : m_made)
-        m_leftOver.push_back(std::move(mesh));
-    m_made.clear();
-    size_t used = 0;
-    while (used < m_leftOver.size() && meshes.size() < most)
+    while (!m_made.empty() && meshes.size() < most)
     {
-        Mesh &mesh = m_leftOver[used++];
-        if (mesh.version != m_versions[static_cast<size_t>(mesh.number)])
-            continue; // (carved since: made again already)
-        meshes.push_back(std::move(mesh));
+        Mesh &mesh = m_made.front();
+        const size_t number = static_cast<size_t>(mesh.number);
+        --m_pending[number];
+        if (mesh.version == m_versions[number])
+            meshes.push_back(std::move(mesh));
+        m_made.pop_front();
     }
-    m_leftOver.erase(m_leftOver.begin(), m_leftOver.begin() + static_cast<std::ptrdiff_t>(used));
 }
 
 //************************************************************************

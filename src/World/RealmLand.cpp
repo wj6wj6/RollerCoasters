@@ -717,6 +717,10 @@ std::shared_ptr<const Chunk> Land3D::chunk(int cx, int cz) const
 {
     if (std::shared_ptr<const Chunk> there = held(cx, cz))
         return there;
+    const size_t stripe = static_cast<size_t>(number(cx, cz)) % m_buildLocks.size();
+    std::lock_guard<std::mutex> builder(m_buildLocks[stripe]);
+    if (std::shared_ptr<const Chunk> there = held(cx, cz))
+        return there;
     int version;
     std::shared_ptr<const Chunk> made;
     for (;;)

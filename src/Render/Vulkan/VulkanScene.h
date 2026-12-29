@@ -432,12 +432,13 @@ class VulkanScene
     class PieceCopies : public VulkanRenderer::Overlay
     {
       public:
-        explicit PieceCopies(VulkanTerrain &terrain) : m_to(terrain)
+        PieceCopies(VulkanTerrain &terrain, VulkanRide &ride) : m_to(terrain), m_ride(ride)
         {
         }
         bool prepare(VkCommandBuffer commands, int frame) override
         {
             m_to.recordCopies(commands, frame);
+            m_ride.recordSidingCopies(commands, frame);
             return false;
         }
         void record(VkCommandBuffer, int, VkExtent2D) override
@@ -446,9 +447,10 @@ class VulkanScene
 
       private:
         VulkanTerrain &m_to;
+        VulkanRide &m_ride;
     };
     std::unique_ptr<Archipelago> m_isles;
-    PieceCopies m_copies{m_terrain};
+    PieceCopies m_copies{m_terrain, m_ride};
     std::vector<int> m_shownPieces, m_droppedPieces;
     std::vector<Archipelago::Mesh> m_newPieces;
     std::vector<unsigned char> m_extraShown;                            // kExtraPieces

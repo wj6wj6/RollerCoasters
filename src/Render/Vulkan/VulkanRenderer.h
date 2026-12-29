@@ -93,6 +93,7 @@ class VulkanRenderer
         int gpuClears = 0; // the extra clears in that frame (Workload)
         double fenceWaitMs = 0.0;
         double acquireWaitMs = 0.0;
+        double presentWaitMs = 0.0; // queue lock and vkQueuePresentKHR only
         // step 10j: the stage stamps the last timed frame wrote (timeFrame)
         uint32_t stageStamps = 0;
     };

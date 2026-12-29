@@ -8,7 +8,7 @@
 // BlockMesh::PackedVertex, 44 bytes, this time with its four extras
 layout(location = 0) in vec3 position; // world units
 layout(location = 1) in vec2 atlas;    // texture coordinates
-layout(location = 2) in vec3 normal;   // 3 signed bytes, -127..127 read as -1..1
+layout(location = 2) in vec4 normal;   // signed xyz, w is the regional light tag
 layout(location = 3) in vec4 color;    // 4 bytes read as 0..1
 // glow; sway (when positive) or warm light (as minus that); crystal light;
 // sky light (1 out in the open, 0 deep in a cave)
@@ -58,6 +58,8 @@ layout(location = 6) out float swaying;
 layout(push_constant) uniform Draw
 {
     layout(offset = 64) vec4 tag; // .x
+    layout(offset = 80) float regionGlow[7];
+    float windowEmission;
 } draw;
 
 // LandWaterMotion.h's GLSL as it is (SunParityCheck checks it is): how the
@@ -106,7 +108,16 @@ void main()
         if (normal.y > 0.5)
             uv.x += sun.camera.w * 0.02;
     }
-    gl_Position = frame.viewProjection * vec4(world, 1.0);
+    // In the archipelago the camera can be kilometres from the origin.
+    // Translate first, then derive z from the very same w used in the
+    // divide. Keep world-space lighting, shadow and fog coordinates intact.
+    if (frame.ambient.w < 0.0) {
+        vec4 clip = frame.viewProjection * vec4(world - sun.camera.xyz, 0.0);
+        clip.z = fma(frame.ambient.x, clip.w, frame.ambient.y);
+        gl_Position = clip;
+    } else {
+        gl_Position = frame.viewProjection * vec4(world, 1.0);
+    }
 #ifdef CLIP_BELOW
     // Step 10l (ADR 0028): the mirrored picture's cut below the water done
     // by the card's clipping, as OpenGL's gl_ClipVertex and clip plane, so
@@ -114,9 +125,17 @@ void main()
     gl_ClipDistance[0] = world.y - sun.scene.x;
 #endif
     worldPosition = world;
-    worldNormal = normal;
+    worldNormal = normal.xyz;
     colour = color;
     extra = extraIn;
+    // Archipelago::make tags only lanterns (+) and window panes (-).
+    // Leave water marks, crystal light and all other worlds alone.
+    if (normal.w != 0.0 && abs(normal.w) <= 7.5 / 127.0) {
+        int region = int(round(abs(normal.w) * 127.0)) - 1;
+        float gain = draw.regionGlow[region];
+        extra.x = (extra.x + (normal.w < 0.0 ? draw.windowEmission : 0.0)) * gain;
+        extra.y *= gain;
+    }
     swaying = sway > 0.0 ? 1.0 : 0.0;
     material = draw.tag.x;
 }

@@ -513,6 +513,55 @@ bool drawVulkan(CTrack track, const std::vector<LandWorld::PackedChunk> &chunks,
                 run.stampShadow = darker(pictures[1][1], noTrain);
             }
             sun.setStampFarTrain(false);
+            // Exercise the stream with the real shadow and colour pipelines.
+            // Tag the blocks as region 7 panes to test the last array element,
+            // including its isolation from region 1 and the default image.
+            std::vector<unsigned char> reference, streamed, bright, dark;
+            ok = ok && draw(us[0], true, reference);
+            size_t vertices = 0;
+            for (const auto &chunk : chunks)
+                vertices += chunk.solid.memory.size() + chunk.plant.memory.size() +
+                            chunk.water.memory.size() + chunk.glass.memory.size();
+            ok = ok && terrain.beginStream(vertices, static_cast<int>(chunks.size()), 60000, error);
+            std::vector<int> shown;
+            for (size_t i = 0; i < chunks.size() && ok; ++i)
+            {
+                auto chunk = chunks[i];
+                for (auto &v : chunk.solid.memory)
+                    v.normal[3] = -7;
+                const int id = static_cast<int>(i);
+                ok = terrain.putPiece(id, chunk) ||
+                     (terrain.copyNow(error) && terrain.putPiece(id, chunk));
+                if (terrain.holdsPiece(id))
+                    shown.push_back(id);
+            }
+            terrain.showPieces(shown);
+            ok = ok && terrain.copyNow(error) && draw(us[0], true, streamed);
+            const auto version = terrain.streamVersion();
+            terrain.setRegionGlow({0, 1, 1, 1, 1, 1, 1}, 1.0f);
+            ok = ok && draw(us[0], true, bright);
+            terrain.setRegionGlow({1, 1, 1, 1, 1, 1, 0}, 1.0f);
+            ok = ok && draw(us[0], true, dark);
+            if (ok)
+            {
+                int most = 0;
+                expect(differing(reference, streamed, 2, most) < kWidth * kHeight / 1000,
+                       "stream and static terrain match with default glow");
+                expect(differing(streamed, bright, 8, most) > kWidth * kHeight / 100,
+                       "the last region lights independently of the first");
+                expect(differing(streamed, dark, 2, most) == 0 &&
+                           terrain.streamVersion() == version,
+                       "region off restores the picture without changing geometry");
+                expect(terrain.streamVerticesUsed() == vertices && terrain.residents() == shown,
+                       "all stream spans accounted for");
+                if (!shown.empty())
+                {
+                    terrain.dropPiece(shown.front());
+                    expect(!terrain.holdsPiece(shown.front()) &&
+                               terrain.residents().size() + 1 == shown.size(),
+                           "one piece leaves the resident list");
+                }
+            }
             track.trainU = startU;
             ride.setTrain(parts);
         }

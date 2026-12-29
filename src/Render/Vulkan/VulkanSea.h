@@ -129,6 +129,10 @@ class VulkanSea : public VulkanRenderer::Overlay
         // again): the reflection, or the scene when there is none (under
         // the water)
         bool first = true;
+        float clipBelowY = -1e9f;
+        // Perspective depth z = scale * w + offset after depthZeroToOne.
+        // Zero for passes matching the motion pipeline's combined matrix.
+        float depthScale = 0, depthOffset = 0;
         float mipBias = 0; // main HDR scene only, for DLSS reconstruction
         float clip[16];    // world to the picture's clip space: OpenGL's rows, Vulkan's depth
         float glClip[16];  // the same as OpenGL has it, for Frustum

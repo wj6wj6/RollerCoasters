@@ -89,6 +89,7 @@
 #include "VulkanSea.h"
 #include "VulkanSun.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -179,13 +180,19 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // Piece `number`, in place of the one there was, if any. False when it
     // cannot be taken now: the buffer is full, or this frame has copied
     // enough; try again in the next one. An empty chunk is dropPiece().
-    bool putPiece(int number, const LandWorld::PackedChunk &chunk);
+    bool putPiece(int number, const LandWorld::PackedChunk &chunk, bool pace = false);
+    const std::vector<int> &residents() const
+    {
+        return m_residents;
+    }
     void dropPiece(int number);
     // on the card, or on its way there in the next frame
     bool holdsPiece(int number) const
     {
         return !m_holds.empty() && m_holds[static_cast<size_t>(number)];
     }
+    // Seven per-region gains and the base light of window panes (blocksSun.vert).
+    void setRegionGlow(const std::array<float, 7> &glow, float windows);
     void showPieces(const std::vector<int> &numbers);
     // Copies what putPiece() took: in the frame's commands, before anything
     // is drawn; or here and now, waiting for the card (while it loads).
@@ -326,6 +333,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // round the front of a face is for the pass's Vulkan clip space.
     struct Pipelines
     {
+        float clipBelowY = -1e9f;
         float mipBias = 0;
         VkPipeline cutout = VK_NULL_HANDLE; // bound by begin(): with the discards
         VkPipeline solid = VK_NULL_HANDLE;  // none: the cut-out one for all
@@ -351,10 +359,11 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // A texture's vertices in the big buffer.
     struct Range
     {
-        unsigned int texture; // LandTextures number
-        int first;            // the first vertex, counted from the buffer's start
-        int count;            // a multiple of 4: quads
-        float material;       // Materials::tag() (step 10c), BlockMesh::Range's
+        unsigned int texture;         // LandTextures number
+        int first;                    // the first vertex, counted from the buffer's start
+        int count;                    // a multiple of 4: quads
+        float material;               // Materials::tag() (step 10c), BlockMesh::Range's
+        float lo[3] = {}, hi[3] = {}; // streamed solids and plants
     };
     struct Chunk
     {
@@ -390,6 +399,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VulkanDrawSets m_sets;                            // sets 0 to 2 and the pipeline layout
     VkPipeline m_pipeline = VK_NULL_HANDLE;           // the fixed lights (blocks.*)
     VkPipeline m_sunPipeline = VK_NULL_HANDLE;        // the sun (blocksSun.vert, sun.frag)
+    VkPipeline m_opaqueShadow = VK_NULL_HANDLE;       // stream only, depth without an alpha test
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE;     // into a shadow map (shadowBlocks.*)
     VkPipeline m_depthSolidPipeline = VK_NULL_HANDLE; // the camera's depth, backs left out
     VkPipeline m_hdrPipeline = VK_NULL_HANDLE;        // the sun's, into the sea's pictures
@@ -495,21 +505,24 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     };
     bool takeSpan(size_t count, size_t &first);
     void giveSpan(const Span &span);
-    // before the copies into it, or after them
-    static void copyBarrier(VkCommandBuffer commands, VkBuffer buffer, bool after);
+    void copyBatch(VkCommandBuffer commands, VkBuffer staging);
     void dropStream(); // (with the card idle)
     bool m_streaming = false;
     size_t m_streamUsed = 0;
     uint64_t m_streamVersion = 0;
     std::vector<Span> m_free;       // in order, none touching the next
     std::vector<Span> m_pieceSpans; // each piece's
-    std::vector<unsigned char> m_holds;
-    std::vector<unsigned char> m_wantedPieces; // (showPieces(), kept for its memory)
+    std::vector<int> m_holds;       // one-based index into m_residents, zero when absent
+    std::vector<int> m_residents;
+    std::vector<int> m_selected; // indices into m_chunks, dense even in a sparse stream
+    float m_glow[8] = {1, 1, 1, 1, 1, 1, 1, 0};
     // let go of, but frames in flight may still read them
     std::vector<Span> m_leaving[VulkanRenderer::kMaxFramesInFlight + 1];
     size_t m_leavingNow = 0;
-    Staging m_staging[VulkanRenderer::kMaxFramesInFlight];
-    std::vector<BlockMesh::PackedVertex> m_waiting;        // put since the last copy
+    // Slot kMaxFramesInFlight is always writable. Swap with a completed
+    // frame's slot on submission so a vertex is copied by the CPU only once.
+    Staging m_staging[VulkanRenderer::kMaxFramesInFlight + 1];
+    size_t m_waiting = 0;
     std::vector<VkBufferCopy> m_copies;                    // from it into the buffer
     std::vector<BlockMesh::PackedVertex> m_movingVertices; // the last setMoving()'s
     // CPU history, independent of which frame-in-flight buffer is reused.

@@ -308,9 +308,9 @@ void VulkanScene::startSeaFloor()
 namespace
 {
 // Room for the pieces round the camera (Archipelago::kReaches), the wide ones
-// that always are there and the trestles: about 330 MB. The most a draw takes:
+// that always are there and the trestles: about 282 MB. The most a draw takes:
 // one chunk's faces of one texture.
-constexpr size_t kStreamVertices = 7500000;
+constexpr size_t kStreamVertices = 6400000;
 constexpr int kStreamQuads = 60000;
 } // namespace
 
@@ -354,25 +354,33 @@ void VulkanScene::streamIsles(const Frame &frame)
            putExtraPiece(m_extraWaiting.front().first, m_extraWaiting.front().second))
         m_extraWaiting.erase(m_extraWaiting.begin());
     m_isles->take(m_newPieces, 16);
+    // Discard late work after a jump or an edit. A piece already resident
+    // can be a replacement after carving; it must be invalidated if stale.
+    m_newPieces.erase(std::remove_if(m_newPieces.begin(), m_newPieces.end(),
+                                     [&](const Archipelago::Mesh &mesh) {
+                                         if (m_isles->current(mesh, frame.eye))
+                                             return false;
+                                         if (held(mesh.number))
+                                             m_terrain.dropPiece(mesh.number);
+                                         return true;
+                                     }),
+                      m_newPieces.end());
     size_t put = 0;
     while (put < m_newPieces.size() &&
-           m_terrain.putPiece(m_newPieces[put].number, m_newPieces[put].chunk))
-        ++put; // (the others wait for the next frame)
-    const bool stuck = put == 0 && !m_newPieces.empty();
+           m_terrain.putPiece(m_newPieces[put].number, m_newPieces[put].chunk, true))
+        ++put;
     m_newPieces.erase(m_newPieces.begin(), m_newPieces.begin() + static_cast<std::ptrdiff_t>(put));
-    if (stuck) // (the first makes way for the rest, or for a newer one of itself)
-    {
-        const int number = m_newPieces.front().number;
+    if (put == 0 && !m_newPieces.empty())
         std::rotate(m_newPieces.begin(), m_newPieces.begin() + 1, m_newPieces.end());
-        if (std::any_of(m_newPieces.begin(), m_newPieces.end() - 1,
-                        [&](const Archipelago::Mesh &mesh) { return mesh.number == number; }))
-            m_newPieces.pop_back();
-    }
     const auto coming = [this](int number) {
         return std::any_of(m_newPieces.begin(), m_newPieces.end(),
                            [&](const Archipelago::Mesh &mesh) { return mesh.number == number; });
     };
-    m_isles->choose(frame.eye, held, coming, m_shownPieces, m_droppedPieces);
+    // Evict the hysteresis band first, before fragmentation can starve
+    // incoming children. The actual cut and its parents stay resident.
+    const bool pressure = m_terrain.streamVerticesUsed() > kStreamVertices * 4 / 5;
+    m_isles->choose(frame.eye, held, coming, m_shownPieces, m_droppedPieces,
+                    pressure ? 1.0f : Archipelago::kKeep, &m_terrain.residents());
     for (int number : m_droppedPieces)
         m_terrain.dropPiece(number);
     for (int extra = 0; extra < kExtraPieces; ++extra)
@@ -891,6 +899,7 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &given,
     if (m_isles)
     {
         streamIsles(in);
+        m_terrain.setRegionGlow(m_isles->lighting.regionGlow, m_isles->lighting.windowEmission);
         m_seaPiece.setWake(in.wake);
         // (the map changes all the time: no shapes for rays are made of it)
         in.rayShadows = in.rayReflections = in.rayLight = false;
