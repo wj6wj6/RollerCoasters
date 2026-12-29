@@ -1,0 +1,564 @@
+/************************************************************************
+     File:        ExpeditionPuzzles.cpp
+
+     Comment:     See ExpeditionPuzzles.h.
+
+*************************************************************************/
+
+#include "ExpeditionPuzzles.h"
+
+#include <math.h>
+
+#include <algorithm>
+#include <sstream>
+
+#include "RealmRails.h"
+
+namespace Expedition
+{
+namespace
+{
+float smooth(float a, float b, float v)
+{
+    const float t = (std::min)(1.0f, (std::max)(0.0f, (v - a) / (b - a)));
+    return t * t * (3.0f - 2.0f * t);
+}
+
+float mix(float a, float b, float t)
+{
+    return a + (b - a) * t;
+}
+
+int bits(unsigned int mask)
+{
+    int count = 0;
+    for (; mask != 0; mask &= mask - 1)
+        ++count;
+    return count;
+}
+
+bool hasBit(unsigned int mask, int which, int count)
+{
+    return which >= 0 && which < count && (mask >> which & 1u) != 0;
+}
+
+float dayHour(float hour) // 0 to 24
+{
+    hour = fmodf(hour, 24.0f);
+    return hour < 0.0f ? hour + 24.0f : hour;
+}
+
+constexpr const char *kTicketWords[] = {"ticket", "stamp", "part"};
+} // namespace
+
+//************************************************************************
+//
+// * The travelers, and what they bring
+//========================================================================
+const Blueprint &blueprint(int traveler)
+{
+    static constexpr Blueprint kAll[TRAVELERS] = {
+        {"The Flower Grower", "Hub Expansion", Realm::GLIMMER, 1, 125.0f},
+        {"The Lighthouse Keeper", "Watertight Subsea Rails", Realm::HARBOUR, 2, 135.0f},
+        {"The Mountain Carpenter", "Reinforced Furnace and Cog Traction", Realm::RIDGE, 3, 160.0f},
+        {"The Old Depot Mechanic", "Rock Drill and Long Suspension Cables", Realm::CANYON, 4,
+         220.0f},
+        {"The Tea Coast Traveler", "Cloud-Peak Cog Rail and Thermal Glider", Realm::TEA, 5,
+         260.0f}};
+    return kAll[(std::min)(static_cast<int>(TRAVELERS) - 1, (std::max)(0, traveler))];
+}
+
+bool Blueprints::reunite(int traveler)
+{
+    if (traveler < 0 || traveler >= TRAVELERS || aboard(traveler))
+        return false;
+    m_aboard |= 1u << traveler;
+    return true;
+}
+
+bool Blueprints::aboard(int traveler) const
+{
+    return hasBit(m_aboard, traveler, TRAVELERS);
+}
+
+int Blueprints::reunited() const
+{
+    return bits(m_aboard);
+}
+
+Abilities abilities(const Blueprints &blueprints, const Album &album)
+{
+    Abilities can;
+    for (int i = 0; i < TRAVELERS; ++i)
+        if (blueprints.has(i))
+            can.span = (std::max)(can.span, blueprint(i).span);
+    if (blueprints.has(FLOWER_GROWER))
+    {
+        can.anchors += 100;
+        can.droneRadius += 60.0f;
+        can.cruise += 17.0f;
+    }
+    can.underSea = blueprints.has(LIGHTHOUSE_KEEPER);
+    if (blueprints.has(MOUNTAIN_CARPENTER))
+    {
+        can.thrust = 1.4f;
+        can.climbs = 0.62f;
+    }
+    can.throughRock = blueprints.has(DEPOT_MECHANIC);
+    can.cloudRail = can.thermals = blueprints.has(TEA_TRAVELER);
+    if (can.cloudRail) // (a cog holds on any slope rails may have)
+        can.climbs = 1.0f;
+
+    // a little for each of what was found: all of them take the drone from
+    // 160 to the 280 units it can go at most
+    const auto gifts = [&album](Gift gift) { return static_cast<float>(album.gifts(gift)); };
+    can.anchors += 4 * album.gifts(Gift::Anchors);
+    can.span += 1.5f * gifts(Gift::Span);
+    can.droneRadius = (std::min)(280.0f, can.droneRadius + 5.5f * gifts(Gift::Drone));
+    can.glideSpeed += 0.015f * gifts(Gift::Glide);
+    can.glideFall -= 0.015f * gifts(Gift::Glide);
+    can.cruise += 0.8f * gifts(Gift::Furnace);
+    if (blueprints.sandbox())
+        can.anchors = Abilities::kUnlimited;
+    return can;
+}
+
+//************************************************************************
+//
+// * Old tickets, stamps and parts of blueprints
+//========================================================================
+const std::vector<Ticket> &tickets()
+{
+    static const std::vector<Ticket> all = [] {
+        std::vector<Ticket> made;
+        const auto gift = [&made] {
+            return static_cast<Gift>(made.size() % static_cast<size_t>(Gift::Kinds));
+        };
+        for (int i = 0; i < Realm::SITES; ++i)
+        {
+            // (off the middle, each another way, but on the place's own ground)
+            const Realm::Site &site = Realm::site(i);
+            const float away = 0.45f * site.flat + 4.0f, angle = 2.39996f * static_cast<float>(i);
+            made.push_back({site.beacon ? Ticket::Part : Ticket::OldTicket, gift(), site.region,
+                            site.name, site.x + away * cosf(angle), site.z + away * sinf(angle)});
+        }
+        for (const RealmRails::Station &station : RealmRails::stations())
+        {
+            // on the platform, near its end
+            const RealmRails::Point p = RealmRails::at(
+                RealmRails::lines()[static_cast<size_t>(station.line)], station.point);
+            const float along = made.size() % 2 == 0 ? 24.0f : -24.0f;
+            made.push_back({Ticket::Stamp, gift(), station.region, station.name,
+                            p.x + (station.alongX ? along : 9.0f),
+                            p.z + (station.alongX ? 9.0f : along)});
+        }
+        return made;
+    }();
+    return all;
+}
+
+bool Album::collect(int ticket)
+{
+    if (ticket < 0 || ticket >= static_cast<int>(tickets().size()) || has(ticket))
+        return false;
+    m_has.resize(tickets().size(), false);
+    m_has[static_cast<size_t>(ticket)] = true;
+    ++m_gifts[static_cast<size_t>(tickets()[static_cast<size_t>(ticket)].gift)];
+    return true;
+}
+
+bool Album::has(int ticket) const
+{
+    return ticket >= 0 && ticket < static_cast<int>(m_has.size()) &&
+           m_has[static_cast<size_t>(ticket)];
+}
+
+int Album::count() const
+{
+    return static_cast<int>(std::count(m_has.begin(), m_has.end(), true));
+}
+
+int Album::countIn(int region) const
+{
+    int count = 0;
+    for (size_t i = 0; i < m_has.size(); ++i)
+        count += m_has[i] && tickets()[i].region == region ? 1 : 0;
+    return count;
+}
+
+int Album::nearest(float x, float z, float reach) const
+{
+    int best = -1;
+    float least = reach;
+    const std::vector<Ticket> &all = tickets();
+    for (size_t i = 0; i < all.size(); ++i)
+        if (const float off = hypotf(all[i].x - x, all[i].z - z);
+            off <= least && !has(static_cast<int>(i)))
+        {
+            least = off;
+            best = static_cast<int>(i);
+        }
+    return best;
+}
+
+//************************************************************************
+//
+// * The tide gates
+//========================================================================
+const GatePlace &gatePlace(int gate)
+{
+    static constexpr GatePlace kPlaces[GATES] = {{"The Harbour Tide Gate", -2004.0f, 612.0f},
+                                                 {"The Gallery Tide Gate", -1489.0f, 1340.0f}};
+    return kPlaces[(std::min)(static_cast<int>(GATES) - 1, (std::max)(0, gate))];
+}
+
+void TideGate::splash(const WaterWaves::Drop &drop)
+{
+    if (opening() || drop.radius <= 0.0f || drop.strength == 0.0f)
+        return;
+    // How high its ring still is there: measured on WaterWaves::WaveGrid,
+    // whose waves the picture has (ExpeditionPuzzlesCheck compares them).
+    const float off = (std::max)(drop.radius, hypotf(drop.x - m_x, drop.z - m_z));
+    const float size = powf(drop.radius, 1.5f) / sqrtf(off) * 1.25f * expf(-off / 85.0f);
+    const float height = (std::min)(3.0f, (std::max)(-3.0f, drop.strength * size));
+    if (fabsf(height) < 0.2f * kSwing || m_rings.size() >= 256)
+        return;
+    m_rings.push_back({off / WaterWaves::kWaveSpeed, height,
+                       (std::max)(0.15f, drop.radius / WaterWaves::kWaveSpeed)});
+}
+
+void TideGate::advance(float seconds)
+{
+    constexpr float kTick = 1.0f / 30.0f;
+    static constexpr float kOver = 14.0f; // seconds after which a ring is no more
+    const int ticks = (std::max)(1, static_cast<int>(ceilf(seconds / kTick)));
+    const float tick = (std::max)(0.0f, seconds) / static_cast<float>(ticks);
+    for (int i = 0; i < ticks && seconds > 0.0f; ++i)
+    {
+        float water = 0.0f;
+        for (Ring &ring : m_rings)
+        {
+            ring.due -= tick;
+            const float past = -ring.due / ring.width;
+            // it comes quickly and lets go slowly
+            water += ring.height * (past < 0.0f ? expf(-past * past) : 1.0f / (1.0f + past));
+        }
+        feel(water, tick);
+    }
+    m_rings.erase(std::remove_if(m_rings.begin(), m_rings.end(),
+                                 [](const Ring &ring) { return ring.due < -kOver; }),
+                  m_rings.end());
+}
+
+void TideGate::feel(float height, float seconds)
+{
+    m_height = height;
+    m_quiet += seconds;
+    if (opening())
+    {
+        m_lift = (std::min)(1.0f, m_lift + seconds / kLifts);
+        return;
+    }
+    // A wave is a swing away from the still water that has turned back (the
+    // water going back to rest is not another).
+    const float back = 0.25f * kSwing;
+    if (fabsf(height - m_turned) > fabsf(m_far - m_turned))
+        m_far = height;
+    else if (fabsf(height - m_far) > back)
+    {
+        const float swing = fabsf(m_far - m_turned);
+        if (swing >= kSwing && fabsf(m_far) > fabsf(m_turned))
+        {
+            m_waves = m_quiet > kPatience ? 1 : m_waves + 1;
+            m_quiet = 0.0f;
+            m_wound = (std::min)(1.0f, m_wound + (std::min)(0.4f, 0.12f + 0.45f * swing));
+        }
+        m_turned = m_far;
+        m_far = height;
+    }
+    if (m_quiet > kPatience && !opening())
+        m_wound = (std::max)(0.0f, m_wound - 0.08f * seconds);
+}
+
+void TideGate::set(float wound, bool open)
+{
+    m_wound = open ? 1.0f : (std::min)(1.0f, (std::max)(0.0f, wound));
+    m_lift = open ? 1.0f : 0.0f;
+    m_rings.clear();
+}
+
+//************************************************************************
+//
+// * The hour, the weather, and what they show
+//========================================================================
+Weather weatherWith(float awake)
+{
+    struct Step
+    {
+        float awake;
+        Weather weather;
+    };
+    static constexpr Step kSteps[] = {
+        {0.0f, {0.75f, 0.60f, 1.00f, 0.0f}}, {1.0f, {0.30f, 0.40f, 0.80f, 0.0f}},
+        {2.0f, {0.10f, 0.25f, 0.55f, 0.0f}}, {3.0f, {0.00f, 0.12f, 0.35f, 0.0f}},
+        {4.0f, {0.00f, 0.08f, 0.20f, 0.0f}}, {5.0f, {0.00f, 0.03f, 0.08f, 0.3f}},
+        {6.0f, {0.00f, 0.00f, 0.05f, 1.0f}}};
+    const auto next = std::find_if(std::begin(kSteps) + 1, std::end(kSteps) - 1,
+                                   [awake](const Step &step) { return awake <= step.awake; });
+    const Weather &a = (next - 1)->weather, &b = next->weather;
+    const float t = (std::min)(1.0f, (std::max)(0.0f, awake - (next - 1)->awake));
+    return {mix(a.rain, b.rain, t), mix(a.fog, b.fog, t), mix(a.clouds, b.clouds, t),
+            mix(a.aurora, b.aurora, t)};
+}
+
+void PocketWatch::turn(float hours)
+{
+    m_left = (std::min)(24.0f, (std::max)(-24.0f, m_left + hours));
+}
+
+void PocketWatch::set(float hour)
+{
+    m_hour = dayHour(hour);
+    m_left = 0.0f;
+}
+
+void PocketWatch::advance(float seconds)
+{
+    if (m_left == 0.0f || seconds <= 0.0f)
+        return;
+    // most of the way at once, the last of it gently
+    const float share = 1.0f - expf(-3.0f * seconds);
+    float goes = m_left * share;
+    if (fabsf(m_left - goes) < 0.01f)
+        goes = m_left;
+    m_hour = dayHour(m_hour + goes);
+    m_left -= goes;
+}
+
+const Viewline &viewline(int secret)
+{
+    static const std::array<Viewline, SECRETS> all = [] {
+        const auto site = [](int which) { return Realm::site(which); };
+        const Realm::Site paddy = site(Realm::PADDY_FIELDS);
+        const auto on = [](int line, int point) {
+            return RealmRails::at(RealmRails::lines()[static_cast<size_t>(line)], point);
+        };
+        const RealmRails::Gap &arch =
+            RealmRails::crossings()[static_cast<size_t>(RealmRails::FALLS_ARCH)];
+        const RealmRails::Point falls = on(arch.line, (arch.from + arch.to) / 2);
+        const auto sunken = std::find_if(
+            RealmRails::stations().begin(), RealmRails::stations().end(),
+            [](const RealmRails::Station &station) { return station.region == Realm::SUNKEN; });
+        const RealmRails::Point beach = on(sunken->line, sunken->point);
+        return std::array<Viewline, SECRETS>{{{"The Signpost in the Paddies", Realm::TEA, paddy.x,
+                                               paddy.z, 120.0f, 5.6f, 8.2f, 0.7f, 0.2f, 0.35f},
+                                              {"Sunset through the Arch", Realm::RIDGE, falls.x,
+                                               falls.z, 170.0f, 16.8f, 19.0f, 0.7f, 0.2f, 0.45f},
+                                              {"The Moonlit Station", Realm::SUNKEN, beach.x,
+                                               beach.z, 150.0f, 21.0f, 3.5f, 0.8f, 0.1f, 0.3f}}};
+    }();
+    return all[static_cast<size_t>(
+        (std::min)(static_cast<int>(SECRETS) - 1, (std::max)(0, secret)))];
+}
+
+float clarity(int secret, float hour, const Weather &weather)
+{
+    const Viewline &line = viewline(secret);
+    // (over midnight too)
+    const float length = dayHour(line.to - line.from), in = dayHour(hour - line.from);
+    if (in > length)
+        return 0.0f;
+    const float light = smooth(0.0f, line.soft, in) * smooth(0.0f, line.soft, length - in);
+    const auto clear = [](float much, float most) {
+        return 1.0f - smooth(0.4f * most, most, much);
+    };
+    return light * clear(weather.rain, line.mostRain) * clear(weather.fog, line.mostFog);
+}
+
+int Viewlines::look(float x, float z, float hour, const Weather &weather, float seconds)
+{
+    int found = -1;
+    for (int i = 0; i < SECRETS; ++i)
+    {
+        const Viewline &line = viewline(i);
+        float &looked = m_looked[static_cast<size_t>(i)];
+        if (this->found(i) || hypotf(line.x - x, line.z - z) > line.reach ||
+            clarity(i, hour, weather) < kClear)
+        {
+            looked = 0.0f;
+            continue;
+        }
+        looked += seconds;
+        if (looked >= kLooks && found < 0)
+        {
+            set(i);
+            found = i;
+        }
+    }
+    return found;
+}
+
+bool Viewlines::found(int secret) const
+{
+    return hasBit(m_found, secret, SECRETS);
+}
+
+void Viewlines::set(int secret)
+{
+    if (secret >= 0 && secret < SECRETS)
+        m_found |= 1u << secret;
+}
+
+//************************************************************************
+//
+// * The scrapbook
+//========================================================================
+int Scrapbook::see(const Moment &moment, float hour, const Weather &weather)
+{
+    const auto from = [&moment](float x, float z) {
+        return hypotf(moment.at.x - x, moment.at.z - z);
+    };
+    const auto add = [this](int scrap) {
+        if (has(scrap))
+            return -1;
+        set(scrap);
+        return scrap;
+    };
+    const Realm::Site peak = Realm::site(Realm::OBSERVATORY);
+    const Realm::Site bath = Realm::site(Realm::SPRINGS_TOWN);
+    const bool atPeak = from(peak.x, peak.z) < 160.0f && moment.at.y > peak.level - 60.0f;
+    const bool glided = m_fromPeak && !moment.gliding;
+    if (moment.gliding)
+        m_fromPeak = m_fromPeak || atPeak;
+    else
+        m_fromPeak = false; // (its glide is over, wherever that was)
+    if (glided && !moment.riding && from(bath.x, bath.z) < 140.0f)
+        return add(CLOUDS_TO_BATH);
+    if (!moment.riding)
+        return -1;
+    if (moment.at.y < -20.0f && moment.whaleAway < 70.0f)
+        return add(WHALE_BESIDE);
+    const Viewline &arch = viewline(TWILIGHT_ARCH);
+    if (from(arch.x, arch.z) < 60.0f && clarity(TWILIGHT_ARCH, hour, weather) >= Viewlines::kClear)
+        return add(ARCH_AT_DUSK);
+    return -1;
+}
+
+bool Scrapbook::has(int scrap) const
+{
+    return hasBit(m_has, scrap, SCRAPS);
+}
+
+void Scrapbook::set(int scrap)
+{
+    if (scrap >= 0 && scrap < SCRAPS)
+        m_has |= 1u << scrap;
+}
+
+//************************************************************************
+//
+// * All of it
+//========================================================================
+Progress::Progress()
+{
+    for (int i = 0; i < GATES; ++i)
+        gates[static_cast<size_t>(i)] = TideGate(gatePlace(i).x, gatePlace(i).z);
+}
+
+void Progress::splash(const WaterWaves::Drop &drop)
+{
+    for (TideGate &gate : gates)
+        gate.splash(drop);
+}
+
+void Progress::advance(float seconds)
+{
+    for (TideGate &gate : gates)
+        gate.advance(seconds);
+    watch.advance(seconds);
+}
+
+Progress::Found Progress::explore(const Moment &moment, const Weather &weather, float seconds)
+{
+    Found found;
+    // (tickets are for those on foot)
+    if (!moment.riding && !moment.gliding)
+        if (const int ticket = album.nearest(moment.at.x, moment.at.z); album.collect(ticket))
+            found.ticket = ticket;
+    found.secret = viewlines.look(moment.at.x, moment.at.z, watch.hour(), weather, seconds);
+    found.scrap = scrapbook.see(moment, watch.hour(), weather);
+    return found;
+}
+
+std::string Progress::save() const
+{
+    std::ostringstream text;
+    text.precision(6);
+    text << "sandbox " << (blueprints.sandbox() ? 1 : 0) << '\n';
+    text << "travelers " << blueprints.mask() << '\n';
+    for (size_t i = 0; i < gates.size(); ++i)
+        text << "gate " << i << ' ' << gates[i].wound() << ' ' << (gates[i].opening() ? 1 : 0)
+             << '\n';
+    text << "watch " << watch.hour() << '\n';
+    text << "views " << viewlines.mask() << '\n';
+    text << "scraps " << scrapbook.mask() << '\n';
+    for (size_t i = 0; i < tickets().size(); ++i)
+        if (album.has(static_cast<int>(i)))
+            text << kTicketWords[tickets()[i].kind] << ' ' << tickets()[i].place << '\n';
+    return text.str();
+}
+
+bool Progress::read(const std::string &line)
+{
+    std::istringstream words(line);
+    std::string what;
+    words >> what;
+    for (size_t kind = 0; kind < std::size(kTicketWords); ++kind)
+        if (what == kTicketWords[kind])
+        {
+            std::string place;
+            std::getline(words >> std::ws, place);
+            while (!place.empty() && place.back() == '\r')
+                place.pop_back();
+            for (size_t i = 0; i < tickets().size(); ++i)
+                if (tickets()[i].kind == static_cast<Ticket::Kind>(kind) &&
+                    place == tickets()[i].place)
+                    album.collect(static_cast<int>(i));
+            return true;
+        }
+    if (what == "gate")
+    {
+        size_t which = 0;
+        float wound = 0.0f;
+        int open = 0;
+        if (words >> which >> wound >> open && which < gates.size())
+            gates[which].set(wound, open != 0);
+        return true;
+    }
+    if (what == "watch")
+    {
+        float hour = 0.0f;
+        if (words >> hour && hour >= 0.0f && hour <= 24.0f)
+            watch.set(hour);
+        return true;
+    }
+    if (what != "sandbox" && what != "travelers" && what != "views" && what != "scraps")
+        return false;
+    unsigned int mask = 0;
+    if (!(words >> mask))
+        return true;
+    if (what == "sandbox")
+        blueprints.setSandbox(mask != 0);
+    for (int i = 0; i < 32; ++i)
+        if ((mask >> i & 1u) != 0)
+        {
+            if (what == "travelers")
+                blueprints.reunite(i);
+            else if (what == "views")
+                viewlines.set(i);
+            else if (what == "scraps")
+                scrapbook.set(i);
+        }
+    return true;
+}
+} // namespace Expedition

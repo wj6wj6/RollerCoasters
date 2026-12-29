@@ -5,7 +5,8 @@
 ## 自動
 
 - `RailNetworkCheck`：鋪、接、岔路、環、拆、復原、存檔，和列車在網上開很遠，不需視窗。
-- `JourneyCheck`：規則與地圖，不需視窗。印出舊鐵路多長、有沒有懸空或被擋，自動玩家騎完要幾秒、點亮幾盞，與亂走的人有沒有走死。
+- `JourneyCheck`：規則與地圖，不需視窗。印出舊鐵路多長、有沒有懸空或被擋，自動玩家騎完要幾秒、點亮幾盞，與亂走的人有沒有走死；也測遠征的斷橋、旅人、換軌道與存檔（遠征還沒有接到畫面，`JourneyPlay` 仍用完整的舊鐵路）。
+- `EraLayerCheck`、`ExpeditionPuzzlesCheck`：遠征的時代與謎題，不需視窗，也還沒有接到畫面。
 - `smoke -Only journey`：自動玩家玩到指定的秒數再拍。`--journey <秒>` 不能和 `--camera`、`--track`、`--time`、`--tour-at` 或 `--renderer opengl` 一起用。
 - `--benchmark <檔> --journey 0`：自動玩時量幀數，用來找鋪軌、載入小塊時的停頓。
 

@@ -93,5 +93,48 @@ struct Station
 };
 const std::vector<Station> &stations();
 
+// What the years left of it. INTACT is the old era's railway, whole.
+// WEATHERED is what the journey finds: the main line broken where it crossed
+// five waters and gorges, and the ways past them (the sea bed, the great
+// mountain, the two outer coasts) overgrown, for the player to lay as they
+// like. Nearly three fifths of it, and every station, still stands. Neither
+// moves a rail of the lines above, so what the land makes room for is the same.
+enum Network
+{
+    INTACT,
+    WEATHERED
+};
+// The five, each the one way on to another part of the map.
+enum Crossing
+{
+    BROOK_BRIDGE,   // Glimmer Town's, a single span: the first to be mended
+    HARBOUR_BRIDGE, // half sunken, from the Sea Station to the harbour's shore
+    FALLS_ARCH,     // over the gorge under the Great Fall
+    CANYON_TRESTLE, // over the red canyon
+    STRAIT_BRIDGE,  // to the tea country; a few of its piers still stand
+    CROSSINGS
+};
+struct Gap
+{
+    const char *name;
+    int region; // Realm::Region
+    int line;
+    int from, to;           // control points: the last with rails, the first with them again
+    std::vector<int> piers; // control points between them where one still stands
+    float length;           // of the rails that are gone
+    float begins, ends;     // the same as Sample::along
+};
+const std::vector<Gap> &crossings(); // CROSSINGS of them, in that order
+const std::vector<Gap> &overgrown();
+// The gap a sample of the rails is in: a Crossing, CROSSINGS and up one of
+// overgrown(), -1: its rails still lie.
+int gapAt(const Sample &sample);
+// The control points of a line at which there is an anchor, in order, and
+// whether there are rails from one of them to the next.
+std::vector<int> anchorsOf(int line, Network network);
+bool railsBetween(int line, int from, int to, Network network);
+// How much of all the rails there still is, 0 to 1.
+float share(Network network);
+
 const char *buildStamp();
 } // namespace RealmRails

@@ -12,11 +12,20 @@
                   with a name are found by riding past. Nothing here can be
                   lost, and nothing has to be done in any order.
 
+                  Its expedition (docs/expedition-design.md, setExpedition())
+                  is played on what the years left of the old railway: five
+                  travelers wait at their stations, each brings a blueprint
+                  (ExpeditionPuzzles), what may be laid depends on those
+                  (allowed()), and a town wakes when the train comes
+                  (EraLayer). Without it none of that is there.
+
                   JourneyPlay (src/App) has its keys, cameras and picture.
 
 *************************************************************************/
 #pragma once
 
+#include "EraLayer.h"
+#include "ExpeditionPuzzles.h"
 #include "JourneyWake.h"
 #include "RailNetwork.h"
 #include "RailRoute.h"
@@ -118,15 +127,122 @@ class JourneyGame
     void setHalt(int anchor, const Pnt3f &halt, const Pnt3f &rails);
     void advance(float seconds);
 
-    // The journey so far as text, and from there on again: after everything
-    // above has been set. False when it is none of this map's. When the old
-    // rails were others: all but its rails and the train (startsOver()).
+    // The journey so far as text, and from there on again, in place of this
+    // one: after everything above has been set. False when it is none of this
+    // map's, and then nothing has changed. When the old rails were others:
+    // all but its rails and the train (startsOver()).
     std::string save() const;
     bool load(const std::string &text);
+    // Is it an expedition that was saved? (Which rails to begin on for it:
+    // JourneyMap::networkOf().)
+    static bool isExpedition(const std::string &text);
     bool startsOver() const
     {
         return m_startsOver;
     }
+
+    // The expedition. A stop is a station where a traveler waits, or
+    // (`traveler` -1) only a town that wakes when the train comes by.
+    struct Station
+    {
+        int traveler = -1; // Expedition::Traveler
+        int region = 0;    // Realm::Region
+        int anchor = -1;
+        Pnt3f at, rails; // where they wait, and the rails beside them
+    };
+    // The anchors on both sides of an old crossing (RealmRails::Crossing).
+    struct Crossing
+    {
+        int from = -1, to = -1;
+    };
+    // After start(): everything asleep, and nobody aboard yet. (An era() that
+    // has just come out of the past keeps the dark of its tunnel.)
+    void setExpedition(std::vector<Station> stops, std::vector<Crossing> crossings);
+    bool expedition() const
+    {
+        return m_expedition;
+    }
+    const std::vector<Station> &stations() const
+    {
+        return m_stations;
+    }
+    // Can one ride there from the first station?
+    bool joined(int stop) const;
+    // Once each, since last asked; -1: none. A stop the rails have reached
+    // (for the light that runs there), a crossing that is whole again, a
+    // traveler who has sat down (Expedition::Traveler).
+    int newJoined();
+    int newCrossing();
+    int newTraveler();
+    // The stop whose traveler is getting on, and for how many seconds: they
+    // sit after kSits, and it goes on after kMet. -1: none.
+    int reuniting() const
+    {
+        return m_reuniting;
+    }
+    float reunitingFor() const
+    {
+        return m_reunitingFor;
+    }
+    // The furnace and those with someone in them: 1 to 6.
+    int cars() const;
+
+    const Expedition::Progress &progress() const
+    {
+        return m_progress;
+    }
+    Expedition::Progress &progress()
+    {
+        return m_progress;
+    }
+    Expedition::Abilities abilities() const
+    {
+        return m_progress.abilities();
+    }
+    const EraLayer &era() const
+    {
+        return m_era;
+    }
+    EraLayer &era()
+    {
+        return m_era;
+    }
+    // Of the six chief stations (each traveler's, and the observatory), how
+    // many are awake: a while after it happens. The weather follows it.
+    float awake() const
+    {
+        return m_awake;
+    }
+    Expedition::Weather weather() const
+    {
+        return Expedition::weatherWith(m_awake);
+    }
+    // The player is there: what they come upon.
+    Expedition::Progress::Found explore(const Expedition::Moment &moment, float seconds)
+    {
+        return m_progress.explore(moment, weather(), seconds);
+    }
+    // A plan as it may be laid with the blueprints there are: with anchors no
+    // further apart than one piece of rails reaches, or why it cannot be.
+    // (The same plan when it is no expedition. lay() goes by it by itself.)
+    RailNetwork::Plan allowed(RailNetwork::Plan plan) const;
+    // Of Abilities::anchors, those that stand. Taken away they are all there
+    // again.
+    int anchorsUsed() const;
+    // It was too steep for the furnace, and the train rolls back to the last
+    // anchor; and once after it did (a run-up is wanted, or a way round).
+    bool slipping() const
+    {
+        return m_slipping;
+    }
+    bool newSlip();
+    // Other old rails in place of these, and none of the player's: under a
+    // train that goes on as if nothing had happened, for the tunnel of the
+    // opening ride. Who waited beside the others (setHalt(), setExpedition())
+    // is gone with them. False, and nothing has changed, when the train would
+    // have none under it.
+    bool exchange(const std::function<Begin(RailNetwork &)> &lay,
+                  std::function<void(RailNetwork &)> later = {});
 
     bool begun() const // it has started once
     {
@@ -180,6 +296,10 @@ class JourneyGame
         return m_whistled;
     }
 
+    const RailNetwork::Land &land() const
+    {
+        return m_land;
+    }
     const RailNetwork &net() const
     {
         return m_net;
@@ -228,7 +348,7 @@ class JourneyGame
     }
     bool meeting() const
     {
-        return m_met > 0.0f && m_met < kMet;
+        return (m_met > 0.0f && m_met < kMet) || m_reuniting >= 0;
     }
     bool aboard() const
     {
@@ -269,7 +389,7 @@ class JourneyGame
     }
     bool standing() const
     {
-        return m_drive == 0 && m_speed == 0.0f;
+        return m_drive == 0 && m_speed == 0.0f && !m_slipping;
     }
     float light() const // of the train, 0 to 1
     {
@@ -305,10 +425,12 @@ class JourneyGame
     {
         return beacon().lamp;
     }
-    // On the level, units a second: more with each great lamp that burns.
+    // On the level, units a second: more with each great lamp that burns; on
+    // the expedition with what the travelers bring.
     float cruise() const
     {
-        return kCruise + kFaster * static_cast<float>(beaconsLit());
+        return m_expedition ? abilities().cruise
+                            : kCruise + kFaster * static_cast<float>(beaconsLit());
     }
     // The small lamps on the way: each wakes when the train's own light
     // reaches it, and a bright one reaches much further than a dim one.
@@ -345,13 +467,24 @@ class JourneyGame
     };
     Step step() const;
 
-    // What is awake (the picture's grey, SeaPlan::Wake), and the hour.
+    // What is awake (the picture's grey, SeaPlan::Wake), and the hour (the
+    // expedition's is the pocket watch's).
     SeaPlan::Wake wake() const;
     float hour() const;
 
   private:
     void move(float dt);
     void meet(float dt);
+    void reunite(float dt);
+    void goOn();
+    void slip(float dt);
+    float holds() const; // the steepest it does not roll back on
+    float waitsAt(float from) const;
+    bool waits(const Station &stop) const;
+    void survey(bool tell);
+    void stir(float seconds);
+    float stationsAwake() const;
+    int riders() const;
     float slope() const;
     float bend() const;
     void changed(); // the rails
@@ -391,4 +524,19 @@ class JourneyGame
     bool m_goOn = false; // (once the one who gets on sits)
     float m_light = 0.0f, m_seconds = 0.0f;
     bool m_pouring = false, m_begun = false;
+
+    RailNetwork::Land m_land;
+    bool m_expedition = false;
+    std::vector<Station> m_stations;
+    std::vector<Crossing> m_crossings;
+    unsigned int m_joined = 0; // a bit for each stop
+    Expedition::Progress m_progress;
+    EraLayer m_era;
+    float m_awake = 0.0f;
+    int m_reuniting = -1;
+    float m_reunitingFor = 0.0f;
+    int m_newJoined = -1, m_newCrossing = -1, m_newTraveler = -1;
+    bool m_slipping = false, m_newSlip = false;
+    int m_slipsTo = -1; // the anchor
+    bool m_dry = true;  // the train's front, over the sea
 };

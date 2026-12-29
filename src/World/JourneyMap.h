@@ -4,7 +4,9 @@
      Comment:     What of the map (Realm.h, RealmRails.h) the game of Light the
                   Archipelago plays with: the old era's whole railway as rails
                   a train can take, the great lamps, the places to find, the
-                  sea lamps, and who waits at the Sea Station.
+                  sea lamps, and who waits at the Sea Station; or, for the
+                  expedition, what the years left of the railway and the five
+                  who wait along it.
 
 *************************************************************************/
 #pragma once
@@ -13,11 +15,24 @@
 
 #include "Archipelago.h"
 #include "JourneyGame.h"
+#include "RealmRails.h"
 
 namespace JourneyMap
 {
-// All of it, the train at the platform of Glimmer Central.
-void begin(JourneyGame &game, const RailNetwork::Land &land);
+// All of it, the train at the platform of Glimmer Central: on the whole of the
+// old railway, or (WEATHERED) an expedition on what is left of it.
+void begin(JourneyGame &game, const RailNetwork::Land &land,
+           RealmRails::Network network = RealmRails::INTACT);
+// The other one of the two under a train on its way, as it is and as fast as
+// it goes: for the tunnel of the opening ride, when EraLayer::takeFlip() says
+// so. False, and nothing has changed, where it would have no rails.
+bool change(JourneyGame &game, RealmRails::Network network);
+// Which of them a saved journey is on: begin() on that, then load() it.
+RealmRails::Network networkOf(const std::string &saved);
+
+// The anchor on one side of an old crossing (RealmRails::Crossing), or the
+// far one; -1: there is none (it is whole).
+int crossingEnd(const RailNetwork &net, int crossing, bool beyond);
 
 // The region at (x, z) as JourneyGame numbers them: 1 and up, 0 the open sea.
 int regionAt(float x, float z);

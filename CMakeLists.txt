@@ -184,6 +184,7 @@ add_library(RollerCoastersCore STATIC
     src/World/LandMesh.h src/World/LandMesh.cpp src/World/LandFluidMesh.cpp
     src/World/LandScene.h src/World/LandMoving.cpp src/World/LandSupports.cpp
     src/World/Archipelago.h src/World/Archipelago.cpp
+    src/World/EraLayer.h src/World/EraLayer.cpp
     src/World/JourneyMap.h src/World/JourneyMap.cpp
     src/World/LandShape.h src/World/LandShape.cpp
     src/World/LandWorld.h src/World/LandWorld.cpp
@@ -225,6 +226,7 @@ add_library(RollerCoastersCore STATIC
     src/Track/TrackRenderer.H src/Track/TrackRenderer.cpp
     src/Track/TrackSampling.h src/Track/TrackSampling.cpp
     src/Track/GrandTour.h src/Track/GrandTour.cpp
+    src/Track/ExpeditionPuzzles.h src/Track/ExpeditionPuzzles.cpp
     src/Track/JourneyGame.h src/Track/JourneyGame.cpp
     src/Track/JourneyWake.h src/Track/JourneyWake.cpp
     src/Track/JourneySound.h src/Track/JourneySound.cpp

@@ -25,15 +25,27 @@ std::atomic<float> gSpeed{0.0f}, gLight{0.0f}, gSteam{0.0f}, gGrinds{0.0f};
 std::atomic<bool> gLit{false};
 std::array<std::atomic<int>, kBells> gRung = {};
 std::atomic<int> gStarts{0}; // journeys begun
+// Where a layer goes, and how fast: one word, so both are read together.
+struct Fade
+{
+    float weight = 0.0f, seconds = 0.0f; // (for all the way from 0 to 1)
+};
+static_assert(std::atomic<Fade>::is_always_lock_free, "the player never waits");
+std::array<std::atomic<Fade>, JourneySound::STEMS> gFades = {};
+std::array<std::atomic<float>, JourneySound::STEMS> gStems = {}; // as played
+std::atomic<bool> gLayered{false};
 
 // the sound's own: how loud each part is now, and where its waves are
 struct Voice
 {
     double speed = 0.0, light = 0.0, whole = 0.0, rush = 0.0, wind = 0.0, joint = 0.0;
     double steam = 0.0, chuff = 0.0, breath = 0.0, grinds = 0.0, squeal = 0.0;
-    double song = 0.0; // seconds into the tune
-    int starts = -1;   // (none yet: the first block makes all silent)
-    double at = 0.0;   // where the last block ended
+    double song = 0.0;                                  // seconds into the tune
+    double layered = 0.0;                               // 0 the tune, 1 the layers
+    std::array<double, JourneySound::STEMS> stems = {}; // how loud each is
+    double drops = 0.0;                                 // the rain's
+    int starts = -1; // (none yet: the first block makes all silent)
+    double at = 0.0; // where the last block ended
     std::array<int, kBells> heard = {};
     std::array<double, kBells> since = {}; // struck so long ago; negative: silent
     std::uint32_t noise = 4711u;
@@ -123,6 +135,106 @@ double tune(double t, double light, double whole)
         out += 0.045 * whole *
                chime(kChords[bar][kFigure[step]] + 12, (eighth - std::floor(eighth)) * kBeat * 0.5,
                      0.25);
+    }
+    return out;
+}
+
+// The same eight bars for the layers, each with a sound of its own.
+double swellOf(double in, double attack, double release) // 0 to 1 and back in a bar
+{
+    return std::clamp(std::min(in / attack, (1.0 - in) / release), 0.0, 1.0);
+}
+
+double layers(double t, const std::array<double, JourneySound::STEMS> &loud, double breath)
+{
+    using namespace JourneySound;
+    double out = 0.0, others = 0.0;
+    for (size_t i = GUITAR; i < STEMS; ++i)
+        others += loud[i] / (STEMS - 1);
+    const double bars = t / (4.0 * kBeat), in = bars - std::floor(bars);
+    const int bar = static_cast<int>(bars) % 8;
+    // the note of the melody that sounds now, and for how long it has
+    const Note *now = nullptr;
+    double age = 0.0, length = 0.0;
+    for (size_t i = 0; i < std::size(kTune); ++i)
+        if (const double from = kTune[i].beat * kBeat; from <= t)
+        {
+            now = &kTune[i];
+            age = t - from;
+            length = (i + 1 < std::size(kTune) ? kTune[i + 1].beat * kBeat : kSong) - from;
+        }
+    // the piano: single notes, the rest of them with whoever is there
+    if (loud[PIANO] > 0.0)
+        for (const Note &note : kTune)
+        {
+            double since = t - note.beat * kBeat;
+            since += since < 0.0 ? kSong : 0.0;
+            const double much = note.dark ? 1.0 : others;
+            if (since > 5.0 || much <= 0.0)
+                continue;
+            const double at = hertz(note.pitch - 12) * since;
+            out += 0.15 * loud[PIANO] * much * struck(since, 0.9) *
+                   (wave(at) + 0.35 * std::exp(-since / 0.5) * wave(2.0 * at) +
+                    0.16 * std::exp(-since / 0.2) * wave(3.0 * at));
+        }
+    // the guitar: eighths, up and down the chord
+    if (loud[GUITAR] > 0.0)
+    {
+        constexpr int kFigure[8] = {0, 1, 2, 3, 2, 1, 3, 2};
+        const double eighth = t / (kBeat * 0.5);
+        // (each string rings on into the next two)
+        for (int back = 0; back < 3; ++back)
+        {
+            const int step = static_cast<int>(eighth) - back;
+            if (step < 0)
+                break;
+            const double since =
+                (eighth - std::floor(eighth) + static_cast<double>(back)) * kBeat * 0.5;
+            const double at = hertz(kChords[step / 8 % 8][kFigure[step % 8]] + 12) * since;
+            out += 0.075 * loud[GUITAR] * struck(since, 0.28) *
+                   (wave(at) + 0.5 * std::exp(-since / 0.15) * wave(2.0 * at) +
+                    0.3 * std::exp(-since / 0.08) * wave(3.0 * at));
+        }
+    }
+    // the flute: the melody, held
+    if (loud[FLUTE] > 0.0 && now)
+    {
+        const double at = hertz(now->pitch) * age + 0.02 * wave(5.2 * age) * std::min(1.0, age);
+        const double held = std::min(1.0, age / 0.08) * std::clamp((length - age) / 0.12, 0.0, 1.0);
+        out += loud[FLUTE] * held * (0.055 * (wave(at) + 0.12 * wave(2.0 * at)) + 0.05 * breath);
+    }
+    // the cello: the ground of each chord, and the fifth over it
+    if (loud[CELLO] > 0.0)
+        for (const double pitch : {hertz(kChords[bar][0]), hertz(kChords[bar][1] - 12)})
+        {
+            const double at = pitch * t;
+            out +=
+                0.055 * loud[CELLO] * swellOf(in, 0.15, 0.08) *
+                (wave(at) + 0.45 * wave(2.0 * at) + 0.25 * wave(3.0 * at) + 0.12 * wave(4.0 * at));
+        }
+    // the brass: the chord, swelling to the middle of each bar
+    if (loud[BRASS] > 0.0)
+        for (int i = 1; i < 4; ++i)
+        {
+            const double at = hertz(kChords[bar][i]) * t, swell = swellOf(in, 0.45, 0.35);
+            out += 0.026 * loud[BRASS] * swell *
+                   (wave(at) + 0.6 * swell * wave(2.0 * at) + 0.35 * swell * wave(3.0 * at));
+        }
+    // everybody: voices over the chord, and the melody high up in the strings
+    if (loud[ENSEMBLE] > 0.0)
+    {
+        for (int i = 1; i < 4; ++i)
+        {
+            const double at = hertz(kChords[bar][i] + 12) * t;
+            out += 0.018 * loud[ENSEMBLE] * swellOf(in, 0.2, 0.12) *
+                   (wave(at) + wave(1.004 * at) + 0.5 * wave(2.0 * at));
+        }
+        if (now)
+        {
+            const double at = hertz(now->pitch + 12) * age;
+            out += 0.03 * loud[ENSEMBLE] * std::min(1.0, age / 0.05) *
+                   std::clamp((length - age) / 0.1, 0.0, 1.0) * (wave(at) + 0.4 * wave(1.003 * at));
+        }
     }
     return out;
 }
@@ -232,7 +344,38 @@ void JourneySound::start()
     for (std::atomic<int> &rung : gRung)
         rung = 0;
     set(State());
+    endLayers();
     ++gStarts;
+}
+
+void JourneySound::setStem(Stem stem, float weight, float seconds)
+{
+    if (stem < PIANO || stem >= STEMS)
+        return;
+    gFades[stem] = Fade{std::clamp(weight, 0.0f, 1.0f), std::max(0.0f, seconds)};
+    gLayered = true;
+}
+
+void JourneySound::setAboard(unsigned int travelers, float seconds)
+{
+    setStem(PIANO, 1.0f, seconds);
+    for (int i = GUITAR; i < STEMS; ++i)
+        setStem(static_cast<Stem>(i), (travelers >> (i - 1) & 1u) != 0 ? 1.0f : 0.0f, seconds);
+}
+
+void JourneySound::endLayers()
+{
+    gLayered = false;
+    for (std::atomic<Fade> &fade : gFades)
+        fade = Fade();
+}
+
+std::array<float, JourneySound::STEMS> JourneySound::stems()
+{
+    std::array<float, STEMS> now = {};
+    for (size_t i = 0; i < now.size(); ++i)
+        now[i] = gStems[i];
+    return now;
 }
 
 void JourneySound::render(double seconds, std::int16_t *output)
@@ -255,16 +398,28 @@ void JourneySound::render(double seconds, std::int16_t *output)
             v.since[i] = 0.0;
         v.heard[i] = rung;
     }
-    const bool lit = gLit;
-    if (lit && v.whole < 0.001)
+    const bool lit = gLit, layered = gLayered;
+    if (lit && v.whole < 0.001 && !layered)
         v.song = kSong - 1.6; // (from its beginning, after the bells)
+    std::array<double, STEMS> aims = {}, steps = {};
+    for (size_t i = 0; i < aims.size(); ++i)
+    {
+        const Fade fade = gFades[i];
+        aims[i] = static_cast<double>(fade.weight);
+        // (what it missed of a fade while it was muted is over as well)
+        steps[i] = missed ? 1.0 : kEach / std::max(0.02, static_cast<double>(fade.seconds));
+    }
     const double speed = static_cast<double>(gSpeed), light = static_cast<double>(gLight);
     const double steam = static_cast<double>(gSteam), grinds = static_cast<double>(gGrinds);
     for (int i = 0; i < TourAudio::frames; ++i)
     {
         v.speed += (speed - v.speed) * 6.0 * kEach;
         v.light += (light - v.light) * 3.0 * kEach;
-        v.whole = lit ? std::min(1.0, v.whole + 0.25 * kEach) : 0.0;
+        // (the next lamp is a dark one: what was whole fades, it does not stop)
+        v.whole = std::clamp(v.whole + (lit ? 0.25 : -0.25) * kEach, 0.0, 1.0);
+        v.layered = std::clamp(v.layered + (layered ? kEach : -kEach), 0.0, 1.0);
+        for (size_t s = 0; s < STEMS; ++s)
+            v.stems[s] += std::clamp(aims[s] - v.stems[s], -steps[s], steps[s]);
         v.noise = v.noise * 1664525u + 1013904223u;
         const double hiss = static_cast<double>(v.noise) / 2147483648.0 - 1.0;
         // the sea's wind, and the air rushing by
@@ -296,7 +451,21 @@ void JourneySound::render(double seconds, std::int16_t *output)
         v.song += kEach;
         if (v.song >= kSong)
             v.song -= kSong;
-        out += tune(v.song, v.light, v.whole);
+        if (v.layered < 1.0)
+            out += (1.0 - v.layered) * tune(v.song, v.light, v.whole);
+        if (v.layered > 0.0)
+        {
+            out += v.layered * layers(v.song, v.stems, v.breath);
+            // the rain, less of it the more there are
+            double others = 0.0;
+            for (size_t s = GUITAR; s < STEMS; ++s)
+                others += v.stems[s] / (STEMS - 1);
+            const double rain = v.layered * v.stems[PIANO] * (1.0 - 0.9 * others);
+            v.drops =
+                std::max(v.drops * (1.0 - 90.0 * kEach), std::fabs(hiss) > 0.9985 ? 1.0 : 0.0);
+            out += rain * (0.035 * (hiss - v.breath) + 0.10 * v.drops * hiss);
+            out += 0.25 * v.layered * v.stems[FLUTE] * v.wind; // the sea's breeze
+        }
         for (size_t b = 0; b < v.since.size(); ++b)
             if (v.since[b] >= 0.0)
             {
@@ -308,4 +477,6 @@ void JourneySound::render(double seconds, std::int16_t *output)
         const double level = std::tanh(0.85 * out);
         output[2 * i] = output[2 * i + 1] = static_cast<std::int16_t>(std::lround(level * 32000.0));
     }
+    for (size_t s = 0; s < STEMS; ++s)
+        gStems[s] = static_cast<float>(v.stems[s]);
 }
