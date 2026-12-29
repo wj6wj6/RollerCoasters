@@ -171,7 +171,9 @@ add_library(RollerCoastersCore STATIC
     src/App/FramePacer.h src/App/FramePacer.cpp
     src/Render/Common/Frustum.h src/Render/Common/Frustum.cpp
     src/App/GraphicsSettings.h src/App/GraphicsSettings.cpp
-    src/App/GameMenu.h src/App/GameMenu.cpp
+    src/App/GameMenu.h src/App/GameMenuLayout.h
+    src/App/GameMenu.cpp src/App/GameMenuScreens.cpp
+    src/App/GameMenuVideo.cpp src/App/GameMenuFiles.cpp
     src/Render/Common/Headlight.h
     src/Edit/KeyBinds.h src/Edit/KeyBinds.cpp
     src/World/LandTextures.h src/World/LandTextures.cpp
