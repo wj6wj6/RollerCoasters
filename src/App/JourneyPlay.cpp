@@ -212,7 +212,7 @@ void JourneyPlay::leave()
         return;
     keep();
     m_active = m_begun = false;
-    m_sound.update(-1.0);
+    m_sound.update(-1.0, false);
     TrainModel::setVehicles(TrainModel::PlacementCache::kVehicleCount);
     TrainView &view = *m_tw.trainView;
     view.setMouseCaptured(false);
@@ -424,7 +424,7 @@ void JourneyPlay::sync(bool muted)
                   : lever == JourneyGame::Cruise                ? 0.42f
                                                                 : 0.28f;
     JourneySound::set(state);
-    m_sound.update(playing && !muted ? static_cast<double>(m_time) : -1.0);
+    m_sound.update(playing && !muted ? static_cast<double>(m_time) : -1.0, false);
 }
 
 void JourneyPlay::advance(float seconds)

@@ -757,24 +757,40 @@ void VulkanTerrain::dropStream()
 void VulkanTerrain::rayQuads(std::vector<uint32_t> &quads, std::vector<uint32_t> &indices,
                              uint32_t ends[3]) const
 {
-    const auto take = [&](const Range &range) {
+    uint32_t gardenVertex = 0;
+    const auto take = [&](const Range &range, bool garden) {
         const uint32_t word = VulkanRays::quadWord(range.texture, range.material);
         for (int first = range.first; first + 4 <= range.first + range.count; first += 4)
         {
             const uint32_t v = static_cast<uint32_t>(first);
+            // The tour flowers arrive alongside the animals, even outside the show.
+            // Only their tips carry sway. Classify the whole quad, not its texture
+            // (a pack may replace the picture with one without holes).
+            if (m_moving)
+            {
+                const auto *p = m_movingVertices.data() + v;
+                const bool sways = p[0].extra[1] > 0 || p[1].extra[1] > 0 || p[2].extra[1] > 0 ||
+                                   p[3].extra[1] > 0;
+                if (sways != garden)
+                    continue;
+            }
             quads.push_back(v);
             quads.push_back(word);
+            // The compute shader writes the garden corners consecutively.
+            const uint32_t base = garden ? gardenVertex : v;
+            if (garden)
+                gardenVertex += 4;
             for (uint32_t corner : {0u, 1u, 2u, 0u, 2u, 3u})
-                indices.push_back(v + corner);
+                indices.push_back(base + corner);
         }
     };
     for (int kind = 0; kind < 3; ++kind)
     {
         for (const Chunk &chunk : m_chunks)
-            for (const Range &range : kind < 2 ? chunk.solid : chunk.plant)
+            for (const Range &range : kind < 2 || m_moving ? chunk.solid : chunk.plant)
                 if (range.texture < m_solid.size() &&
                     (kind == 2 || m_solid[range.texture] == (kind == 0)))
-                    take(range);
+                    take(range, m_moving && kind == 2);
         ends[kind] = static_cast<uint32_t>(quads.size() / 2);
     }
 }
@@ -789,7 +805,10 @@ bool VulkanTerrain::makeRays(VulkanRays &rays, std::string &error)
     {
         // its shape is made every frame (addRays()); the holes once
         m_raysMade = rays.table(m_holes.data(), m_holes.size() * sizeof(uint32_t), m_holeBuffer,
-                                m_holeMemory, error);
+                                m_holeMemory, error) &&
+                     m_plantRays.makeMoving(*m_renderer, error);
+        if (!m_raysMade)
+            dropRays();
         return m_raysMade;
     }
     std::vector<uint32_t> quads, indices;
@@ -870,6 +889,7 @@ void VulkanTerrain::addRays(VulkanRays &rays, VkCommandBuffer commands, int fram
     if (!m_raysMade)
         return;
     std::vector<VkDescriptorImageInfo> pictures;
+    pictures.reserve(m_textures.size());
     for (size_t t = 0; t < m_textures.size(); ++t)
         pictures.push_back(
             {*m_samplers[t], m_textures[t].image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
@@ -888,20 +908,27 @@ void VulkanTerrain::addRays(VulkanRays &rays, VkCommandBuffer commands, int fram
 void VulkanTerrain::addMovingRays(VulkanRays &rays, VkCommandBuffer commands, int frame)
 {
     const VkBuffer vertices = vertexBuffer(frame);
-    std::vector<uint32_t> words, indices;
+    auto &words = m_movingQuads;
+    auto &indices = m_movingIndices;
+    words.clear();
+    indices.clear();
+    words.reserve(m_movingVertices.size() / 2);
+    indices.reserve(m_movingVertices.size() / 4 * 6);
     uint32_t ends[3];
     rayQuads(words, indices, ends);
     if (vertices == VK_NULL_HANDLE || words.empty())
         return;
     const size_t quadBytes = words.size() * sizeof(uint32_t);
-    words.insert(words.end(), indices.begin(), indices.end());
-    const size_t bytes = words.size() * sizeof(uint32_t);
+    const size_t indexBytes = indices.size() * sizeof(uint32_t);
+    const uint32_t plants = ends[2] - ends[1];
+    const size_t bytes = quadBytes + indexBytes + plants * 4 * 3 * sizeof(float);
     MovingTable &table = m_movingTables[frame];
     if (bytes > table.capacity)
     {
         destroyBuffer(m_device, table.buffer, table.memory);
         table = MovingTable();
-        if (!m_renderer->makeBuffer(static_cast<VkDeviceSize>(bytes * 2), VulkanRays::kInputUsage,
+        if (!m_renderer->makeBuffer(static_cast<VkDeviceSize>(bytes * 2),
+                                    VulkanRays::kInputUsage | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                                     table.buffer, table.memory, m_movingError))
@@ -917,7 +944,8 @@ void VulkanTerrain::addMovingRays(VulkanRays &rays, VkCommandBuffer commands, in
         }
         table.capacity = bytes * 2;
     }
-    std::memcpy(table.mapped, words.data(), bytes);
+    std::memcpy(table.mapped, words.data(), quadBytes);
+    std::memcpy(static_cast<char *>(table.mapped) + quadBytes, indices.data(), indexBytes);
     const VkDeviceAddress quads = rays.addressOf(table.buffer);
     const VkDeviceAddress firstVertex = rays.addressOf(vertices);
     std::vector<VulkanRays::Triangles> pieces;
@@ -935,8 +963,6 @@ void VulkanTerrain::addMovingRays(VulkanRays &rays, VkCommandBuffer commands, in
         t.holes = k == 1;
         pieces.push_back(t);
     }
-    if (pieces.empty() || !rays.makeNow(commands, frame, pieces, m_movingShape, m_movingError))
-        return;
     VulkanRays::Object object;
     object.vertices = firstVertex;
     object.vertexStride = sizeof(BlockMesh::PackedVertex);
@@ -944,7 +970,26 @@ void VulkanTerrain::addMovingRays(VulkanRays &rays, VkCommandBuffer commands, in
     object.holes = rays.addressOf(m_holeBuffer);
     object.cutoutQuad = ends[0];
     object.picture = m_blockObject.picture;
-    rays.add(m_movingShape.shapes[frame], VulkanRays::kMovers, object);
+    if (!pieces.empty() && rays.makeNow(commands, frame, pieces, m_movingShape, m_movingError))
+        rays.add(m_movingShape.shapes[frame], VulkanRays::kMovers, object);
+
+    if (plants)
+    {
+        object.quads += static_cast<VkDeviceSize>(ends[1]) * 2 * sizeof(uint32_t);
+        object.cutoutQuad = 0;
+        VulkanRays::Triangles flowers;
+        flowers.vertices = quads + quadBytes + indexBytes;
+        flowers.stride = 3 * sizeof(float);
+        flowers.vertexCount = plants * 4;
+        flowers.indices =
+            quads + quadBytes + static_cast<VkDeviceSize>(ends[1]) * 6 * sizeof(uint32_t);
+        flowers.triangles = plants * 2;
+        flowers.holes = true;
+        m_plantRays.bendMoving(commands, firstVertex, object.quads, flowers.vertices, plants,
+                               m_sun->seconds());
+        if (rays.makeNow(commands, frame, {flowers}, m_gardenShape, m_movingError))
+            rays.add(m_gardenShape.shapes[frame], VulkanRays::kPlants, object);
+    }
 }
 
 // (with the card idle)
@@ -955,6 +1000,7 @@ void VulkanTerrain::dropRays()
         return;
     m_rays->picturesChanged();
     m_rays->drop(m_movingShape);
+    m_rays->drop(m_gardenShape);
     for (MovingTable &table : m_movingTables)
     {
         destroyBuffer(m_device, table.buffer, table.memory);
@@ -1570,8 +1616,15 @@ int VulkanTerrain::recordShadow(VkCommandBuffer commands, int frame,
     m_draws.clear();
     for (const Chunk &chunk : m_chunks)
         if (chunk.shown && light.sees(chunk.lo, chunk.hi))
+        {
             for (const Range &range : chunk.solid)
                 m_draws.push_back({range.texture, range.first, range.count, range.material});
+            // Keep the trestles' original map shadows without RT. The camera
+            // depth and traced shadows must never see an unbent copy.
+            if (m_ride && !pass.camera && !raysOn())
+                for (const Range &range : chunk.plant)
+                    m_draws.push_back({range.texture, range.first, range.count, range.material});
+        }
     std::sort(m_draws.begin(), m_draws.end(), [](const Draw &a, const Draw &b) {
         return a.texture != b.texture ? a.texture < b.texture : a.first < b.first;
     });

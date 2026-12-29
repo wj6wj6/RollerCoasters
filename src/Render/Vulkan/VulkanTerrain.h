@@ -441,9 +441,10 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VulkanRays *m_rays = nullptr;
     VulkanRays::Shape m_blockShape;
     VulkanPlantRays m_plantRays;
-    VulkanRays::Moving m_movingShape; // (setMoving()'s)
+    VulkanRays::Moving m_movingShape, m_gardenShape;
+    std::vector<uint32_t> m_movingQuads, m_movingIndices;
     // ... and its tables, for each frame in flight: the quads, then the
-    // triangles' indices, written by the processor
+    // triangles' indices, then space for plantSway.comp's bent corners
     struct MovingTable
     {
         VkBuffer buffer = VK_NULL_HANDLE;

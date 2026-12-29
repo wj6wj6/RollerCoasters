@@ -151,12 +151,17 @@ int main()
         return 1;
     using Block = std::array<std::int16_t, TourAudio::frames * 2>;
     Block a{}, b{};
-    for (double cue : {12.0, 36.12, 41.1, 61.45, 81.2, 93.68, 117.12})
+    for (double cue : {12.0, 36.12, 41.1, 61.45, 81.2, 93.68, 117.12, 119.0})
     {
         const double t = TourShow::elapsedAt(cue);
         TourAudio::render(t, a.data());
-        TourAudio::render(t + 1, b.data());
-        TourAudio::render(t, b.data());
+        const double later = TourShow::advance(cue, 5);
+        const double back = TourShow::advance(later, -5);
+        const double target = TourShow::elapsedAt(later);
+        if (std::abs(target - t - 5) > 1e-7 || std::abs(back - cue) > 1e-7)
+            return 1;
+        TourAudio::render(target, b.data());
+        TourAudio::render(TourShow::elapsedAt(back), b.data());
         if (a != b || std::all_of(a.begin(), a.end(), [](int x) { return std::abs(x) < 100; }))
             return 1;
     }

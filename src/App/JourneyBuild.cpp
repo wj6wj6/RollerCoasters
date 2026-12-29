@@ -222,7 +222,8 @@ void JourneyPlay::showTrestles(bool all)
             stood.slot = -1;
         }
     for (Stood &stood : m_stood)
-        if (stood.slot < 0 && !stood.trestles.solid.memory.empty() && there(stood) < kNear)
+        if (stood.slot < 0 && there(stood) < kNear &&
+            !(stood.trestles.solid.memory.empty() && stood.trestles.plant.memory.empty()))
         {
             std::vector<bool> taken(static_cast<size_t>(VulkanScene::kExtraPieces), false);
             for (const Stood &other : m_stood)

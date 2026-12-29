@@ -17,7 +17,7 @@ class Player
     using Render = void (*)(double seconds, std::int16_t *output);
     explicit Player(Render sound = render);
     ~Player();
-    void update(double seconds);
+    void update(double seconds, bool restart);
 
   private:
     struct Worker;
