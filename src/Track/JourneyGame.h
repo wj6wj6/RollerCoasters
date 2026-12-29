@@ -212,8 +212,8 @@ class JourneyGame
     int newCrossing();
     int newTraveler();
     // Whether anybody waits at the stations. Without them the train stops for
-    // nobody: each town wakes and gives its blueprint and its car
-    // (newTraveler()) as the train comes by, as those with nobody do.
+    // nobody: each town wakes and gives its blueprint (newTraveler()) as the
+    // train comes by, as those with nobody do.
     void setTravelersEnabled(bool enabled);
     bool travelersEnabled() const
     {
@@ -240,8 +240,10 @@ class JourneyGame
     {
         return m_reunitingFor;
     }
-    // The furnace, and a car for each traveler aboard: 1 to 6. In the old days
-    // it is the whole train.
+    // How many vehicles: with travelers (setTravelersEnabled()) the engine and a
+    // car for each of them aboard; without, as many as setCars() has said, the
+    // engine alone until then: the train never grows while it drives. On the
+    // whole old railway of the first journeys it is all six.
     int cars() const;
     // How long that is, from its front to the end of its last car.
     float train() const;
@@ -251,6 +253,16 @@ class JourneyGame
     bool finaleSeen() const
     {
         return m_finaleSeen;
+    }
+    // How many of the first steps (JourneyTutorial) the player has done, kept
+    // with the journey; -1: a journey from before there were any.
+    int taught() const
+    {
+        return m_taught;
+    }
+    void setTaught(int steps)
+    {
+        m_taught = steps;
     }
     void setFinaleSeen()
     {
@@ -315,10 +327,10 @@ class JourneyGame
                   std::function<void(RailNetwork &)> later = {});
 
     // For who tries things out (JourneyPlay's test mode); on an expedition.
-    // `awake`: every town at once and with it a full train, or all asleep as
-    // on the first day, the end not seen and one engine.
+    // `awake`: every town at once, or all asleep as on the first day and the end
+    // not seen.
     void setTowns(bool awake);
-    void setCars(int cars); // 1 to 6
+    void setCars(int cars); // 1 to 6; kept with the journey
     void fillSteam()
     {
         m_steam = 1.0f;
@@ -354,7 +366,7 @@ class JourneyGame
         return m_drive > 0 ? m_notch : m_drive;
     }
     // (All of them do nothing while nobody is on the train.)
-    void faster(); // from a stop to the first
+    void faster(); // from a stop to the first; from reverse to a stop
     void slower(); // stopping: harder; standing: back
     void go();     // on, at the cruise if it stood
     void brake();  // as hard as it can, to a stop
@@ -566,7 +578,6 @@ class JourneyGame
     void survey(bool tell);
     void stir(float seconds);
     float stationsAwake() const;
-    int riders() const;
     float slope() const;
     float bend() const;
     void changed(); // the rails
@@ -613,6 +624,8 @@ class JourneyGame
     unsigned int m_joined = 0;                              // a bit for each stop
     Expedition::Progress m_progress;
     EraLayer m_era;
+    int m_cars = 1; // without travelers
+    int m_taught = -1;
     float m_awake = 0.0f;
     bool m_finaleSeen = false;
     int m_reuniting = -1;

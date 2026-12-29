@@ -43,6 +43,7 @@
                     Wheel     how high the new rails end, while building
                     Ctrl+Z, Y undo and do again
                     V, G, M   the view, looking round, the map; Esc: back
+                    Enter     puts the cards of the first steps away
                     T         held: the pocket watch, and the wheel turns its
                               hand (an expedition's)
                     Space     held during a scene, or Esc: skips it
@@ -148,6 +149,13 @@ class JourneyPlay
                !m_game.meeting();
     }
     void replayFinale();
+    // The cards of the first steps (JourneyTutorial): never in a scene, nor when
+    // it is played by itself or tried from the command line.
+    bool teaches() const
+    {
+        return m_lesson.on();
+    }
+    void setTeaches(bool on);
     bool watches() const // a scene is playing
     {
         return m_active && m_cutscene.playing();
@@ -210,6 +218,9 @@ class JourneyPlay
     void showTrain();
     void meetTrain();
     void showWorld();
+    void oldDays(); // the crowd and the smoke of the opening
+    void companion(std::vector<TrainModel::Part> &parts) const;
+    void crowd(std::vector<TrainModel::Part> &parts) const;
     float hour() const;
     bool guides() const;
     void openWorld();                // without the travelers: everything there from the start
@@ -229,7 +240,9 @@ class JourneyPlay
     void sitBack();    // the driving camera as it begins
     void switchView(); // from behind the train, from its front; so on foot
     void demo(float seconds);
-    void notice();       // what the game has news of
+    void notice();        // what the game has news of
+    bool lessons() const; // is this a time for them?
+    void teach(float seconds);
     void keep();         // onto the disk, on a thread of its own
     bool drive(int key); // the train's own keys
     void moveCamera(float seconds);
@@ -379,6 +392,21 @@ class JourneyPlay
     float m_lift = 0.0f;  // the driving camera over the rails behind
     Pnt3f m_fromEye, m_fromForward;
     float m_change = 1.0f; // from one camera to the other, 1: there
+
+    JourneyTutorial m_lesson;
+    float m_bars = 0.0f; // a scene's dark edges, 0 to 1
+    // Those on the platforms of Glimmer Central in the opening: they walk from
+    // one place to the other and back, or stand (both the same) and wave.
+    struct Commuter
+    {
+        Pnt3f from, to;
+        float phase = 0.0f, pace = 0.0f; // seconds; units a second
+        int who = 0;
+        unsigned char tint[3] = {255, 255, 255};
+        bool waves = false;
+    };
+    std::vector<Commuter> m_crowd;
+    std::vector<Pnt3f> m_chimneys;
 
     float m_time = 0.0f;
     bool m_showsMap = false;

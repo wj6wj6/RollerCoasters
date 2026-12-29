@@ -646,7 +646,21 @@ void checkDriving()
         pass(game, 1.0f);
         expect(game.lever() == Lever::Back && game.speed() < -10.0f, "back");
         game.faster();
-        expect(game.lever() == Lever::Slow, "from back to the first");
+        expect(game.lever() == Lever::Stop && !game.coasts() && !game.rushes(),
+               "from back to none, not on");
+        pass(game, 4.0f);
+        expect(game.standing(), "and there it stays");
+        game.faster();
+        expect(game.lever() == Lever::Slow, "only then to the first");
+        // off the reverse at once, however often: a notch for each press
+        while (game.lever() > Lever::Stop)
+            game.slower();
+        pass(game, 4.0f);
+        game.slower();
+        game.faster();
+        const int first = game.lever();
+        game.faster();
+        expect(first == Lever::Stop && game.lever() == Lever::Slow, "R, 0, 1");
         game.faster();
         game.faster();
         pass(game, 5.0f);
@@ -1303,23 +1317,43 @@ void checkPaces()
     JourneyMap::Rider rider;
     float seconds = 0.0f;
     int came = 0;
-    bool met = false, back = false;
+    bool met = false, jumps = false, grew = false;
     for (; seconds < 1200.0f && came < Expedition::TRAVELERS; seconds += 0.05f)
     {
         rider.play(alone);
-        const float before = alone.distance();
+        const Pnt3f before = alone.front().at;
         const int cars = alone.cars();
         alone.advance(0.05f);
         met = met || alone.meeting();
         if (alone.newTraveler() >= 0)
             ++came;
-        // (a car more behind it does not push it on)
-        back = back || (alone.cars() > cars && std::fabs(alone.distance() - before) > 10.0f);
+        grew = grew || alone.cars() != cars;
+        const Pnt3f now = alone.front().at;
+        jumps = jumps || std::hypot(now.x - before.x, now.z - before.z) > 10.0f;
     }
     std::printf("without travelers: %d cars after %.0f s, span %.0f\n", alone.cars(), seconds,
                 alone.abilities().span);
-    expect(came == Expedition::TRAVELERS && alone.cars() == 6 && !met && !back,
-           "every car and blueprint, and no stop for them");
+    expect(came == Expedition::TRAVELERS && !met && !jumps,
+           "every blueprint, and no stop for them");
+    expect(!grew && alone.cars() == 1 && alone.train() == TrainModel::grandLength(1),
+           "and not a car more: the train stays as it set out");
+    // as many as one likes, for as long as one likes
+    alone.setCars(4);
+    const std::string four = alone.save();
+    for (int i = 0; i < 20 * 60; ++i)
+    {
+        rider.play(alone);
+        alone.advance(0.05f);
+        grew = grew || alone.cars() != 4;
+    }
+    JourneyGame kept;
+    JourneyMap::begin(kept, over(world()), RealmRails::WEATHERED);
+    kept.setTravelersEnabled(false);
+    expect(!grew && kept.load(four) && kept.cars() == 4 && kept.save() == four,
+           "asked for, they stay, and are kept");
+    kept.setTowns(false);
+    kept.setTowns(true);
+    expect(kept.cars() == 4, "whatever becomes of the towns");
     expect(alone.abilities().span == 260.0f, "as with them");
 }
 

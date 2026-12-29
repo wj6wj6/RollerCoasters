@@ -106,7 +106,7 @@ Pnt3f checkIntro()
     JourneySound::start();
     expect(scene.intro(game, land()) && scene.playing() && scene.kind() == Kind::Intro,
            "it begins");
-    expect(scene.takeCut() && !scene.takeCut(), "with its one cut");
+    expect(scene.takeCut() && !scene.takeCut(), "with a cut");
     expect(scene.cars() == 6 && scene.seated() == ~0u && !game.expedition() &&
                game.era().era(Realm::GLIMMER) == RegionEra::Past &&
                game.net().edges().size() == 137,
@@ -118,12 +118,19 @@ Pnt3f checkIntro()
     std::set<std::string> passed, after;
     float seconds = 0.0f, flipAt = -1.0f, darkest = 0.0f, furthest = 0.0f, fastest = 0.0f;
     float acts[3] = {-1.0f, -1.0f, -1.0f}, title = 0.0f, emptied = -1.0f;
-    bool cut = false, over = false, sound = true, thinner = false, sparks = false;
-    bool allPast = true, forward = true, shaded = false, worlds = true;
+    bool over = false, sound = true, thinner = false, sparks = false;
+    bool allPast = true, forward = true, shaded = false, worlds = true, stands = true;
+    bool beside = false, handed = true, quiet = true;
+    int cars = 0;
+    int moved = 0; // times the train is somewhere else at once
+    float movedAt = -1.0f;
+    std::vector<float> shots{0.0f}; // when the camera is somewhere else
+    std::set<std::string> lines;
     Pnt3f eye = scene.camera().eye, train = game.front().at;
     while (!over && seconds < 200.0f)
     {
         const bool was = game.expedition();
+        const Pnt3f stood = game.front().at;
         over = scene.advance(game, kFrame);
         seconds += kFrame;
         if (over)
@@ -136,14 +143,33 @@ Pnt3f checkIntro()
             flipAt = seconds;
             shaded = scene.shade() > 0.99f;
         }
-        else // (what the train does is seen: nothing jumps)
+        const Pnt3f now = scene.camera().eye;
+        const bool cut = scene.takeCut();
+        if (cut && apart(game.front().at, train) > 6.0f)
+        {
+            ++moved;
+            movedAt = seconds;
+        }
+        else if (game.expedition() == was) // (what the train does is seen: nothing jumps)
             forward = forward && apart(game.front().at, train) < 6.0f;
         train = game.front().at;
-        cut = cut || scene.takeCut();
-        const Pnt3f now = scene.camera().eye;
-        if (scene.shade() < 0.5f)
-            furthest = (std::max)(furthest, apart(now, eye));
-        eye = now;
+        if (scene.shade() < 0.99f) // (nobody sees what happens in the dark)
+        {
+            if (apart(now, eye) > 9.0f)
+                shots.push_back(seconds);
+            else
+                furthest = (std::max)(furthest, apart(now, eye));
+            eye = now;
+        }
+        cars = scene.cars();
+        beside = beside || (scene.companion().way && scene.companion().cars > 0);
+        float strength = 0.0f;
+        if (const char *line = scene.subtitle(strength); line && strength > 0.99f)
+            lines.insert(line);
+        quiet = quiet && !(scene.title() > 0.0f && strength > 0.0f);
+        if (std::fabs(seconds - (ExpeditionCutscene::kIntro - 1.3f)) > 0.1f)
+            handed = handed && scene.handsOver() == (seconds > ExpeditionCutscene::kIntro - 1.3f);
+        stands = stands && (seconds < 85.1f || apart(train, stood) < 0.02f);
         sound = sound && finite(now) && finite(scene.camera().forward) && finite(train);
         fastest = (std::max)(fastest, game.speed());
         darkest = (std::max)(darkest, scene.shade());
@@ -153,32 +179,50 @@ Pnt3f checkIntro()
                 .insert(RealmRails::stations()[static_cast<size_t>(station)].name);
         // (the map turns with the rails, and never back)
         worlds = worlds && (game.era().worldEra() == Realm::WorldEra::Ruined) == (flipAt >= 0.0f);
-        if (seconds < 100.0f)
+        if (seconds < 45.0f)
             allPast = allPast && scene.cars() == 6 && scene.seated() == ~0u;
         thinner = thinner || (scene.cars() == 6 && scene.seated() != ~0u);
         if (emptied < 0.0f && scene.seated() == 0u)
             emptied = seconds;
-        sparks = sparks || (seconds > 176.0f && !scene.lights().empty());
+        sparks = sparks || (seconds > 84.0f && !scene.lights().empty());
     }
     std::printf("the opening ride: %.1f s; acts at %.1f, %.1f and %.1f; other rails at %.1f; "
-                "%d stations; %.0f units/s at most, the camera %.1f units a frame\n",
+                "%d stations; %.0f units/s at most, the camera %.1f units a frame\n  shots at",
                 seconds, acts[0], acts[1], acts[2], flipAt, static_cast<int>(passed.size()),
                 fastest, furthest);
-    expect(over && std::fabs(seconds - 185.0f) < 0.2f, "three minutes and a little");
-    expect(acts[0] < 0.1f && std::fabs(acts[1] - 130.0f) < 0.1f &&
-               std::fabs(acts[2] - 160.0f) < 0.1f,
+    float shortest = 100.0f, longest = 0.0f;
+    for (size_t i = 0; i < shots.size(); ++i)
+    {
+        const float lasts = (i + 1 < shots.size() ? shots[i + 1] : seconds) - shots[i];
+        shortest = (std::min)(shortest, lasts);
+        longest = (std::max)(longest, lasts);
+        std::printf(" %.1f", shots[i]);
+    }
+    std::printf("; the train cut at %.1f\n", movedAt);
+    expect(over && std::fabs(seconds - ExpeditionCutscene::kIntro) < 0.2f && seconds > 80.0f &&
+               seconds < 95.0f,
+           "a minute and a half");
+    expect(acts[0] < 0.1f && std::fabs(acts[1] - ExpeditionCutscene::kYears) < 0.1f &&
+               std::fabs(acts[2] - ExpeditionCutscene::kAlone) < 0.1f,
            "in three acts");
-    expect(allPast, "past one town after another, the train full");
-    for (const RealmRails::Station &station : RealmRails::stations())
-        if (station.tracks > 1)
-            expect(passed.count(station.name) == 1, "through every grand station of the Past");
+    expect(shots.size() >= 10 && shortest > 4.0f && longest < 11.5f,
+           "a camera of its own every few seconds");
+    expect(allPast && passed.count("Glimmer Central") == 1, "out of the station, the train full");
+    expect(beside, "and another train beside it");
+    expect(lines.size() == 4 && quiet, "four lines are said, none over its name");
     expect(worlds && after.count("Glimmer Central") == 1,
            "out of the tunnel the world is the Ruined one, and so is the station it set out from");
-    expect(thinner, "in the hills some seats are empty already");
-    expect(flipAt > 130.0f && flipAt < 160.0f && shaded && darkest > 0.99f,
+    expect(thinner, "in the tunnel the seats empty one by one");
+    expect(flipAt > ExpeditionCutscene::kYears && flipAt < ExpeditionCutscene::kAlone && shaded &&
+               darkest > 0.99f,
            "the ages turn in the dark of the tunnel");
-    expect(emptied > 0.0f && std::fabs(emptied - flipAt) < 0.1f, "and out of it comes one engine");
-    expect(!cut && forward && sound && furthest < 9.0f, "nothing jumps, and there is no cut");
+    expect(emptied > ExpeditionCutscene::kYears && emptied < flipAt + 0.1f && cars == 1,
+           "and out of it comes one engine");
+    expect(moved == 1 && movedAt > ExpeditionCutscene::kAlone + 4.0f && movedAt < 62.0f,
+           "one cut takes it home");
+    expect(forward && sound && furthest < 4.0f, "nothing else jumps");
+    expect(stands, "it stands before the player gets it");
+    expect(handed, "and the film gives way at its end");
     expect(title > 0.99f && sparks, "its name, and a light over the brook");
     // handed over
     const int end = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, false);
@@ -208,7 +252,7 @@ Pnt3f checkIntro()
 void checkSkip(const Pnt3f &there)
 {
     // (at first, on the way, as it gets dark before the ages turn, and near its end)
-    for (const float from : {0.5f, 40.0f, 139.8f, 181.0f})
+    for (const float from : {0.5f, 20.0f, 50.6f, 87.0f})
     {
         JourneyGame game;
         ExpeditionCutscene scene;
@@ -741,6 +785,58 @@ void checkSeaLamps()
 //
 // * What is written
 //========================================================================
+// The cards of the first steps.
+void checkLessons()
+{
+    const auto run = [](JourneyTutorial &lesson, float seconds) {
+        for (float t = 0.0f; t < seconds; t += kFrame)
+            lesson.advance(kFrame);
+    };
+    JourneyTutorial lesson;
+    expect(lesson.on() && lesson.strength() == 0.0f, "the first card is still to come");
+    run(lesson, 1.0f);
+    expect(lesson.strength() > 0.99f && lesson.shown() == JourneyTutorial::Drive, "there it is");
+    run(lesson, 60.0f);
+    expect(lesson.step() == JourneyTutorial::Drive, "it waits until that is done");
+    lesson.did(JourneyTutorial::Drive);
+    lesson.advance(kFrame);
+    lesson.advance(0.2f);
+    expect(lesson.step() == JourneyTutorial::Explore && lesson.shown() == JourneyTutorial::Drive &&
+               lesson.strength() > 0.0f && lesson.strength() < 1.0f,
+           "done, it fades");
+    run(lesson, 1.5f);
+    expect(lesson.shown() == JourneyTutorial::Explore && lesson.strength() > 0.99f, "to the next");
+    // (rails before the first step on foot)
+    lesson.did(JourneyTutorial::Build);
+    run(lesson, 10.0f);
+    expect(lesson.step() == JourneyTutorial::Explore, "in their order");
+    lesson.did(JourneyTutorial::Explore);
+    run(lesson, 6.0f);
+    expect(lesson.shown() == JourneyTutorial::World, "what was done before counts");
+    run(lesson, JourneyTutorial::kReads + 1.0f);
+    expect(!lesson.on() && lesson.strength() == 0.0f, "the last goes once it is read");
+    lesson.start(JourneyTutorial::World);
+    lesson.did(JourneyTutorial::World);
+    run(lesson, 3.0f);
+    expect(!lesson.on() && lesson.strength() == 0.0f, "or the map was looked at");
+    lesson.start(JourneyTutorial::Drive);
+    run(lesson, 1.0f);
+    lesson.dismiss();
+    expect(!lesson.on() && lesson.strength() > 0.0f, "put away, it fades");
+    run(lesson, 1.0f);
+    expect(lesson.strength() == 0.0f, "and is gone");
+    lesson.start(99);
+    expect(!lesson.on() && lesson.strength() == 0.0f, "whatever a file says");
+
+    JourneyGame game, again;
+    JourneyMap::begin(game, land(), RealmRails::WEATHERED);
+    expect(game.taught() < 0 && game.save().find("taught") == std::string::npos,
+           "a journey from before them says nothing");
+    game.setTaught(2);
+    JourneyMap::begin(again, land(), JourneyMap::networkOf(game.save()));
+    expect(again.load(game.save()) && again.taught() == 2, "kept with the journey");
+}
+
 void checkHud()
 {
     JourneyGame intact, game, done;
@@ -753,7 +849,7 @@ void checkHud()
     ExpeditionCutscene none, intro;
     JourneyGame riding;
     intro.intro(riding, land());
-    for (float t = 0.0f; t < 178.0f; t += kFrame)
+    for (float t = 0.0f; t < 74.0f; t += kFrame)
         intro.advance(riding, kFrame);
     intro.hold(true);
     intro.advance(riding, 0.3f);
@@ -795,6 +891,11 @@ void checkHud()
                 view.measured = true;
                 view.driven = view.onFootFor = more < 4 ? 1.0f : 1000.0f;
                 view.byHand = more;
+                view.bars = 1.0f;
+                JourneyTutorial lesson;
+                lesson.start(more % JourneyTutorial::Done);
+                lesson.advance(1.0f);
+                view.lesson = &lesson;
                 ui::Gui gui;
                 gui.beginFrame(640, 480);
                 hud.layOut(gui, view);
@@ -831,6 +932,7 @@ int main()
     checkUnmanned();
     checkSandbox();
     checkSeaLamps();
+    checkLessons();
     checkHud();
     if (failures)
         std::printf("%d failures\n", failures);

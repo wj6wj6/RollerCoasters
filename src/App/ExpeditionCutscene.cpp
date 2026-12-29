@@ -25,15 +25,18 @@ namespace
 {
 constexpr float kPi = 3.14159265f;
 constexpr float kTick = 1.0f / 60.0f; // the longest step, seconds
-constexpr float kBlend = 3.0f;        // from one shot to the next
-// The rock tunnel of the ring: its first control point.
-constexpr int kTunnel = 1329;
-constexpr float kLongDark = 3.0f;     // seconds of black in it: it is a long one
-constexpr float kBeforeTunnel = 0.6f; // seconds: when it begins to get dark
-constexpr float kFrom = 24.0f;        // the train's front at first, past the platform's middle
-constexpr int kSteps = 1850;          // of the timetable
-// The two spells of mist before it, in which seats empty.
-constexpr float kMists[] = {133.4f, 136.6f};
+
+// The opening's (seconds, unless they are units)
+constexpr float kFrom = 24.0f;     // units: the train's front at first, past the platform's middle
+constexpr float kMouth = 13670.0f; // units: the tunnel's mouth towards home, along the ring
+constexpr float kDarkens = 50.0f;  // it gets dark in there; the ages turn 1.2 after that
+constexpr float kLongDark = 2.0f;
+constexpr float kHomeAt = 59.7f; // from the mist over the strait to the ruined station
+constexpr float kDip = 0.55f;    // ... half of the dark between them
+constexpr float kLast = 78.0f;   // the last shot, over the engine
+constexpr float kStands = 85.0f; // ... and there it comes to its stand
+// The coaches empty from the last one on, and with each an instrument is gone.
+constexpr float kPeels[] = {45.8f, 47.1f, 48.4f, 49.6f, 50.8f};
 constexpr float kNight = 21.6f, kMorning = 7.6f; // hours
 
 float kept(float v, float low, float high)
@@ -99,10 +102,34 @@ int station(const RailNetwork &net, const char *name)
     return -1;
 }
 
-// Where the town's rails end now, along the ring from its station.
-float toBrook()
+// The ring's samples, in order; and a place beside it, so far along from the
+// middle of Glimmer Central (negative: before it, all the way round).
+const std::vector<RealmRails::Sample> &ringSamples()
 {
-    return RealmRails::crossings()[RealmRails::BROOK_BRIDGE].begins;
+    static const std::vector<RealmRails::Sample> all = [] {
+        std::vector<RealmRails::Sample> ring;
+        for (const RealmRails::Sample &sample : RealmRails::samples())
+            if (sample.line == RealmRails::RING)
+                ring.push_back(sample);
+        return ring;
+    }();
+    return all;
+}
+
+Pnt3f besideRing(float distance, float side, float up)
+{
+    const std::vector<RealmRails::Sample> &ring = ringSamples();
+    const float whole = ring.back().along + ring[1].along - ring[0].along;
+    distance += whole * (distance < 0.0f ? 1.0f : 0.0f);
+    const auto on =
+        std::upper_bound(ring.begin(), ring.end(), distance,
+                         [](float d, const RealmRails::Sample &s) { return d < s.along; });
+    const RealmRails::Sample &b = on == ring.end() ? ring.front() : *on;
+    const RealmRails::Sample &a = on == ring.begin() ? ring.front() : *(on - 1);
+    const float step = (on == ring.end() ? whole : b.along) - a.along;
+    const float t = step > 0.0f ? kept((distance - a.along) / step, 0.0f, 1.0f) : 0.0f;
+    return Pnt3f(mix(a.x, b.x, t) - mix(a.wayZ, b.wayZ, t) * side, mix(a.y, b.y, t) + up,
+                 mix(a.z, b.z, t) + mix(a.wayX, b.wayX, t) * side);
 }
 } // namespace
 
@@ -348,48 +375,150 @@ bool RailWay::put(JourneyGame &game, float distance) const
 //
 // * What it looks like
 //========================================================================
-const std::vector<ExpeditionCutscene::Shot> &ExpeditionCutscene::introShots()
+const std::vector<ExpeditionCutscene::Take> &ExpeditionCutscene::introTakes()
 {
-    // (the last one is the driving camera's own place, JourneyPlay)
-    // (in a hall never higher than its bridge, nor further to the side than its
-    // platforms' edge)
-    static const std::vector<Shot> all = {
-        // the old days: morning under the great roof, and out along the avenues
-        {0.0f, 32.0f, 7.0f, 9.0f, -0.16f, 0.04f, 66.0f},
-        {6.0f, 4.6f, 0.0f, 7.0f, 0.10f, -0.02f, 74.0f},
-        // over the first bridge, whole, and to the station in the sea
-        {9.2f, 60.0f, 6.0f, 36.0f, -0.06f, -0.40f, 68.0f},
-        {13.8f, 32.0f, -5.0f, 11.0f, 0.12f, -0.06f, 70.0f},
-        {20.6f, 58.0f, 28.0f, 24.0f, -0.44f, -0.24f, 68.0f},
-        // the harbour
-        {25.2f, 4.6f, 0.0f, 7.0f, -0.32f, 0.04f, 76.0f},
-        {33.0f, 58.0f, -32.0f, 28.0f, 0.48f, -0.24f, 68.0f},
-        // up to the springs, and over the great fall
-        {42.0f, 32.0f, 5.0f, 11.0f, -0.12f, -0.02f, 70.0f},
-        {49.6f, 64.0f, 34.0f, 30.0f, -0.48f, -0.28f, 68.0f},
-        // under the great mountain
-        {56.5f, 4.6f, 0.0f, 7.0f, 0.30f, 0.12f, 74.0f},
-        {66.0f, -15.0f, -5.0f, 7.5f, kPi - 0.22f, -0.10f, 62.0f},
-        {74.0f, 48.0f, 6.0f, 17.0f, -0.10f, -0.14f, 70.0f},
-        // the tea country in the last of the sun
-        {82.5f, 12.0f, 16.0f, 8.0f, -0.80f, -0.06f, 68.0f},
-        {89.2f, 34.0f, -6.0f, 11.0f, 0.13f, -0.03f, 70.0f},
-        {96.4f, 60.0f, 30.0f, 28.0f, -0.45f, -0.26f, 68.0f},
-        {105.0f, 4.6f, 0.0f, 7.0f, 0.25f, 0.02f, 74.0f},
-        // the works at dusk, the high trestle, the mine town by lamplight
-        {113.6f, 34.0f, 6.0f, 11.0f, -0.14f, -0.02f, 70.0f},
-        {121.0f, 62.0f, -34.0f, 30.0f, 0.48f, -0.28f, 68.0f},
-        {126.0f, 4.6f, 0.0f, 7.0f, -0.22f, 0.04f, 74.0f},
-        // the years: back along the seats, and into the dark
-        {131.8f, -11.0f, 0.0f, 6.4f, kPi, -0.12f, 66.0f},
-        {137.4f, 4.6f, 0.0f, 6.8f, 0.0f, 0.0f, 72.0f},
-        // out of it, over the same land
-        {147.6f, 40.0f, 0.0f, 15.0f, 0.12f, -0.20f, 70.0f},
-        // alone, under what is left of the roof it set out from: as at first
-        {157.5f, 32.0f, 7.0f, 9.0f, -0.16f, 0.04f, 66.0f},
-        {170.0f, 32.2f, 0.0f, 12.42f, 0.0f, -0.24f, 70.0f},
+    using By = Spot::By;
+    constexpr By kTrain = By::Train, kRing = By::Ring, kLand = By::Land;
+    static const std::vector<Take> all = {
+        // 1: down from under the roof of Glimmer Central to the engine in steam
+        {0.0f,
+         {kRing, -12.0f, -15.0f, 25.0f},
+         {kRing, -42.0f, -8.0f, 9.0f},
+         {kRing, 62.0f, 8.0f, 13.0f},
+         {kRing, -12.0f, 0.0f, 5.5f},
+         74.0f,
+         62.0f},
+        // 2: by the wheels as they begin to turn, past those who wave
+        {9.0f,
+         {kTrain, 3.0f, 5.2f, 1.9f},
+         {kTrain, -9.0f, 6.0f, 2.8f},
+         {kTrain, 12.0f, 2.2f, 2.6f},
+         {kTrain, 16.0f, 1.0f, 4.0f},
+         70.0f,
+         62.0f},
+        // 3: beside the rails out of town, and up over its roofs
+        {16.0f,
+         {kLand, 152.0f, 122.0f, 66.0f},
+         {kLand, 92.0f, 118.0f, 124.0f},
+         {kTrain, 24.0f, 0.0f, 4.0f},
+         {kTrain, 60.0f, 0.0f, 4.0f},
+         60.0f,
+         58.0f},
+        {23.5f,
+         {kRing, -735.0f, 12.0f, 5.0f},
+         {kRing, -742.0f, 13.0f, 6.5f},
+         {kTrain, 10.0f, 0.0f, 4.0f},
+         {kTrain, 30.0f, 0.0f, 4.0f},
+         64.0f,
+         58.0f},
+        // 4: along the coast, and over the strait to the mountain
+        {30.0f,
+         {kTrain, 10.0f, 84.0f, 42.0f},
+         {kTrain, 56.0f, 112.0f, 44.0f},
+         {kTrain, 30.0f, 0.0f, 6.0f},
+         {kTrain, 34.0f, 0.0f, 8.0f},
+         62.0f,
+         62.0f},
+        {37.5f,
+         {kTrain, 150.0f, -60.0f, 58.0f},
+         {kTrain, 92.0f, -12.0f, 20.0f},
+         {kTrain, -40.0f, 0.0f, 12.0f},
+         {kTrain, -60.0f, 0.0f, 12.0f},
+         62.0f,
+         56.0f},
+        // 5: into it, seen from the engine; and the engine, lamp by lamp
+        {kYears,
+         {kTrain, 4.6f, 0.0f, 7.4f},
+         {kTrain, 4.6f, 0.0f, 7.0f},
+         {kTrain, -40.0f, 0.0f, 6.0f},
+         {kTrain, -40.0f, 0.0f, 6.0f},
+         74.0f,
+         68.0f},
+        {48.6f,
+         {kTrain, -13.0f, 2.2f, 4.6f},
+         {kTrain, -17.0f, 1.2f, 5.4f},
+         {kTrain, 6.0f, 0.0f, 4.6f},
+         {kTrain, 6.0f, 0.0f, 4.6f},
+         66.0f,
+         58.0f},
+        // 6: out of the same mouth, into the mist
+        {kAlone,
+         {kRing, kMouth + 74.0f, 10.0f, 6.0f},
+         {kRing, kMouth + 96.0f, 17.0f, 14.0f},
+         {kTrain, -2.0f, 0.0f, 5.0f},
+         {kTrain, 0.0f, 0.0f, 4.0f},
+         58.0f,
+         64.0f},
+        // the very picture it began with; and away from all that is left of it
+        {kHomeAt,
+         {kRing, 26.0f, -8.0f, 21.0f},
+         {kRing, 42.0f, -5.5f, 8.0f},
+         {kRing, -62.0f, 6.0f, 15.0f},
+         {kTrain, 0.0f, 0.0f, 5.5f},
+         72.0f,
+         62.0f},
+        {67.5f,
+         {kRing, 142.0f, 5.0f, 7.0f},
+         {kRing, 304.0f, 5.0f, 47.0f},
+         {kTrain, 0.0f, 0.0f, 7.0f},
+         {kRing, 160.0f, 0.0f, 12.0f},
+         60.0f,
+         62.0f},
+        // (it ends in the driving camera's own place: JourneyPlay)
+        {kLast,
+         {kTrain, 62.0f, 8.0f, 30.0f},
+         {kTrain, 32.2f, 0.0f, 12.42f},
+         {kTrain, -12.0f, 0.0f, 5.0f},
+         {kTrain, 6.0f, 0.0f, 6.0f},
+         66.0f,
+         70.0f},
     };
     return all;
+}
+
+size_t ExpeditionCutscene::takeAt(float time)
+{
+    const std::vector<Take> &all = introTakes();
+    size_t i = 0;
+    while (i + 1 < all.size() && all[i + 1].at <= time)
+        ++i;
+    return i;
+}
+
+Pnt3f ExpeditionCutscene::spotAt(const JourneyGame &game, const Spot &spot)
+{
+    if (spot.by == Spot::By::Land)
+        return Pnt3f(spot.along, spot.up, spot.side);
+    if (spot.by == Spot::By::Ring)
+        return besideRing(spot.along, spot.side, spot.up);
+    const RailRoute &route = game.route();
+    // (further than there are rails: straight on)
+    const float at = game.distance() - spot.along;
+    const float on = kept(at, 1.0f, (std::max)(1.0f, route.length() - 1.0f));
+    const RailRoute::Place place = route.place(on);
+    const float heading = atan2f(place.forward.z, place.forward.x);
+    return Pnt3f(place.at.x + place.forward.x * (at - on) - sinf(heading) * spot.side,
+                 place.at.y + spot.up,
+                 place.at.z + place.forward.z * (at - on) + cosf(heading) * spot.side);
+}
+
+void ExpeditionCutscene::film(const JourneyGame &game)
+{
+    const std::vector<Take> &all = introTakes();
+    const size_t i = takeAt(m_time);
+    const Take &take = all[i];
+    const float ends = i + 1 < all.size() ? all[i + 1].at : kIntro - 1.6f;
+    // (gently off and gently to its stand, and never quite still in between)
+    const float t = kept((m_time - take.at) / (ends - take.at), 0.0f, 1.0f);
+    const float eased =
+        i + 1 < all.size() ? mix(t, smooth(0.0f, 1.0f, t), 0.7f) : smooth(0.0f, 1.0f, t);
+    m_camera.eye = mix(spotAt(game, take.eye), spotAt(game, take.eyeTo), eased);
+    const Pnt3f to = mix(spotAt(game, take.looks), spotAt(game, take.looksTo), eased);
+    Pnt3f way(to.x - m_camera.eye.x, to.y - m_camera.eye.y, to.z - m_camera.eye.z);
+    way.normalize();
+    m_camera.forward =
+        along(atan2f(way.z, way.x) + m_yaw, asinf(kept(way.y, -1.0f, 1.0f)) + m_pitch);
+    m_camera.fov = mix(take.fov, take.fovTo, eased);
 }
 
 ExpeditionCutscene::Shot ExpeditionCutscene::between(const Shot &a, const Shot &b, float t)
@@ -462,12 +591,16 @@ float ExpeditionCutscene::hour() const
     if (m_years)
         return kMorning;
     // a day in two minutes
-    constexpr Key kDay[] = {{0.0f, 7.4f},   {18.0f, 9.0f},   {48.0f, 12.6f},  {76.0f, 16.6f},
-                            {94.0f, 18.0f}, {117.0f, 19.3f}, {130.0f, 20.8f}, {145.0f, 23.0f}};
+    // The last of the old days, hour by hour: later with every cut, or the sun
+    // would be seen to run.
+    constexpr Key kDay[] = {{0.0f, 7.5f},   {16.0f, 7.9f},   {16.0f, 8.6f},
+                            {30.0f, 9.2f},  {30.0f, 16.4f},  {37.5f, 16.8f},
+                            {37.5f, 17.0f}, {kYears, 17.5f}, {52.0f, 19.0f}};
     size_t i = 1;
-    while (i + 1 < std::size(kDay) && kDay[i].at < m_time)
+    while (i + 1 < std::size(kDay) && kDay[i].at <= m_time)
         ++i;
-    const float t = kept((m_time - kDay[i - 1].at) / (kDay[i].at - kDay[i - 1].at), 0.0f, 1.0f);
+    const float all = kDay[i].at - kDay[i - 1].at;
+    const float t = all > 0.0f ? kept((m_time - kDay[i - 1].at) / all, 0.0f, 1.0f) : 1.0f;
     return mix(kDay[i - 1].hour, kDay[i].hour, t);
 }
 
@@ -478,8 +611,7 @@ Expedition::Weather ExpeditionCutscene::weather(const JourneyGame &game) const
     if (m_kind == Kind::Intro && !m_years)
     {
         Expedition::Weather clear;
-        clear.clouds = 0.2f + 0.6f * smooth(kYears, kYears + 8.0f, m_time);
-        clear.aurora = 1.0f - smooth(kYears - 6.0f, kYears + 4.0f, m_time);
+        clear.clouds = 0.2f + 0.6f * smooth(kYears, kYears + 5.0f, m_time);
         return clear;
     }
     return game.weather();
@@ -487,9 +619,33 @@ Expedition::Weather ExpeditionCutscene::weather(const JourneyGame &game) const
 
 float ExpeditionCutscene::title() const
 {
-    return m_kind == Kind::Intro ? smooth(175.0f, 177.5f, m_time) *
-                                       (1.0f - smooth(kIntro - 2.6f, kIntro - 0.2f, m_time))
-                                 : 0.0f;
+    return m_kind == Kind::Intro
+               ? smooth(70.0f, 72.0f, m_time) * (1.0f - smooth(kLast - 1.6f, kLast - 0.2f, m_time))
+               : 0.0f;
+}
+
+const char *ExpeditionCutscene::subtitle(float &strength) const
+{
+    struct Line
+    {
+        float from, to;
+        const char *text;
+    };
+    constexpr Line kLines[] = {{2.0f, 7.4f, "Glimmer Central, in the old days"},
+                               {24.4f, 29.4f, "Every island was a day's ride away"},
+                               {46.4f, 50.2f, "Then, one by one, the lamps went out"},
+                               {55.4f, 59.0f, "Many years later"}};
+    strength = 0.0f;
+    if (m_kind != Kind::Intro)
+        return nullptr;
+    for (const Line &line : kLines)
+        if (m_time > line.from && m_time < line.to)
+        {
+            strength = smooth(line.from, line.from + 0.8f, m_time) *
+                       (1.0f - smooth(line.to - 0.8f, line.to, m_time));
+            return line.text;
+        }
+    return nullptr;
 }
 
 unsigned int ExpeditionCutscene::seated() const
@@ -498,13 +654,72 @@ unsigned int ExpeditionCutscene::seated() const
         return ~0u;
     if (m_years)
         return 0u;
-    // the last two, and the two before them (bit 1: the first cart)
-    return m_time > kMists[1] ? 0x02u : m_time > kMists[0] ? 0x0eu : ~0u;
+    // (bit 1: the first coach)
+    int gone = 0;
+    for (const float peel : kPeels)
+        gone += m_time > peel ? 1 : 0;
+    return gone == 0 ? ~0u : (1u << (static_cast<int>(std::size(kPeels)) + 1 - gone)) - 2u;
 }
 
 int ExpeditionCutscene::cars() const
 {
     return m_kind == Kind::Intro && m_years ? 1 : 6;
+}
+
+// Beside the train in the station: one comes in as it leaves. And over the Long
+// Bridge, far across the water, another goes east while it follows the coast.
+ExpeditionCutscene::Companion ExpeditionCutscene::companion() const
+{
+    using Way = std::vector<Pnt3f>;
+    constexpr float kTown = 16.0f, kCoast = 30.0f; // seconds: until and from then
+    if (m_kind != Kind::Intro || m_time >= kYears || (m_time >= kTown && m_time < kCoast))
+        return {};
+    static const Way kIn = [] {
+        Way way;
+        int home = 0;
+        const std::vector<RealmRails::Station> &all = RealmRails::stations();
+        for (size_t i = 0; i < all.size(); ++i)
+            if (std::string(all[i].name) == "Glimmer Central")
+                home = static_cast<int>(i);
+        for (const RealmRails::Siding &siding : RealmRails::sidings())
+            if (siding.station == home && siding.loop && siding.side > 0.0f)
+                for (float at = -240.0f; at <= 20.0f; at += Companion::kStep)
+                {
+                    float side = 0.0f;
+                    RealmRails::sidingAt(siding, at, side);
+                    const RealmRails::Point p = RealmRails::placeBeside(home, at, side);
+                    way.push_back(Pnt3f(p.x, p.y, p.z));
+                }
+        return way;
+    }();
+    static const Way kOut = [] {
+        Way way;
+        for (const RealmRails::Sample &sample : RealmRails::samples())
+            if (sample.line == RealmRails::STRAIT && sample.along < 1500.0f &&
+                sample.along >= Companion::kStep * static_cast<float>(way.size()))
+                way.push_back(Pnt3f(sample.x, sample.y, sample.z));
+        return way;
+    }();
+    Companion other;
+    if (m_time < kTown)
+    {
+        // (gently to its stand)
+        constexpr float kStops = 230.0f, kBefore = 104.0f, kLong = 9.5f;
+        const float left = 1.0f - kept(m_time / kLong, 0.0f, 1.0f);
+        other.way = &kIn;
+        other.cars = 4;
+        other.along = kStops - kBefore * left * left;
+        other.speed = 2.0f * kBefore * left / kLong;
+    }
+    else
+    {
+        constexpr float kFast = 38.0f;
+        other.way = &kOut;
+        other.cars = 5;
+        other.along = 600.0f + kFast * (m_time - kCoast);
+        other.speed = kFast;
+    }
+    return other;
 }
 
 Pnt3f ExpeditionCutscene::guide(float part)
@@ -636,61 +851,49 @@ void ExpeditionCutscene::go(JourneyGame &game, float to, float seconds)
 //
 // * The opening ride
 //========================================================================
-// How much of its way it has gone after so many seconds: it draws out of the
-// station, goes slowly through every other grand one, slows for the tunnel, and
-// rolls out from the town's edge to the bridge.
-void ExpeditionCutscene::timetable()
+// From one place along m_way to another, as fast at each moment as `paces` have
+// it against the rest: the table of where it is.
+void ExpeditionCutscene::drive(float from, float to, const std::vector<Pace> &paces)
 {
-    std::vector<float> halls; // where they are along the way
-    const std::vector<RealmRails::Station> &all = RealmRails::stations();
-    for (size_t i = 0; i < all.size(); ++i)
-        if (all[i].tracks > 1)
-        {
-            const RealmRails::Point p = RealmRails::placeBeside(static_cast<int>(i), 0.0f, 0.0f);
-            float least = 60.0f, there = -1.0f;
-            for (float d = 200.0f; d < m_way.length() - 200.0f; d += 8.0f)
-                if (const float off = apart(m_way.at(d).at, Pnt3f(p.x, p.y, p.z)); off < least)
-                {
-                    least = off;
-                    there = d;
-                }
-            if (there >= 0.0f)
-                halls.push_back(there);
-        }
-    const auto run = [&](float fastest, std::vector<float> *gone) {
-        float at = kFrom;
-        for (int i = 0; i <= kSteps; ++i)
-        {
-            if (gone)
-                gone->push_back(at / m_whole);
-            const float t = kIntro * (static_cast<float>(i) + 0.5f) / kSteps;
-            float fast = mix(0.05f, 1.0f, smooth(1.0f, 16.0f, t)) *
-                         (1.0f - 0.24f * smooth(132.0f, 138.0f, t)) *
-                         (1.0f - smooth(156.0f, 178.0f, t));
-            for (const float hall : halls)
-                fast *= 1.0f - 0.6f * smooth(300.0f, 60.0f, fabsf(at - hall));
-            at += fastest * fast * kIntro / kSteps;
-        }
-        return at;
-    };
-    float low = 10.0f, high = 400.0f;
-    for (int i = 0; i < 24; ++i)
+    constexpr float kEach = 0.05f; // seconds
+    m_starts = paces.front().at;
+    m_ends = paces.back().at;
+    const int steps = (std::max)(1, static_cast<int>(lroundf((m_ends - m_starts) / kEach)));
+    m_table.assign(1, 0.0f);
+    for (int i = 0; i < steps; ++i)
     {
-        const float middle = 0.5f * (low + high);
-        (run(middle, nullptr) < m_whole ? low : high) = middle;
+        const float t = m_starts + (static_cast<float>(i) + 0.5f) * kEach;
+        size_t k = 1;
+        while (k + 1 < paces.size() && paces[k].at <= t)
+            ++k;
+        const Pace &a = paces[k - 1], &b = paces[k];
+        m_table.push_back(m_table.back() + mix(a.speed, b.speed, smooth(a.at, b.at, t)));
     }
-    m_table.clear();
-    run(low, &m_table);
-    for (float &each : m_table) // (to the very end)
-        each /= m_table.back();
+    const float all = (std::max)(1.0e-3f, m_table.back());
+    for (float &each : m_table)
+        each = mix(from, to, each / all);
 }
 
-float ExpeditionCutscene::driven(float time) const
+float ExpeditionCutscene::driven() const
 {
-    const float at = kept(time / kIntro, 0.0f, 1.0f) * kSteps;
-    const int i = (std::min)(kSteps - 1, static_cast<int>(at));
+    const int steps = static_cast<int>(m_table.size()) - 1;
+    const float at =
+        kept((m_time - m_starts) / (m_ends - m_starts), 0.0f, 1.0f) * static_cast<float>(steps);
+    const int i = (std::min)(steps - 1, static_cast<int>(at));
     return mix(m_table[static_cast<size_t>(i)], m_table[static_cast<size_t>(i) + 1],
                at - static_cast<float>(i));
+}
+
+float ExpeditionCutscene::wayTo(const Pnt3f &at) const
+{
+    float least = 1.0e9f, there = 0.0f;
+    for (float d = 0.0f; d < m_way.length(); d += 2.0f)
+        if (const float off = apart(m_way.at(d).at, at); off < least)
+        {
+            least = off;
+            there = d;
+        }
+    return there;
 }
 
 bool ExpeditionCutscene::intro(JourneyGame &game, const RailNetwork::Land &land)
@@ -700,62 +903,63 @@ bool ExpeditionCutscene::intro(JourneyGame &game, const RailNetwork::Land &land)
     JourneyMap::begin(game, land, RealmRails::INTACT);
     game.era().begin(RegionEra::Past);
     const RailNetwork &net = game.net();
-    const int home = station(net, "Glimmer Central");
     m_kind = Kind::Intro;
     m_cut = true;
-    // (all the way round the ring, every town of the old days, back to where
-    // it began; the first bridge out is the one that is gone in the end)
-    m_way = RailWay::ride(net, home,
-                          {station(net, "The Sea Station"), station(net, "Tide Harbour"),
-                           station(net, "Misty Springs"), station(net, "Cloud Foot"),
-                           station(net, "Bamboo Halt"), station(net, "Tea Terraces"),
-                           station(net, "Canyon Head"), station(net, "Red Mine Town"), home});
+    // (the way round that is short: along the coast and over the strait)
+    m_way = RailWay::ride(net, station(net, "Glimmer Central"), {station(net, "Red Mine Town")});
     if (m_way.empty() || !m_way.put(game, kFrom))
     {
         endIntro(game);
         return false;
     }
     m_gone = kFrom;
-    m_whole = m_way.length() + toBrook() - kShort;
-    // where the tunnel is on this way: the nearest it comes to its mouth
-    const RealmRails::Point mouth = RealmRails::at(RealmRails::lines()[RealmRails::RING], kTunnel);
-    float least = 1.0e9f;
-    for (float d = 0.0f; d < m_way.length(); d += 4.0f)
-        if (const float off = apart(m_way.at(d).at, Pnt3f(mouth.x, mouth.y, mouth.z)); off < least)
-        {
-            least = off;
-            m_tunnel = d;
-        }
-    timetable();
+    drive(kFrom, wayTo(besideRing(kMouth, 0.0f, 0.0f)) + 140.0f,
+          {{0.0f, 0.0f},
+           {4.6f, 0.0f},
+           {9.0f, 13.0f},
+           {16.0f, 36.0f},
+           {23.0f, 52.0f},
+           {kYears, 56.0f},
+           {46.6f, 50.0f},
+           {48.6f, 34.0f},
+           {52.0f, 34.0f}});
     m_aboard = JourneySound::kEverybody;
     JourneySound::setAboard(m_aboard, 0.0f);
-    show(game, introShots()[0], 0.0f, true);
+    film(game);
     return true;
 }
 
-// It is darkest: other rails under the train, and what is left of its way.
+// It is darkest: other rails under the train, and home on those, out of the
+// mouth it went in by.
 bool ExpeditionCutscene::turnAges(JourneyGame &game)
 {
     if (!JourneyMap::change(game, RealmRails::WEATHERED))
         return false;
     m_years = true;
     game.progress().watch.set(kMorning);
-    int source = 0;
-    float u = 0.0f;
-    bool on = true;
-    game.route().where(source, u, on);
     const RailNetwork &net = game.net();
-    const RailNetwork::Edge *const edge = net.edgeAt(source, u);
-    if (!edge)
+    m_way = RailWay::ride(net, station(net, "Red Mine Town"),
+                          {station(net, "Glimmer Central"),
+                           JourneyMap::crossingEnd(net, RealmRails::BROOK_BRIDGE, false)});
+    const float mouth = wayTo(besideRing(kMouth, 0.0f, 0.0f));
+    m_gone = mouth - 96.0f;
+    if (m_way.empty() || !m_way.put(game, m_gone))
         return false;
-    const RailNetwork::Rails &rails = *edge->rails;
-    const float along = rails.distanceAt(u - rails.shift) - rails.distanceAt(edge->from);
-    m_way = RailWay::ride(net, edge->id, on, along, {station(net, "Glimmer Central")});
-    if (m_way.empty())
+    drive(m_gone, mouth + 190.0f,
+          {{m_time, 28.0f}, {55.0f, 28.0f}, {kHomeAt, 42.0f}, {kHomeAt + 0.1f, 42.0f}});
+    return true;
+}
+
+// Out of the mist over the strait, to the station it set out from: through it,
+// and to where the rails end.
+bool ExpeditionCutscene::comeHome(JourneyGame &game)
+{
+    m_home = m_cut = true;
+    m_gone = m_way.length() - RealmRails::crossings()[RealmRails::BROOK_BRIDGE].begins - 150.0f;
+    if (!m_way.put(game, m_gone))
         return false;
-    m_before += m_gone;
-    m_gone = 0.0f;
-    m_whole = m_before + m_way.length() + toBrook() - kShort;
+    drive(m_gone, m_way.length() - kShort,
+          {{kHomeAt, 22.0f}, {68.0f, 20.0f}, {76.0f, 19.0f}, {kStands, 0.0f}, {kIntro, 0.0f}});
     return true;
 }
 
@@ -768,10 +972,13 @@ void ExpeditionCutscene::tickIntro(JourneyGame &game, float seconds)
         endIntro(game);
         return;
     }
-    const float to = m_whole * driven(m_time) - m_before;
-    go(game, to, seconds);
-    const float speed = game.speed();
-    if (!m_years && m_before + m_gone > m_tunnel - kBeforeTunnel * speed)
+    if (m_years && !m_home && m_time >= kHomeAt && !comeHome(game))
+    {
+        endIntro(game);
+        return;
+    }
+    go(game, driven(), seconds);
+    if (!m_years && m_time > kDarkens)
         game.era().beginTunnelTransition(kLongDark);
     if (game.era().takeFlip() && !turnAges(game))
     {
@@ -784,13 +991,13 @@ void ExpeditionCutscene::tickIntro(JourneyGame &game, float seconds)
     if (aboard != m_aboard)
     {
         m_aboard = aboard;
-        JourneySound::setAboard(aboard, aboard == 0 ? 7.0f : 3.5f);
+        JourneySound::setAboard(aboard, 1.8f);
     }
-    constexpr std::pair<float, JourneySound::Bell> kBells[] = {{0.8f, JourneySound::Bell::Clock},
-                                                               {3.2f, JourneySound::Bell::Whistle},
-                                                               {27.0f, JourneySound::Bell::Clock},
-                                                               {51.0f, JourneySound::Bell::Whistle},
-                                                               {118.0f, JourneySound::Bell::Clock}};
+    constexpr std::pair<float, JourneySound::Bell> kBells[] = {
+        {0.8f, JourneySound::Bell::Clock},
+        {3.6f, JourneySound::Bell::Whistle},
+        {25.4f, JourneySound::Bell::Whistle},
+        {45.0f, JourneySound::Bell::Whistle}};
     if (m_rung < static_cast<int>(std::size(kBells)) && m_time >= kBells[m_rung].first)
     {
         if (!m_quiet)
@@ -798,24 +1005,32 @@ void ExpeditionCutscene::tickIntro(JourneyGame &game, float seconds)
         ++m_rung;
     }
 
-    m_shade = game.era().look().shade;
-    for (const float mist : kMists)
-        m_shade = (std::max)(m_shade, 0.86f * smooth(1.3f, 0.2f, fabsf(m_time - mist)));
+    m_shade =
+        (std::max)(game.era().look().shade, 1.0f - smooth(0.1f, kDip, fabsf(m_time - kHomeAt)));
+    m_shade = (std::max)(m_shade, 1.0f - smooth(0.0f, 1.2f, m_time));
     m_lights.clear();
-    if (m_time > 176.0f)
+    if (!m_years && m_time > kYears)
+        // the lamps under the tunnel's roof, one after the other
+        for (float in = 10.0f; in < 180.0f; in += 15.0f)
+        {
+            const Pnt3f lamp = besideRing(kMouth - in, 0.0f, 10.5f);
+            if (apart(lamp, m_camera.eye) < 130.0f)
+                m_lights.push_back({lamp, 0.7f, 0.9f});
+        }
+    if (m_time > kStands - 1.0f)
     {
         // from the lamp of the engine over to the other side
         const RailRoute::Place lamp = game.front();
         const Pnt3f from(lamp.at.x - lamp.forward.x * 1.7f, lamp.at.y + 4.78f,
                          lamp.at.z - lamp.forward.z * 1.7f);
-        const float t = smooth(176.0f, kIntro - 0.5f, m_time);
+        const float t = smooth(kStands - 1.0f, kIntro - 0.2f, m_time);
         Pnt3f at = mix(from, guide(0.0f), kept(3.0f * t, 0.0f, 1.0f));
         if (t > 1.0f / 3.0f)
             at = guide(1.5f * t - 0.5f);
         at.y += 0.7f * sinf(2.2f * m_time);
-        m_lights.push_back({at, 1.0f, smooth(176.0f, 177.5f, m_time)});
+        m_lights.push_back({at, 1.0f, smooth(kStands - 1.0f, kStands, m_time)});
     }
-    show(game, shotAt(introShots(), m_time, m_time > 168.0f ? 5.5f : kBlend), seconds, false);
+    film(game);
 }
 
 // As after it: one engine in the rain, before the bridge.
@@ -1033,9 +1248,9 @@ void ExpeditionCutscene::tickFinale(JourneyGame &game, float seconds)
     }
     const float t = kept((m_time - kHome) / 15.0f, 0.0f, 1.0f);
     go(game, mix(m_before, m_whole, 1.0f - (1.0f - t) * (1.0f - t)), seconds);
-    static const std::vector<Shot> kLast = {{0.0f, 26.0f, 13.0f, 12.0f, -0.34f, -0.14f, 68.0f},
-                                            {82.0f, 32.2f, 0.0f, 12.42f, 0.0f, -0.24f, 70.0f}};
-    show(game, shotAt(kLast, m_time, 6.0f), seconds, cut);
+    static const std::vector<Shot> kClosing = {{0.0f, 26.0f, 13.0f, 12.0f, -0.34f, -0.14f, 68.0f},
+                                               {82.0f, 32.2f, 0.0f, 12.42f, 0.0f, -0.24f, 70.0f}};
+    show(game, shotAt(kClosing, m_time, 6.0f), seconds, cut);
     m_shade = 1.0f - smooth(kHome, kHome + 0.8f, m_time);
 }
 

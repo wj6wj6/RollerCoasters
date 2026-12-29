@@ -38,6 +38,50 @@ enum class JourneyMode
     Look
 };
 
+// The first steps, one small card after another: each goes by itself once it is
+// done (whatever was done before its turn counts), all of them when the player
+// likes. Only what is to be shown, no window: JourneyPlay says what was done.
+class JourneyTutorial
+{
+  public:
+    enum Step
+    {
+        Drive,   // forward
+        Explore, // off the train
+        Build,   // the first rails
+        World,   // the map or the test mode looked at; or read long enough
+        Done
+    };
+    // From that step on; Done: nothing to be seen.
+    void start(int step);
+    void did(Step step);
+    void dismiss()
+    {
+        m_step = Done;
+    }
+    void advance(float seconds);
+    bool on() const
+    {
+        return m_step < Done;
+    }
+    int step() const // the one to be done
+    {
+        return m_step;
+    }
+    int shown() const // the one on the card, that may still be fading
+    {
+        return m_shown;
+    }
+    float strength() const;                                // of the card, 0 to 1
+    static constexpr float kFades = 0.45f, kReads = 14.0f; // seconds
+
+  private:
+    int m_step = Drive, m_shown = Drive;
+    float m_there = 0.0f; // 0 to 1
+    float m_since = 0.0f; // seconds, this card
+    bool m_did[Done] = {};
+};
+
 class JourneyHud
 {
   public:
@@ -81,7 +125,10 @@ class JourneyHud
         float sparked = 0.0f;                      // ... how far
         // where the drone's signal ends, on the ground
         const std::vector<DroneBuilder::Stroke> *edge = nullptr;
-        unsigned int bridgeBreaks = 0; // Archipelago's: no lamps where they are open
+        unsigned int bridgeBreaks = 0;           // Archipelago's: no lamps where they are open
+        const JourneyTutorial *lesson = nullptr; // null: not now
+        float bars = 0.0f;                       // a scene's dark edges above and below, 0 to 1
+        const std::vector<Pnt3f> *chimneys = nullptr; // that smoke, in the old days
 
         float sizeAt(const Pnt3f &p, float units) const; // in pixels
         // How strong a light looks: by day much less than in the dark.
@@ -129,11 +176,12 @@ class JourneyHud
     void layOutBanner(ui::Gui &gui) const;
     void layOutCard(ui::Gui &gui) const;
     void layOutCutscene(ui::Gui &gui, const View &v) const;
-    void layOutMarks(ui::Gui &gui, const View &v) const;
+    void layOutMarks(ui::Gui &gui, const View &v, const ui::Rect &card) const;
     void layOutForks(ui::Gui &gui, const View &v) const;
     void layOutMap(ui::Gui &gui, const View &v) const;
     void layOutParts(ui::Gui &gui, const View &v) const;
-    void layOutBuilding(ui::Gui &gui, const View &v) const;
+    void layOutBuilding(ui::Gui &gui, const View &v, int top) const;
+    ui::Rect layOutLesson(ui::Gui &gui, const View &v) const; // where it is; empty: nowhere
     void layOutFoot(ui::Gui &gui, const View &v) const;
     void layOutDrone(ui::Gui &gui, const View &v) const;
     void layOutTrain(ui::Gui &gui, const View &v) const;
@@ -144,6 +192,7 @@ class JourneyHud
                      const JourneyGame::Beacon &beacon) const;
     void paintSky(EditOverlay::Painter &painter, const View &v) const;
     void paintSteam(EditOverlay::Painter &painter, const View &v) const;
+    void paintScene(EditOverlay::Painter &painter, const View &v) const;
     void paintGlider(EditOverlay::Painter &painter, const View &v) const;
     void paintThermals(EditOverlay::Painter &painter, const View &v) const;
     void paintSignal(EditOverlay::Painter &painter, const View &v) const;

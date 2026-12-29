@@ -67,14 +67,16 @@ $Scenarios = @(
     @{ Name = 'wildlife-scatter'; Args = @('--tour-at', '46.2', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'wildlife-parrots'; Args = @('--tour-at', '46.55', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'journey-start'; Args = @('--journey', '2', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
-    @{ Name = 'journey-falls'; Args = @('--journey', '53', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
-    @{ Name = 'journey-strait'; Args = @('--journey', '78', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
-    @{ Name = 'journey-canyon'; Args = @('--journey', '122', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
-    @{ Name = 'journey-tunnel-out'; Args = @('--journey', '145', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
-    @{ Name = 'journey-alone'; Args = @('--journey', '160', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
-    @{ Name = 'journey-title'; Args = @('--journey', '179', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
-    @{ Name = 'journey-handed-over'; Args = @('--journey', '190', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
-    @{ Name = 'journey-rt'; Args = @('--journey', '105', '--ray-shadows', 'on', '--ray-reflections', 'on', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-wheels'; Args = @('--journey', '11', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-town'; Args = @('--journey', '19', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-coast'; Args = @('--journey', '34', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-strait'; Args = @('--journey', '40', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-tunnel'; Args = @('--journey', '47', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-tunnel-out'; Args = @('--journey', '56', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-alone'; Args = @('--journey', '64', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-title'; Args = @('--journey', '74', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-handed-over'; Args = @('--journey', '95', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'journey-rt'; Args = @('--journey', '34', '--ray-shadows', 'on', '--ray-reflections', 'on', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     # the test mode's own buttons (F9 in the game; JourneyTestMode.cpp has their names)
     @{ Name = 'journey-test-past'; Args = @('--test-steps', 'past,station-harbour,2', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'journey-test-ruined'; Args = @('--test-steps', 'station-harbour,2', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }

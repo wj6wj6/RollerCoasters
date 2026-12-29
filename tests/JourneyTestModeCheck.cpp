@@ -232,7 +232,8 @@ void checkTowns()
     JourneyMap::begin(game, overSea(), RealmRails::WEATHERED);
     game.setTravelersEnabled(false);
     game.setTowns(true);
-    expect(game.cars() == 6 && game.era().revived() == EraLayer::kRegions, "every town awake");
+    expect(game.cars() == 1 && game.era().revived() == EraLayer::kRegions,
+           "every town awake, and the train as long as it was");
     game.setTowns(false);
     expect(game.cars() == 1 && game.era().revived() == 0 && game.beaconsLit() == 0,
            "and asleep again");
@@ -243,7 +244,7 @@ void checkTowns()
         game.advance(0.05f);
     }
     expect(game.newTraveler() < 0, "nobody is told of");
-    // the car is there already; its town wakes all the same as the train comes
+    // all of them are there already; a town wakes all the same as the train comes
     for (const JourneyGame::Station &stop : game.stations())
         if (stop.traveler == Expedition::DEPOT_MECHANIC)
         {

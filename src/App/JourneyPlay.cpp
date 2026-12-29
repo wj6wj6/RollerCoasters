@@ -195,6 +195,10 @@ void JourneyPlay::enter(bool again)
     m_spark.clear();
     m_plan = RailNetwork::Plan();
     m_hud.reset();
+    m_lesson = JourneyTutorial();
+    m_bars = 0.0f;
+    m_crowd.clear();
+    m_chimneys.clear();
     m_time = 0.0f;
     m_wasPouring = false;
     m_wasLit = 0;
@@ -319,6 +323,10 @@ void JourneyPlay::goOnWith()
     m_wasLit = m_game.beaconsLit();
     if (m_game.pieces() > 0)
         m_hud.told();
+    // (who has built already in a journey from before the first steps knows them)
+    m_lesson.start(m_game.taught() >= 0  ? m_game.taught()
+                   : m_game.pieces() > 0 ? JourneyTutorial::Done
+                                         : JourneyTutorial::Drive);
     behindTrain();
     // off the train: there on foot again, or under the paraglider
     if (const JourneyGame::Body body = m_game.body(); !m_game.manned())
@@ -516,6 +524,9 @@ JourneyHud::View JourneyPlay::view() const
     v.spark = &m_spark;
     v.sparked = m_sparked;
     v.edge = &m_edge;
+    v.lesson = lessons() && !m_showsMap && !m_tests.opened() ? &m_lesson : nullptr;
+    v.bars = smooth(0.0f, 1.0f, m_bars);
+    v.chimneys = &m_chimneys;
     if (const Archipelago *const isles = scene() ? scene()->archipelago() : nullptr)
         v.bridgeBreaks = isles->bridgeBreaks();
     return v;
@@ -524,14 +535,13 @@ JourneyHud::View JourneyPlay::view() const
 // The light at the first bridge waits until there are rails over it.
 bool JourneyPlay::guides() const
 {
-    return m_game.expedition() && !m_cutscene.playing() && !m_tested &&
-           m_game.era().broken(RealmRails::BROOK_BRIDGE) &&
+    return !m_cutscene.playing() && !m_tested && m_game.era().broken(RealmRails::BROOK_BRIDGE) &&
            m_game.progress().blueprints.reunited() == 0;
 }
 
 // Nobody waits at the stations, and nothing waits for them: all of the rails
 // there are, as far as the drone flies. Each town wakes as the train comes by,
-// and a coach joins it there. (Told each frame: a scene may have begun the game
+// while that stays as long as it is. (Told each frame: a scene may have begun the game
 // anew.)
 void JourneyPlay::openWorld()
 {
@@ -610,6 +620,11 @@ void JourneyPlay::sync(bool muted)
     // (right beside one it is on neither side)
     state.pan = (dz * m_forward.x - dx * m_forward.z) / (std::max)(25.0f, state.distance);
     state.riding = m_mode == Mode::Ride || m_cutscene.playing();
+    // (only rain that is seen: not in the dark of a scene, nor under the sea)
+    const float falls = m_game.expedition() || m_cutscene.playing() ? weather().rain : 0.0f;
+    state.rain = falls > kRains && m_eye.y > PlayerController::kSea
+                     ? falls * (1.0f - m_cutscene.shade())
+                     : 0.0f;
     state.inside = m_mode == Mode::Ride && !m_cutscene.playing() && m_seat > 0.5f;
     state.speed = fabsf(m_game.speed());
     state.light = m_game.light();
@@ -785,6 +800,11 @@ void JourneyPlay::advance(float seconds)
     equip();
     showTrain(); // (its cars, before anybody walks into them)
     meetTrain();
+    oldDays();
+    teach(seconds);
+    // (in with a scene; and out as the player takes the train)
+    const bool films = m_cutscene.playing() && !m_cutscene.handsOver();
+    m_bars = (std::min)(1.0f, (std::max)(0.0f, m_bars + (films ? seconds : -seconds) / 1.2f));
     if (m_afoot && seconds > 0.0f)
         walk(seconds);
     if (m_mode == Mode::Drone)
@@ -797,6 +817,35 @@ void JourneyPlay::advance(float seconds)
         aim();
     if (m_time - m_keptAt > 15.0f)
         keep();
+}
+
+bool JourneyPlay::lessons() const
+{
+    return !m_cutscene.playing() && !m_tw.automated && m_preview < 0.0f;
+}
+
+// What the player has done of the first steps.
+void JourneyPlay::teach(float seconds)
+{
+    if (!lessons())
+        return;
+    if (m_mode == Mode::Ride && m_game.speed() > 2.0f)
+        m_lesson.did(JourneyTutorial::Drive);
+    if (m_afoot)
+        m_lesson.did(JourneyTutorial::Explore);
+    if (m_game.pieces() > 0)
+        m_lesson.did(JourneyTutorial::Build);
+    if (m_showsMap || m_tests.opened())
+        m_lesson.did(JourneyTutorial::World);
+    m_lesson.advance(seconds);
+    m_game.setTaught(m_lesson.step());
+}
+
+void JourneyPlay::setTeaches(bool on)
+{
+    m_lesson.start(on ? JourneyTutorial::Drive : JourneyTutorial::Done);
+    m_game.setTaught(m_lesson.step());
+    m_tw.damageMe();
 }
 
 // What it found, came to and lit; and what the rails reach.
@@ -879,7 +928,7 @@ void JourneyPlay::notice()
             m_hud.caption(JourneyHud::TOGETHER);
         }
         else // (a small card at the side, no more)
-            m_hud.card("A coach joins the train", Realm::nameOf(brings.region));
+            m_hud.card("Its lamps burn again", Realm::nameOf(brings.region));
         keep();
     }
     if (m_game.newSlip())
@@ -1734,6 +1783,11 @@ bool JourneyPlay::key(const InputEvent &e)
     case Key::F + 5: // (as in Minecraft)
         switchView();
         return true;
+    case Key::Enter:
+        if (!lessons() || !m_lesson.on())
+            return false;
+        m_lesson.dismiss();
+        return true;
     default:
         break;
     }
@@ -2044,6 +2098,178 @@ void standing(const Pnt3f &hips, float looks, float out[16], float tips = 0.0f)
 constexpr float kPeopleSeen = 520.0f;
 } // namespace
 
+// Who is on the platforms while the opening is there, and which roofs smoke:
+// where there is room for them, as soon as the land there is built.
+void JourneyPlay::oldDays()
+{
+    const bool there =
+        m_cutscene.kind() == ExpeditionCutscene::Kind::Intro && m_game.era().intactOldBridges();
+    if (!there)
+    {
+        m_crowd.clear();
+        m_chimneys.clear();
+        return;
+    }
+    const Archipelago *const isles = scene() ? scene()->archipelago() : nullptr;
+    if (!isles || !m_crowd.empty())
+        return;
+    int home = 0;
+    const std::vector<RealmRails::Station> &all = RealmRails::stations();
+    for (size_t i = 0; i < all.size(); ++i)
+        if (all[i].region == Realm::GLIMMER)
+            home = static_cast<int>(i);
+    const float floor = Realm::platformOver(RealmRails::placeBeside(home, 0.0f, 0.0f).y);
+    const auto at = [&](float along, float side) {
+        const RealmRails::Point p = RealmRails::placeBeside(home, along, side);
+        return Pnt3f(p.x, floor, p.z);
+    };
+    // room to stand, and something to stand on
+    const auto fits = [&](const Pnt3f &p) {
+        for (const float dx : {-0.7f, 0.7f})
+            for (const float dz : {-0.7f, 0.7f})
+                if (!isles->solidAt(p.x + dx, p.y - 1.0f, p.z + dz) ||
+                    isles->solidAt(p.x + dx, p.y + 0.6f, p.z + dz) ||
+                    isles->solidAt(p.x + dx, p.y + 3.4f, p.z + dz))
+                    return false;
+        return true;
+    };
+    // (the same ones each time)
+    unsigned int seed = 4099u;
+    const auto some = [&seed](float low, float high) {
+        seed = seed * 1664525u + 1013904223u;
+        return low + (high - low) * static_cast<float>(seed >> 8 & 0xffffu) / 65535.0f;
+    };
+    constexpr int kMany = 64;
+    std::vector<Commuter> crowd;
+    for (int tries = 0; tries < 900 && static_cast<int>(crowd.size()) < kMany; ++tries)
+    {
+        Commuter one;
+        one.waves = tries % 5 < 2;
+        const float side =
+            (tries % 2 == 0 ? 1.0f : -1.0f) * (one.waves ? some(7.6f, 9.0f) : some(9.6f, 14.6f));
+        const float along = some(-68.0f, 66.0f);
+        one.from = one.to = at(along, side);
+        bool room = fits(one.from);
+        for (const Commuter &other : crowd)
+            room = room && hypotf(other.from.x - one.from.x, other.from.z - one.from.z) > 2.6f;
+        if (!room)
+            continue;
+        if (!one.waves)
+        {
+            // as far as there is nothing in the way
+            const float way = tries % 4 < 2 ? 1.0f : -1.0f, most = some(14.0f, 36.0f);
+            for (float d = 1.0f; d <= most; d += 1.0f)
+            {
+                const Pnt3f next = at(along + way * d, side);
+                if (!fits(next) || fabsf(along + way * d) > 69.0f)
+                    break;
+                one.to = next;
+            }
+            one.pace = some(2.4f, 4.2f);
+        }
+        one.phase = some(0.0f, 40.0f);
+        one.who = static_cast<int>(crowd.size()) % TrainModel::kSkinPictures;
+        for (unsigned char &tint : one.tint)
+            tint = static_cast<unsigned char>(some(150.0f, 255.0f));
+        crowd.push_back(one);
+    }
+    if (crowd.size() < 8) // (it is not built yet)
+        return;
+    m_crowd = std::move(crowd);
+    // the ridges of the roofs round there: each higher than all beside it
+    for (float x = -190.0f; x < 330.0f; x += 24.0f)
+        for (float z = 30.0f; z < 330.0f; z += 24.0f)
+        {
+            Pnt3f top(x, 0.0f, z);
+            for (float dx = -10.0f; dx <= 10.0f; dx += 2.5f)
+                for (float dz = -10.0f; dz <= 10.0f; dz += 2.5f)
+                    if (const float high = isles->ground(x + dx, z + dz); high > top.y)
+                        top = Pnt3f(x + dx, high, z + dz);
+            const bool roof = isles->builtUp(top.x, top.y - 1.0f, top.z);
+            const bool hall = fabsf(top.z - 170.0f) < 52.0f && fabsf(top.x - 60.0f) < 76.0f;
+            if (roof && !hall && top.y > 42.0f && some(0.0f, 1.0f) < 0.4f)
+                m_chimneys.push_back(top);
+        }
+}
+
+// They walk to and fro, stand a moment at each end and turn round; or wave
+// after the train.
+void JourneyPlay::crowd(std::vector<TrainModel::Part> &parts) const
+{
+    constexpr float kRests = 1.6f;  // seconds at each end
+    constexpr float kStride = 4.4f; // units, two steps
+    const Pnt3f train = m_game.route().place(m_game.distance() - 20.0f).at;
+    float hips[16];
+    for (const Commuter &one : m_crowd)
+    {
+        if (hypotf(one.from.x - m_eye.x, one.from.z - m_eye.z) > kPeopleSeen * 0.6f)
+            continue;
+        const float time = m_time + one.phase;
+        const size_t first = parts.size();
+        const float dx = one.to.x - one.from.x, dz = one.to.z - one.from.z;
+        const float far = hypotf(dx, dz);
+        Pnt3f at(one.from.x, one.from.y + TrainModel::hipHeight(), one.from.z);
+        if (one.waves || far < 3.0f)
+        {
+            const float looks = atan2f(train.z - at.z, train.x - at.x);
+            standing(at, looks, hips);
+            if (one.waves)
+                TrainModel::person(one.who, hips, 0.0f, 0.5f + 0.5f * sinf(0.35f * time), time,
+                                   parts);
+            else
+                TrainModel::personPose(one.who, hips, TrainModel::Pose::Idle, 0.0f, 0.0f, time,
+                                       parts);
+        }
+        else
+        {
+            const float walks = far / one.pace, all = 2.0f * (walks + kRests);
+            const float in = fmodf(time, all);
+            const bool back = in >= 0.5f * all;
+            const float leg = back ? in - 0.5f * all : in;
+            const float gone = (std::min)(1.0f, leg / walks);
+            const float turns = smooth(0.3f, 1.3f, leg - walks); // (round, before it goes back)
+            const float part = back ? 1.0f - gone : gone;
+            at.x += dx * part;
+            at.z += dz * part;
+            const float way = atan2f(dz, dx) + (back ? 3.1415927f : 0.0f) + 3.1415927f * turns;
+            standing(at, way, hips);
+            const float pace = gone < 1.0f ? 0.42f * smooth(0.0f, 0.4f, leg) : 0.0f;
+            TrainModel::personPose(
+                one.who, hips, pace > 0.0f ? TrainModel::Pose::Walk : TrainModel::Pose::Idle,
+                6.2831853f * fmodf(far * gone / kStride, 1.0f), pace, time, parts);
+        }
+        // (five skins for all of them: each has clothes of a colour of its own)
+        constexpr size_t kHead = 6, kArms = 8, kParts = 12; // as addRider() has them
+        if (parts.size() - first == kParts)
+            for (size_t i = 0; i < kParts; ++i)
+                if (i < kHead || i >= kArms)
+                    std::copy(std::begin(one.tint), std::end(one.tint), parts[first + i].colour);
+    }
+}
+
+// The other train of the opening, as the player's own is drawn.
+void JourneyPlay::companion(std::vector<TrainModel::Part> &parts) const
+{
+    const ExpeditionCutscene::Companion other = m_cutscene.companion();
+    if (!other.way || other.way->size() < 4)
+        return;
+    CTrack track;
+    track.points.clear();
+    for (const Pnt3f &p : *other.way)
+        track.points.push_back(ControlPoint(p));
+    track.open = true;
+    track.trainU =
+        (std::min)(track.lastU(),
+                   (std::max)(track.firstU(), other.along / ExpeditionCutscene::Companion::kStep));
+    TrainModel::setVehicles(other.cars);
+    TrainModel::setSeated(TrainModel::kAllSeated);
+    std::vector<TrainModel::Part> all;
+    TrainModel::parts(track, TRACK_SPLINE_BSPLINE, m_time, all);
+    parts.insert(parts.end(), all.begin(), all.end());
+    TrainModel::setVehicles(m_cutscene.cars());
+    TrainModel::setSeated(m_cutscene.seated());
+}
+
 // The player, when one is not looking out of their eyes; the travelers, if they
 // are there (kTravelers), who wait, wave when someone comes, and get into their
 // car; and in a scene those on the platforms of the towns that are awake.
@@ -2111,19 +2337,20 @@ void JourneyPlay::people(std::vector<TrainModel::Part> &parts) const
     }
     if (!m_cutscene.playing())
         return;
+    companion(parts);
+    crowd(parts);
     const std::vector<RealmRails::Station> &all = RealmRails::stations();
     for (size_t i = 0; i < all.size(); ++i)
     {
         const RealmRails::Station &station = all[i];
         const RegionEra era = m_game.era().era(station.region);
-        if (era == RegionEra::Reclaimed || station.region == Realm::SUNKEN)
+        if (era != RegionEra::Revived || station.region == Realm::SUNKEN)
             continue;
         const RealmRails::Point p =
             RealmRails::at(RealmRails::lines()[static_cast<size_t>(station.line)], station.point);
         if (hypotf(p.x - m_eye.x, p.z - m_eye.z) > kPeopleSeen)
             continue;
-        const int many = era == RegionEra::Past ? 4 : 2;
-        for (int who = 0; who < many; ++who)
+        for (int who = 0; who < 2; ++who)
         {
             const float along = -34.0f + 21.0f * static_cast<float>(who) +
                                 4.0f * sinf(static_cast<float>(3 * i) + static_cast<float>(who));

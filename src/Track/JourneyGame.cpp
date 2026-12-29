@@ -357,7 +357,13 @@ void JourneyGame::faster()
         m_goOn = true;
         return;
     }
-    const bool stood = m_drive <= 0, rolled = m_coasts;
+    if (m_drive < 0) // (off the reverse first: only from none does it go on)
+    {
+        m_drive = 0;
+        m_turning = m_coasts = m_rushes = m_hard = false;
+        return;
+    }
+    const bool stood = m_drive == 0, rolled = m_coasts;
     go();
     if (stood) // (a notch at a time, from the first)
         m_notch = Slow;
@@ -483,7 +489,9 @@ void JourneyGame::setTowns(bool awake)
             revive(region);
         else if (m_era.era(region) == RegionEra::Revived)
             m_era.set(region, RegionEra::Reclaimed, 1.0f);
-    setCars(awake ? 1 + Expedition::TRAVELERS : 1);
+    // (the train stays as long as it is, unless its cars are the travelers')
+    m_progress.blueprints.setAboard(awake ? (1u << Expedition::TRAVELERS) - 1u : 0u);
+    m_newTraveler = -1;
     if (awake)
         return;
     for (Beacon &beacon : m_beacons)
@@ -495,9 +503,10 @@ void JourneyGame::setCars(int cars)
 {
     if (!m_expedition)
         return;
-    const int most = 1 + Expedition::TRAVELERS;
-    const int riders = (std::min)(most, (std::max)(1, cars)) - 1;
-    m_progress.blueprints.setAboard((1u << riders) - 1u);
+    m_cars = (std::min)(1 + Expedition::TRAVELERS, (std::max)(1, cars));
+    if (!m_travelers)
+        return;
+    m_progress.blueprints.setAboard((1u << (m_cars - 1)) - 1u);
     m_newTraveler = -1;
 }
 
@@ -873,15 +882,13 @@ bool JourneyGame::newSlip()
     return std::exchange(m_newSlip, false);
 }
 
-int JourneyGame::riders() const
-{
-    return m_expedition ? m_progress.blueprints.reunited()
-                        : static_cast<int>(Expedition::TRAVELERS);
-}
-
 int JourneyGame::cars() const
 {
-    return 1 + riders();
+    if (!m_expedition)
+        return 1 + Expedition::TRAVELERS;
+    // (a car for each who gets on; with nobody to get on none ever comes by
+    // itself, whatever the train passes)
+    return m_travelers ? 1 + m_progress.blueprints.reunited() : m_cars;
 }
 
 float JourneyGame::train() const
@@ -1133,8 +1140,8 @@ void JourneyGame::sitDown()
     takeAboard(m_stations[static_cast<size_t>(m_reuniting)]);
 }
 
-// What a stop gives, once: its town, and the blueprint and the car of whoever
-// is from there.
+// What a stop gives, once: its town, and the blueprint of whoever is from there;
+// and their car, if they get on themselves.
 void JourneyGame::takeAboard(const Station &stop)
 {
     if (stop.traveler < 0)
@@ -1144,7 +1151,7 @@ void JourneyGame::takeAboard(const Station &stop)
     }
     if (!m_progress.blueprints.reunite(stop.traveler))
     {
-        if (!m_travelers) // (its car is there: setCars())
+        if (!m_travelers) // (known already: setTowns())
             revive(stop.region);
         return;
     }
@@ -1278,7 +1285,7 @@ void JourneyGame::advance(float seconds)
         if (m_expedition)
             reunite(tick);
         const float target = smooth(kDim, kBright, fabsf(m_speed));
-        const float fades = kFades / (1.0f + 0.5f * static_cast<float>(riders()));
+        const float fades = kFades / (1.0f + 0.5f * static_cast<float>(cars() - 1));
         m_light = towards(m_light, target, tick * (target > m_light ? 0.9f : fades));
         m_pouring = !lit() && m_light > 0.02f && away() < kPour;
         if (m_pouring)
@@ -1316,6 +1323,8 @@ constexpr float kLongAgo = 1.0e3f; // seconds: what began then is long over
 // (its own line too, only while one is off the train)
 constexpr const char *kBody = "body";
 constexpr const char *kFinale = "finale";
+constexpr const char *kCars = "cars";
+constexpr const char *kTaught = "taught";
 } // namespace
 
 namespace
@@ -1384,6 +1393,10 @@ std::string JourneyGame::save() const
         text << kExpedition << ' ' << kExpeditionFormat << '\n'
              << m_era.save() << m_progress.save() << kFinale << ' ' << (m_finaleSeen ? 1 : 0)
              << '\n';
+    if (m_expedition && m_cars > 1)
+        text << kCars << ' ' << m_cars << '\n';
+    if (m_expedition && m_taught >= 0)
+        text << kTaught << ' ' << m_taught << '\n';
     // the map: how many alike, and how bright (0 to 15), again and again
     text << "awake";
     const std::vector<unsigned char> &texels = m_map.texels();
@@ -1459,6 +1472,8 @@ bool JourneyGame::load(const std::string &text)
             m_era.begin(RegionEra::Reclaimed);
             setExpedition(std::move(m_stations), std::move(m_crossings));
         }
+        m_cars = 1;
+        m_taught = -1;
         const RailNetwork::Edge *edge = m_startsOver ? nullptr : m_net.edgeAt(source, u);
         if (edge)
         {
@@ -1556,6 +1571,18 @@ bool JourneyGame::load(const std::string &text)
         {
             int seen = 0;
             m_finaleSeen = (words >> seen) && seen != 0;
+        }
+        else if (m_expedition && what == kCars)
+        {
+            int cars = 0;
+            if (words >> cars)
+                m_cars = (std::min)(1 + Expedition::TRAVELERS, (std::max)(1, cars));
+        }
+        else if (m_expedition && what == kTaught)
+        {
+            int steps = 0;
+            if (words >> steps)
+                m_taught = (std::max)(0, steps);
         }
         else if (m_expedition)
             m_progress.read(line);
