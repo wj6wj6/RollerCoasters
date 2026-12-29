@@ -4,9 +4,10 @@
      Comment:     What is written and marked over the picture of Light the
                   Archipelago: the line of help, the keys, the banner, the
                   captions and small cards of what was found; the meters, the
-                  map and the pocket watch; and in the world the lamps, the
-                  steam, the paraglider, the echoes of the old days and the
-                  lights of a cutscene.
+                  map (with what there is still to find) and the pocket watch;
+                  about building only while one builds; and in the world the
+                  lamps, the steam, the paraglider, the echoes of the old days
+                  and the lights of a cutscene.
 
                   It only reads: JourneyPlay hands it a View of the game each
                   frame, and tells it what there is to say. No window: a check
@@ -55,6 +56,7 @@ class JourneyHud
         Pnt3f eye = Pnt3f(0.0f, 0.0f, 0.0f), forward = Pnt3f(0.0f, 0.0f, 1.0f);
         float height = 480.0f; // of the window, pixels
         float hour = 12.0f;    // as the sky has it
+        float aurora = 0.0f;   // 0 to 1, the northern lights at night
         bool afoot = false;    // not on the train
         float gaze = 0.0f;     // on foot: where they look, radians
         float seat = 0.0f;     // how much of the view is from the train's front
@@ -63,9 +65,9 @@ class JourneyHud
         bool map = false;
 
         // building
-        bool follows = false, planting = false, byRails = false;
+        bool planting = false, byRails = false;
         bool builds = false, chooses = false; // JourneyPlay's
-        bool nowhere = false, tooFar = false, quiet = false;
+        bool nowhere = false;
         int byHand = 0; // pieces laid with a click
         RailNetwork::Spot from, over;
         const char *unfit = nullptr;
@@ -131,7 +133,7 @@ class JourneyHud
     void layOutForks(ui::Gui &gui, const View &v) const;
     void layOutMap(ui::Gui &gui, const View &v) const;
     void layOutParts(ui::Gui &gui, const View &v) const;
-    void layOutCounts(ui::Gui &gui, const View &v) const;
+    void layOutBuilding(ui::Gui &gui, const View &v) const;
     void layOutFoot(ui::Gui &gui, const View &v) const;
     void layOutDrone(ui::Gui &gui, const View &v) const;
     void layOutTrain(ui::Gui &gui, const View &v) const;

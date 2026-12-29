@@ -21,13 +21,11 @@
 
 namespace
 {
-constexpr float kSight = 700.0f;     // how far the crosshair reaches
-constexpr float kFromTrain = 330.0f; // how far ahead the rails end that it builds on
-constexpr float kAnchors = 0.07f;    // how far beside it an anchor may be, as a slope
-constexpr float kRails = 0.05f;      // (0.07: 5 % of the picture's height), and rails
+constexpr float kSight = 700.0f;  // how far the crosshair reaches
+constexpr float kAnchors = 0.07f; // how far beside it an anchor may be, as a slope
+constexpr float kRails = 0.05f;   // (0.07: 5 % of the picture's height), and rails
 constexpr float kRaise = 5.0f, kHighest = 80.0f;
-constexpr float kAhead = 120.0f; // laid from the train when it points at nothing
-constexpr float kHand = 90.0f;   // how far off one on foot sets an anchor
+constexpr float kHand = 90.0f; // how far off one on foot sets an anchor
 constexpr float kNear = 900.0f, kKept = 1050.0f;
 
 bool beside(const RailNetwork::Rails &a, const RailNetwork::Rails &b)
@@ -301,10 +299,6 @@ RailNetwork::Spot JourneyPlay::pointedAt(float seen) const
     float best = 1.0e9f, there = 0.0f;
     for (const RailNetwork::Anchor &anchor : net.anchors())
     {
-        // (from the train its own rails are always in the way)
-        if (!builds() &&
-            (anchor.id == m_game.railsEnd() || m_game.route().find(anchor.id, 0.0f) >= 0.0f))
-            continue;
         const float beside = off(anchor.at, there);
         if (beside < (std::max)(kAnchors, 4.0f / there) && beside < best)
         {
@@ -318,9 +312,7 @@ RailNetwork::Spot JourneyPlay::pointedAt(float seen) const
     for (const RailNetwork::Edge &edge : net.edges())
     {
         const RailNetwork::Rails &rails = *edge.rails;
-        if (awayFrom(rails, m_eye) > kSight ||
-            (!builds() && m_game.route().find(edge.a, 0.0f) >= 0.0f &&
-             m_game.route().find(edge.b, 0.0f) >= 0.0f))
+        if (awayFrom(rails, m_eye) > kSight)
             continue;
         const float start = rails.distanceAt(edge.from);
         for (const RailNetwork::Rails::Sample &sample : rails.samples)
@@ -338,11 +330,11 @@ RailNetwork::Spot JourneyPlay::pointedAt(float seen) const
     return spot;
 }
 
+// Only for who has asked to build (the drone, or F held): whoever rides, walks or
+// looks round sees no rails that are not there.
 void JourneyPlay::aim()
 {
-    if (m_mode == Mode::Look)
-        return;
-    if (m_mode == Mode::Foot && !m_planting)
+    if (!chooses())
     {
         m_points = false;
         m_over = RailNetwork::Spot();
@@ -353,12 +345,7 @@ void JourneyPlay::aim()
     const RailNetwork &net = m_game.net();
     Pnt3f at;
     float seen = sight(at);
-    RailNetwork::Spot from = m_from;
-    if (!builds())
-    {
-        from = RailNetwork::Spot();
-        from.anchor = m_game.railsEnd();
-    }
+    const RailNetwork::Spot from = m_from;
     m_points = seen >= 0.0f;
     if (m_mode == Mode::Foot && (!m_points || seen > kHand))
     {
@@ -392,31 +379,6 @@ void JourneyPlay::aim()
         m_over = over;
         m_plan = RailNetwork::Plan();
         return;
-    }
-    if (!builds() && over.none())
-    {
-        // from the train: when it looks at nothing past where the rails end,
-        // some way on towards where it looks
-        const Pnt3f end = net.at(from).at;
-        const float way = m_heading + m_turn, cx = cosf(way), cz = sinf(way);
-        const float on = (at.x - end.x) * cx + (at.z - end.z) * cz;
-        if (m_follows || !m_points || on < 40.0f)
-        {
-            const bool same = m_aimed == net.version() && m_plan.from == from && m_plan.to.none() &&
-                              fabsf(remainderf(way - m_looked, 6.2831853f)) < 0.012f;
-            m_over = over;
-            m_points = false;
-            if (same || (m_aimed == net.version() && m_time - m_aimedAt < 0.08f))
-                return;
-            m_looked = way;
-            m_aimedAt = m_time;
-            m_aimed = net.version();
-            m_plan =
-                net.planAbout(from, Pnt3f(end.x + kAhead * cx, 0.0f, end.z + kAhead * cz), m_raise);
-            judge();
-            m_target = m_plan.at;
-            return;
-        }
     }
     const float moved =
         fabsf(at.x - m_target.x) + fabsf(at.y - m_target.y) + fabsf(at.z - m_target.z);
@@ -470,12 +432,7 @@ void JourneyPlay::pick()
 
 void JourneyPlay::build()
 {
-    if (tooFar())
-    {
-        m_hud.say("The rails go on from here.  [Tab]  The drone builds elsewhere");
-        return;
-    }
-    if (!builds() || !m_from.none())
+    if (!m_from.none())
     {
         lay();
         return;
@@ -510,8 +467,6 @@ void JourneyPlay::lay()
         JourneySound::ring(JourneySound::Bell::Refused);
         if (!room) // (what else is wrong stands at the crosshair)
             m_hud.say("That is all the rails there are");
-        else if (quiet() && m_plan.why)
-            m_hud.say(m_plan.why);
         return;
     }
     const RailNetwork::Plan plan = m_plan;
@@ -527,9 +482,9 @@ void JourneyPlay::lay()
     railsChanged();
     // on from there; but where it has joined others it is done
     m_from = RailNetwork::Spot();
-    if (builds() && !joins)
+    if (!joins)
         m_from.anchor = end;
-    m_byHand += m_follows ? 0 : 1;
+    ++m_byHand;
     JourneySound::ring(joins ? JourneySound::Bell::Joined : JourneySound::Bell::Laid);
     if (joins)
     {
@@ -561,11 +516,6 @@ void JourneyPlay::takeAway()
         m_planting = false;
         m_from = RailNetwork::Spot();
         m_planted = -1;
-        return;
-    }
-    if (!builds())
-    {
-        again(true);
         return;
     }
     if (m_from.none())
@@ -648,19 +598,6 @@ bool JourneyPlay::nowhereYet() const
     return from && hypotf(m_plan.at.x - from->at.x, m_plan.at.z - from->at.z) < 5.0f;
 }
 
-// From the train rails are laid on from where they end, once that is in sight:
-// before that it only looks around.
-bool JourneyPlay::tooFar() const
-{
-    return !builds() && m_game.route().length() - m_game.distance() > kFromTrain;
-}
-
-// Riding along, nobody wants to hear what cannot be laid there.
-bool JourneyPlay::quiet() const
-{
-    return tooFar() || (!builds() && !m_plan.ok() && !m_game.standing());
-}
-
 void JourneyPlay::paintEdge(EditOverlay::Painter &painter, const RailNetwork::Edge &edge,
                             float wide, ui::Color colour) const
 {
@@ -717,10 +654,10 @@ void JourneyPlay::paintNet(EditOverlay::Painter &painter) const
         if (!chooses())
             continue;
         const float at[3] = {anchor.at.x, anchor.at.y + 0.8f, anchor.at.z};
-        painter.dot(at, (std::max)(7.0f, dotAt(anchor.at, 2.4f)),
-                    EditOverlay::colour(0.0f, 0.0f, 0.0f, 0.55f * fade), true);
-        painter.dot(at, (std::max)(5.0f, dotAt(anchor.at, 1.8f)),
-                    EditOverlay::colour(c[0], c[1], c[2], 0.95f * fade), true);
+        painter.dot(at, (std::max)(5.0f, dotAt(anchor.at, 1.5f)),
+                    EditOverlay::colour(0.0f, 0.0f, 0.0f, 0.45f * fade), true);
+        painter.dot(at, (std::max)(3.5f, dotAt(anchor.at, 1.0f)),
+                    EditOverlay::colour(c[0], c[1], c[2], 0.85f * fade), true);
     }
     if (!chooses())
         return;
@@ -731,107 +668,117 @@ void JourneyPlay::paintNet(EditOverlay::Painter &painter) const
         const RailNetwork::Edge *const edge =
             spot.anchor < 0 ? net.edgeAt(spot.source, spot.u) : nullptr;
         if (edge && whole)
-            paintEdge(painter, *edge, 3.0f, colour);
+            paintEdge(painter, *edge, 1.5f, colour);
         const float p[3] = {at.x, at.y + 0.8f, at.z};
-        painter.dot(p, (std::max)(14.0f, dotAt(at, 4.4f)), colour, true);
-        painter.dot(p, (std::max)(9.0f, dotAt(at, 2.9f)),
+        painter.dot(p, (std::max)(10.0f, dotAt(at, 2.8f)), colour, true);
+        painter.dot(p, (std::max)(7.5f, dotAt(at, 2.1f)),
                     EditOverlay::colour(0.10f, 0.10f, 0.12f, 0.9f), true);
-        painter.dot(p, (std::max)(5.0f, dotAt(at, 1.7f)), colour, true);
+        painter.dot(p, (std::max)(3.0f, dotAt(at, 0.8f)), colour, true);
     };
-    const ui::Color white = EditOverlay::colour(1.0f, 1.0f, 1.0f, 0.95f);
+    const ui::Color white = EditOverlay::colour(1.0f, 1.0f, 1.0f, 0.85f);
     if (!m_over.none() && !(m_over == m_from))
         mark(m_over, white, true);
     if (!m_from.none())
-        mark(m_from, EditOverlay::colour(1.0f, 0.58f, 0.12f, 1.0f), true);
+        mark(m_from, EditOverlay::colour(1.0f, 0.74f, 0.40f, 0.95f), true);
 }
 
-// The rails as they would go: green, amber where the train will be slow up
-// there, red with a ring where it does not work.
+// The rails as they would go, as a draughtsman would draw them: two thin lines
+// and their sleepers, pale, warmer where the train will be slow up there, and red
+// with a ring where it does not work.
 void JourneyPlay::paintGhost(EditOverlay::Painter &painter) const
 {
-    if (m_mode == Mode::Look || (m_mode == Mode::Ride && (m_game.meeting() || !m_game.begun())))
+    if (!chooses())
         return;
+    const auto ring = [&painter](const Pnt3f &at, float round, float wide, ui::Color colour) {
+        constexpr int kSides = 24;
+        for (int i = 0; i < kSides; ++i)
+        {
+            const float a = 6.2831853f * static_cast<float>(i) / kSides;
+            const float c = 6.2831853f * static_cast<float>(i + 1) / kSides;
+            const float from[3] = {at.x + round * cosf(a), at.y, at.z + round * sinf(a)};
+            const float to[3] = {at.x + round * cosf(c), at.y, at.z + round * sinf(c)};
+            painter.line(from, to, wide, colour);
+        }
+    };
+    using Grade = DroneBuilder::Grade;
+    const auto ink = [](Grade grade, float strength) {
+        return grade == Grade::Green   ? EditOverlay::colour(0.84f, 0.92f, 1.0f, strength)
+               : grade == Grade::Amber ? EditOverlay::colour(1.0f, 0.82f, 0.52f, strength)
+                                       : EditOverlay::colour(0.96f, 0.45f, 0.38f, strength);
+    };
+    // where an anchor will stand
+    const auto mark = [&](const Pnt3f &at, Grade grade) {
+        ring(at, 2.4f, 1.0f, ink(grade, 0.75f));
+        const float p[3] = {at.x, at.y, at.z};
+        painter.dot(p, (std::max)(3.5f, dotAt(at, 0.9f)), ink(grade, 0.9f), true);
+    };
     if (m_plan.middle.size() < 2)
     {
         // an anchor by itself
-        if (chooses() && m_from.none() && m_over.none() && m_points)
+        if (m_from.none() && m_over.none() && m_points)
         {
             const float p[3] = {m_target.x, m_target.y, m_target.z};
             const float foot[3] = {m_target.x, m_target.y - m_raise - 5.0f, m_target.z};
-            const float left = m_unfit ? 0.3f : 1.0f; // (red: it cannot stand there)
-            painter.line(foot, p, 2.0f, EditOverlay::colour(1.0f, left, left, 0.5f));
-            painter.dot(p, (std::max)(7.0f, dotAt(m_target, 2.4f)),
-                        EditOverlay::colour(1.0f, left, left, 0.55f), true);
+            const Grade grade = m_unfit ? Grade::Red : Grade::Green; // (it cannot stand there)
+            painter.line(foot, p, 1.0f, ink(grade, 0.4f));
+            mark(m_target, grade);
         }
         return;
     }
-    const bool ok = m_plan.ok();
-    if (nowhereYet() || quiet())
+    if (nowhereYet())
         return;
-    using Grade = DroneBuilder::Grade;
-    float r = 0.0f, g = 0.0f, b = 0.0f;
-    const auto dip = [&](Grade grade) {
-        r = grade == Grade::Green ? 0.35f : 1.0f;
-        g = grade == Grade::Green ? 1.0f : grade == Grade::Amber ? 0.80f : 0.30f;
-        b = grade == Grade::Green ? 0.50f : grade == Grade::Amber ? 0.20f : 0.25f;
-    };
     const std::vector<Pnt3f> &way = m_plan.middle;
     const std::vector<Grade> grades = DroneBuilder::grades(m_plan);
+    constexpr float kHalf = 1.4f, kOver = 0.4f, kSleepers = 5.0f, kPosts = 40.0f; // units
+    float gone = 0.0f;
     for (size_t i = 1; i < way.size(); ++i)
     {
-        dip(grades[i - 1]);
+        const Grade grade = grades[i - 1];
         const Pnt3f &p = way[i - 1], &q = way[i];
         const float dx = q.x - p.x, dz = q.z - p.z;
-        const float across = 1.7f / (std::max)(0.01f, sqrtf(dx * dx + dz * dz));
+        const float across = 1.0f / (std::max)(0.01f, sqrtf(dx * dx + dz * dz));
         const float sx = -dz * across, sz = dx * across;
-        const float corners[4][3] = {{p.x - sx, p.y + 0.4f, p.z - sz},
-                                     {q.x - sx, q.y + 0.4f, q.z - sz},
-                                     {q.x + sx, q.y + 0.4f, q.z + sz},
-                                     {p.x + sx, p.y + 0.4f, p.z + sz}};
-        painter.polygon(corners, 4, EditOverlay::colour(r, g, b, 0.42f));
-        for (float side : {-1.0f, 1.0f})
+        for (const float side : {-kHalf, kHalf})
         {
-            const float from[3] = {p.x + sx * side, p.y + 0.4f, p.z + sz * side};
-            const float to[3] = {q.x + sx * side, q.y + 0.4f, q.z + sz * side};
-            painter.line(from, to, 2.0f, EditOverlay::colour(r, g, b, 0.9f));
+            const float from[3] = {p.x + sx * side, p.y + kOver, p.z + sz * side};
+            const float to[3] = {q.x + sx * side, q.y + kOver, q.z + sz * side};
+            painter.line(from, to, 1.0f, ink(grade, 0.8f));
         }
-        if (i % 4 == 0) // down to the sea, to see how high it is
+        const float before = gone;
+        gone += sqrtf(dx * dx + dz * dz + (q.y - p.y) * (q.y - p.y));
+        if (floorf(gone / kSleepers) > floorf(before / kSleepers))
+        {
+            const float left[3] = {q.x - sx * 2.1f, q.y + kOver, q.z - sz * 2.1f};
+            const float right[3] = {q.x + sx * 2.1f, q.y + kOver, q.z + sz * 2.1f};
+            painter.line(left, right, 1.0f, ink(grade, 0.3f));
+        }
+        if (floorf(gone / kPosts) > floorf(before / kPosts)) // how high it is over the sea
         {
             const float from[3] = {q.x, q.y, q.z};
             const float to[3] = {q.x, (std::min)(q.y, 0.0f), q.z};
-            painter.line(from, to, 1.0f, EditOverlay::colour(r, g, b, 0.35f));
+            painter.line(from, to, 1.0f, ink(grade, 0.22f));
         }
     }
-    dip(DroneBuilder::gradeOf(m_plan));
+    const Grade all = DroneBuilder::gradeOf(m_plan);
     if (m_raise > 0.0f && m_plan.to.none()) // what it is straight above
     {
         const float foot[3] = {m_plan.at.x, m_plan.at.y - m_raise, m_plan.at.z};
         const float head[3] = {m_plan.at.x, m_plan.at.y, m_plan.at.z};
-        painter.line(foot, head, 2.0f, EditOverlay::colour(r, g, b, 0.8f));
+        painter.line(foot, head, 1.0f, ink(all, 0.5f));
     }
     // the anchors there will be: on a long way some between
     for (int i = 1; i <= m_plan.spans; ++i)
     {
-        const size_t at =
-            (way.size() - 1) * static_cast<size_t>(i) / static_cast<size_t>(m_plan.spans);
-        const Pnt3f &p = way[at];
-        const float e[3] = {p.x, p.y + 0.4f, p.z};
-        painter.dot(e, (std::max)(7.0f, dotAt(p, i == m_plan.spans ? 3.2f : 2.2f)),
-                    EditOverlay::colour(r, g, b, 0.95f), true);
+        const Pnt3f &p =
+            way[(way.size() - 1) * static_cast<size_t>(i) / static_cast<size_t>(m_plan.spans)];
+        mark(Pnt3f(p.x, p.y + kOver, p.z), all);
     }
-    if (ok)
+    if (m_plan.ok())
         return;
-    constexpr int kSides = 20;
     const Pnt3f &t = m_plan.trouble;
-    const float round = (std::max)(5.0f, 14.0f * 5.0f / (std::max)(1.0f, view().sizeAt(t, 5.0f)));
-    for (int i = 0; i < kSides; ++i)
-    {
-        const float a = 6.2831853f * static_cast<float>(i) / kSides;
-        const float c = 6.2831853f * static_cast<float>(i + 1) / kSides;
-        const float from[3] = {t.x + round * cosf(a), t.y + 1.0f, t.z + round * sinf(a)};
-        const float to[3] = {t.x + round * cosf(c), t.y + 1.0f, t.z + round * sinf(c)};
-        painter.line(from, to, 3.0f, EditOverlay::colour(1.0f, 0.25f, 0.20f, 0.95f));
-    }
+    ring(Pnt3f(t.x, t.y + 1.0f, t.z),
+         (std::max)(4.0f, 11.0f * 5.0f / (std::max)(1.0f, view().sizeAt(t, 5.0f))), 1.5f,
+         ink(Grade::Red, 0.9f));
 }
 
 // Before a fork an arrow over each way: the one it goes is bright.

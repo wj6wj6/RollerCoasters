@@ -22,7 +22,8 @@ constexpr int kBells = static_cast<int>(JourneySound::Bell::Kinds);
 
 // said by the game, read by the sound's thread
 std::atomic<float> gSpeed{0.0f}, gLight{0.0f}, gSteam{0.0f}, gGrinds{0.0f};
-std::atomic<bool> gLit{false};
+std::atomic<float> gDistance{0.0f}, gPan{0.0f};
+std::atomic<bool> gLit{false}, gRiding{true}, gInside{false};
 std::array<std::atomic<int>, kBells> gRung = {};
 std::atomic<int> gStarts{0}; // journeys begun
 // Where a layer goes, and how fast: one word, so both are read together.
@@ -40,6 +41,10 @@ struct Voice
 {
     double speed = 0.0, light = 0.0, whole = 0.0, rush = 0.0, wind = 0.0, joint = 0.0;
     double steam = 0.0, chuff = 0.0, breath = 0.0, grinds = 0.0, squeal = 0.0;
+    double rumble = 0.0, fire = 0.0, clack = 0.0; // noise with less and less of its hiss
+    // the train as it is heard from where one is: Heard, and its two low passes
+    double loud = 0.0, whistle = 0.0, dull = 0.0, pan = 0.0, rides = 0.0, inside = 0.0;
+    double train = 0.0, blown = 0.0;
     double song = 0.0;                                  // seconds into the tune
     double layered = 0.0;                               // 0 the tune, 1 the layers
     std::array<double, JourneySound::STEMS> stems = {}; // how loud each is
@@ -51,6 +56,32 @@ struct Voice
     std::uint32_t noise = 4711u;
 };
 Voice gVoice;
+
+// What is left of the train that far off: how loud it is, and how much of its
+// hiss still comes through (the step of a one-pole low pass).
+struct Heard
+{
+    double loud, whistle, dull;
+};
+Heard heardFrom(double distance, bool inside)
+{
+    constexpr double kHalf = 28.0, kWhistleHalf = 60.0; // units: a quarter of the power is left
+    constexpr double kFades = 140.0, kGone = 320.0;     // from there on it dies away altogether
+    constexpr double kOpen = 3800.0, kCabin = 2300.0, kFar = 260.0; // Hz
+    const double away = std::max(0.0, distance);
+    const auto falls = [away](double half) { return 1.0 / (1.0 + away * away / (half * half)); };
+    const double t = std::clamp((away - kFades) / (kGone - kFades), 0.0, 1.0);
+    const double left = 1.0 - t * t * (3.0 - 2.0 * t);
+    const double cutoff = kFar + (inside ? kCabin : kOpen) * falls(45.0);
+    return {left * falls(kHalf), left * falls(kWhistleHalf),
+            1.0 - std::exp(-kTurn * cutoff * kEach)};
+}
+
+// The bells that are the train's own: they come from where it is.
+bool byTrain(JourneySound::Bell which)
+{
+    return which == JourneySound::Bell::Rush || which == JourneySound::Bell::Whistle;
+}
 
 double wave(double turns)
 {
@@ -301,7 +332,7 @@ double bell(JourneySound::Bell which, double age)
     case JourneySound::Bell::Rush: // (its hiss is the engine's)
         for (int i = 0; i < 4; ++i)
             out += chime(50 + 12 * (i / 2) + 7 * (i % 2), age - 0.05 * i, 0.5);
-        return 0.13 * out + 0.35 * struck(age, 0.25) * wave(52.0 * age);
+        return 0.07 * out + 0.16 * struck(age, 0.25) * wave(52.0 * age);
     case JourneySound::Bell::Whistle: {
         // three pipes, short and then long, a little lower as they start
         const auto blow = [](double t, double length) {
@@ -317,7 +348,7 @@ double bell(JourneySound::Bell which, double age)
             return loud * all * (1.0 + 0.08 * wave(5.5 * t));
         };
         const auto twice = [&blow](double t) { return blow(t, 0.16) + blow(t - 0.30, 0.75); };
-        return 0.085 * (twice(age) + 0.28 * twice(age - 0.55) + 0.12 * twice(age - 1.15));
+        return 0.040 * (twice(age) + 0.28 * twice(age - 0.55) + 0.12 * twice(age - 1.15));
     }
     case JourneySound::Bell::Echo: {
         // the tune's first two bars, and themselves again off the hills
@@ -353,6 +384,10 @@ void JourneySound::set(const State &state)
     gLit = state.lit;
     gSteam = state.steam;
     gGrinds = state.grinds;
+    gDistance = state.distance;
+    gPan = state.pan;
+    gRiding = state.riding;
+    gInside = state.inside;
 }
 
 void JourneySound::ring(Bell which)
@@ -402,12 +437,23 @@ std::array<float, JourneySound::STEMS> JourneySound::stems()
 void JourneySound::render(double seconds, std::int16_t *output)
 {
     Voice &v = gVoice;
+    const bool inside = gInside;
+    const Heard heard = heardFrom(static_cast<double>(gDistance), inside);
+    const double rides = gRiding ? 1.0 : 0.0, cabin = inside ? 1.0 : 0.0;
+    const double pan = std::clamp(static_cast<double>(gPan), -1.0, 1.0);
     if (const int starts = gStarts; starts != v.starts)
     {
         v = Voice();
         v.starts = starts;
         v.since.fill(-1.0);
         v.at = seconds;
+        // (from where it is at once: it does not come from right here first)
+        v.loud = heard.loud;
+        v.whistle = heard.whistle;
+        v.dull = heard.dull;
+        v.pan = pan;
+        v.rides = rides;
+        v.inside = cabin;
     }
     // (it was muted meanwhile: what rang then is over)
     const bool missed = std::fabs(seconds - v.at) > 0.5;
@@ -443,32 +489,50 @@ void JourneySound::render(double seconds, std::int16_t *output)
             v.stems[s] += std::clamp(aims[s] - v.stems[s], -steps[s], steps[s]);
         v.noise = v.noise * 1664525u + 1013904223u;
         const double hiss = static_cast<double>(v.noise) / 2147483648.0 - 1.0;
-        // the sea's wind, and the air rushing by
+        const auto eases = [](double &now, double to, double rate) {
+            now += (to - now) * rate * kEach;
+        };
+        eases(v.loud, heard.loud, 8.0);
+        eases(v.whistle, heard.whistle, 8.0);
+        eases(v.dull, heard.dull, 8.0);
+        eases(v.pan, pan, 5.0);
+        eases(v.rides, rides, 4.0);
+        eases(v.inside, cabin, 4.0);
+        // the sea's wind: wherever one is
         v.wind += (hiss - v.wind) * 0.015;
-        v.rush += (hiss - v.rush) * (0.03 + 0.004 * std::clamp(v.speed, 0.0, 80.0));
-        const double fast = std::clamp(v.speed / 45.0, 0.0, 1.0);
-        double out = 0.35 * v.wind + 0.30 * fast * fast * v.rush;
+        double out = 0.35 * v.wind;
+        // The train, all of it: the air it rushes through, for whoever rides
+        v.rush += (hiss - v.rush) * (0.02 + 0.0009 * std::clamp(v.speed, 0.0, 80.0));
+        v.rumble += (v.wind - v.rumble) * 0.03;
+        const double fast = std::clamp(v.speed / 60.0, 0.0, 1.0);
+        double train = 0.11 * v.rides * (1.0 - 0.4 * v.inside) * fast * fast * v.rush;
+        // its weight on the rails, warmer from within
+        train += (0.5 + 0.25 * v.inside) * std::clamp(v.speed / 50.0, 0.0, 1.0) * v.rumble;
         // the wheels over the rails' joints, in pairs
         v.joint += v.speed * kEach / 12.0;
         v.joint -= std::floor(v.joint);
         const double pace = std::max(4.0, v.speed) / 12.0;
         const double first = v.joint / pace, second = (v.joint - 0.22) / pace;
-        out += std::min(1.0, v.speed / 12.0) * 0.10 *
-               (struck(first, 0.018) + 0.8 * struck(second, 0.018)) *
-               (hiss * 0.5 + wave(190.0 * (first > 0.0 ? first : 0.0)));
+        v.clack += (hiss - v.clack) * 0.25;
+        train += std::min(1.0, v.speed / 12.0) * 0.045 *
+                 (struck(first, 0.018) + 0.8 * struck(second, 0.018)) *
+                 (v.clack * 0.6 + wave(150.0 * (first > 0.0 ? first : 0.0)));
         // the engine: puffs, closer together the faster it goes, until they
-        // run into one
+        // run into one; standing still only its fire murmurs
         v.steam += (steam - v.steam) * 5.0 * kEach;
         v.breath += (hiss - v.breath) * 0.12;
         v.chuff += std::min(11.0, 1.2 + v.speed / 11.0) * kEach;
         v.chuff -= std::floor(v.chuff);
         const double puff = std::exp(-5.0 * v.chuff) * std::min(1.0, 40.0 * v.chuff);
-        out += v.steam * v.breath * (0.42 * puff + 0.20 * v.steam * v.steam);
+        const double works = v.steam * std::clamp(v.speed / 8.0, 0.0, 1.0);
+        train += works * v.breath * (0.21 * puff + 0.07 * v.steam * v.steam);
+        v.fire += (v.breath - v.fire) * 0.04;
+        train += (0.06 - 0.03 * fast) * (1.0 + 0.35 * wave(0.21 * v.song)) * v.fire;
         // iron on iron
         v.grinds += (grinds - v.grinds) * 12.0 * kEach;
-        v.squeal += (1450.0 + 260.0 * wave(3.1 * v.song) + 500.0 * v.breath) * kEach;
+        v.squeal += (1050.0 + 180.0 * wave(3.1 * v.song) + 300.0 * v.breath) * kEach;
         v.squeal -= std::floor(v.squeal);
-        out += v.grinds * (0.045 * wave(v.squeal) + 0.10 * v.breath);
+        train += v.grinds * (0.014 * wave(v.squeal) + 0.05 * v.breath);
         v.song += kEach;
         if (v.song >= kSong)
             v.song -= kSong;
@@ -487,16 +551,28 @@ void JourneySound::render(double seconds, std::int16_t *output)
             out += rain * (0.035 * (hiss - v.breath) + 0.10 * v.drops * hiss);
             out += 0.25 * v.layered * v.stems[FLUTE] * v.wind; // the sea's breeze
         }
+        double blown = 0.0;
         for (size_t b = 0; b < v.since.size(); ++b)
             if (v.since[b] >= 0.0)
             {
-                out += bell(static_cast<Bell>(b), v.since[b]);
+                (byTrain(static_cast<Bell>(b)) ? blown : out) +=
+                    bell(static_cast<Bell>(b), v.since[b]);
                 v.since[b] += kEach;
                 if (v.since[b] > kLongest)
                     v.since[b] = -1.0;
             }
-        const double level = std::tanh(0.85 * out);
-        output[2 * i] = output[2 * i + 1] = static_cast<std::int16_t>(std::lround(level * 32000.0));
+        // the further off the train, the softer and the duller; and a little to
+        // the side where it is
+        v.train += (train - v.train) * v.dull;
+        v.blown += (blown - v.blown) * v.dull;
+        const double far = v.loud * v.train + v.whistle * v.blown;
+        for (int side = 0; side < 2; ++side)
+        {
+            const double turned = side == 0 ? v.pan : -v.pan; // (away from this ear)
+            const double level =
+                std::tanh(0.85 * (out + far * (1.0 - 0.55 * std::max(0.0, turned))));
+            output[2 * i + side] = static_cast<std::int16_t>(std::lround(level * 32000.0));
+        }
     }
     for (size_t s = 0; s < STEMS; ++s)
         gStems[s] = static_cast<float>(v.stems[s]);
