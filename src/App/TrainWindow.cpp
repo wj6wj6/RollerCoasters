@@ -712,6 +712,8 @@ void TrainWindow::seekShow(double seconds)
     chaseBlend = m_shot == RideShot::Auto ? TourShow::chaseWeight(t)
                                           : (m_shot == RideShot::Chase ? 1.0f : 0.0f);
     CameraView camera = chaseBlend > 0 ? CameraView::Chase : CameraView::Train;
+    if (m_shot == RideShot::Fly)
+        camera = CameraView::Fly;
     if (settings.camera != camera)
         setCamera(camera);
     settings.timeOfDay = TourShow::hour(t);
@@ -745,6 +747,11 @@ void TrainWindow::stopShow()
 {
     if (showClock < 0)
         return;
+    if (m_shot == RideShot::Fly)
+    {
+        trainView->setMouseCaptured(false);
+        trainView->cameras.flyCam.stop();
+    }
     settings = m_beforeShow;
     settings.run = false;
     showClock = -1;
@@ -758,12 +765,21 @@ void TrainWindow::input(const InputEvent &e)
     {
         if (e.type == InputType::KeyDown)
         {
-            if (e.key == Key::Escape)
+            if (keys.matches(KeyBinds::Action::Slot5, e) ||
+                (e.key == Key::Escape && m_shot == RideShot::Fly))
+            {
+                // Hand off the last rendered view without changing the ride clock.
+                m_shot = m_shot == RideShot::Fly ? RideShot::Auto : RideShot::Fly;
+                seekShow(showClock);
+            }
+            else if (e.key == Key::Escape)
                 stopShow();
             else if (keys.matches(KeyBinds::Action::Run, e))
             {
                 if (showClock >= TourShow::duration)
                 {
+                    if (m_shot == RideShot::Fly)
+                        m_shot = RideShot::Auto;
                     seekShow(0);
                     trainView->cameraChanged();
                 }
@@ -780,8 +796,12 @@ void TrainWindow::input(const InputEvent &e)
                              : (chaseBlend < 0.5f ? RideShot::Chase : RideShot::Front);
                 seekShow(showClock);
             }
+            else if (m_shot == RideShot::Fly && !automated)
+                trainView->flyEvent(e);
             damageMe();
         }
+        else if (m_shot == RideShot::Fly && !automated)
+            trainView->flyEvent(e);
         return;
     }
     if (e.type == InputType::None)
@@ -1209,7 +1229,8 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     if (options.tourAt >= 0)
         beginShow(options.tourElapsed ? static_cast<float>(TourShow::advance(0, options.tourAt))
                                       : options.tourAt,
-                  options.director
+                  options.flyPose ? RideShot::Fly
+                  : options.director
                       ? RideShot::Auto
                       : (options.camera == AppControl::Camera::Chase ? RideShot::Chase
                                                                      : RideShot::Front));

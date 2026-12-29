@@ -113,6 +113,8 @@ $Scenarios = @(
     @{ Name = 'show-fracture-opengl-41.56'; Args = @('--tour-at', '41.56', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-fracture-opengl-41.9'; Args = @('--tour-at', '41.9', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-dragon'; Args = @('--tour-at', '41.7', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-fly-opengl'; Args = @('--tour-at', '42.12', '--fly', '148.668,64.115,-269.212,19.8,-29.65', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'show-fly-vulkan'; Args = @('--tour-at', '42.12', '--fly', '148.668,64.115,-269.212,19.8,-29.65', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-return'; Args = @('--tour-at', '43.4', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-coral-opengl'; Args = @('--graphics', 'high', '--tour-at', '64', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-coral-vulkan'; Args = @('--graphics', 'high', '--tour-at', '64', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }

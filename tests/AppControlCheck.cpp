@@ -268,6 +268,10 @@ int main()
     expect(parses({"--tour-at", "81.8", "--camera", "chase"}, options, error) &&
                options.camera == Camera::Chase && options.tourAt == 81.8f,
            "cinematic chase preview");
+    expect(parses({"--tour-at", "41.7", "--fly", "0,100,0,0,0"}, options, error) &&
+               options.camera == Camera::Fly && options.flyPose &&
+               refused({"--tour-at", "41.7", "--director", "--fly", "0,100,0,0,0"}),
+           "tour spectator preview needs an explicit pose without director");
     expect(refused({"--tour-at", "0", "--camera", "world"}) &&
                refused({"--camera", "fly", "--tour-at", "0"}) &&
                refused({"--tour-at", "0", "--camera", "top"}),
