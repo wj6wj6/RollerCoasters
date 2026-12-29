@@ -29,6 +29,7 @@ namespace
 {
 constexpr float kDegrees = 57.2957795f;
 constexpr float kFov = 70.0f;
+constexpr float kCabPitch = -0.10f;
 constexpr float kLookDown = -0.24f; // the driving camera's, radians
 constexpr float kBehind = 27.0f;
 constexpr float kMiddle = 6.0f; // of the train, behind its front
@@ -440,7 +441,7 @@ void JourneyPlay::sendDrone()
 void JourneyPlay::sitBack()
 {
     m_turn = m_lift = 0.0f;
-    m_pitch = m_inside ? -0.10f : kLookDown;
+    m_pitch = m_inside ? kCabPitch : kLookDown;
 }
 
 // Anywhere, by itself; from right where it is.
@@ -1012,10 +1013,15 @@ void JourneyPlay::rideCamera(float seconds, const RailRoute::Place &middle)
         m_forward = along(m_heading + m_turn, asinf(m_forward.y) + tilt);
     // From the train's front: over the engine, tipping with the rails.
     const bool cinematic = m_autoRide && m_autoView;
+    const float previousSeat = m_seat;
     m_seat += ((m_inside ? 1.0f : 0.0f) - m_seat) * eased(seconds, cinematic ? 3.f : 7.f);
     if (m_inside ? m_seat < 0.999f : m_seat > 0.001f)
         m_seat += (m_inside ? 1.0f : -1.0f) * (std::min)(cinematic ? seconds * 0.18f : seconds,
                                                          fabsf((m_inside ? 1.0f : 0.0f) - m_seat));
+    // Move the neutral pitch with the seat, preserving the player's mouse offset.
+    if (cinematic)
+        m_pitch =
+            (std::clamp)(m_pitch + (m_seat - previousSeat) * (kCabPitch - kLookDown), -1.2f, 0.5f);
     if (m_seat > 0.001f)
     {
         const RailRoute::Place seat = m_game.route().place(m_game.distance() - kSeat);
