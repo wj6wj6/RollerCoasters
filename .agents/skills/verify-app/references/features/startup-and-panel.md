@@ -127,7 +127,7 @@
 - 驗證跨幀同步時啟用 Khronos 驗證層、`ROLLERCOASTERS_VULKAN_VALIDATION=1` 和 `VK_LAYER_VALIDATE_SYNC=1`，跑 `smoke -Only light-rt-garden-dlss`。確認 `DLSS active`、沒有 `vkCmdFillBuffer` 的 `WRITE_AFTER_WRITE`，並檢查支架周圍的花與藤蔓隨風搖動時沒有局部黑斑。
 
 - Windows x64、RTX、NGX、Vulkan 與 Shader 的組合下，進入世界，Esc → Video Settings → DLSS & Scaling 第一排左側選 DLSS。右邊確認輸入、輸出尺寸。依序選 Quality、DLAA、Off，切相機、縮放視窗、換世界。關閉時應回復先前的 Render Scale。
-- `smoke -Only dlss` 的 `dlss-settings` 看選單，`dlss-quality` 與 `dlss-dlaa` 看同一段軌道，`dlss-invalid` 要結束碼 2 且沒有截圖。檢查成功日誌有 `DLSS active`。沒有 SDK 或相容硬體時應顯示退回狀態，畫面正常仍不代表有啟用。
+- `smoke -Only dlss` 的 `dlss-settings` 看選單，`dlss-quality` 與 `dlss-dlaa` 看同一段軌道，`dlss-invalid` 要結束碼 2 且沒有截圖。檢查成功日誌有 `DLSS active`。選單右欄應分別說明原因：沒有 SDK 的建置是 `Built without NGX SDK`，拿掉執行檔旁的 DLL 是 `nvngx_dlss.dll missing`，顯卡或驅動不支援是 `Needs RTX + driver`。改到 SDK 的尋找方式時，在沒有 `out/ngx` 的 git worktree 重新設定 CMake，確認仍找到主要 checkout 的 SDK。退回時畫面正常仍不代表有啟用。
 
 ## Frame Generation
 

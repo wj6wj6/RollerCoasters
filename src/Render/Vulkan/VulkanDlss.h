@@ -12,6 +12,8 @@ class VulkanDlss
     static bool extensions(VkInstance instance, VkPhysicalDevice gpu,
                            std::vector<const char *> &names,
                            const std::function<bool(const char *)> &offered);
+    // What this copy of the program lacks for DLSS on any card, or nullptr.
+    static const char *missing();
     VulkanDlss();
     ~VulkanDlss();
     void stop();

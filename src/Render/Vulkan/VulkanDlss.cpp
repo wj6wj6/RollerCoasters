@@ -60,6 +60,14 @@ std::string reason(const char *step, NVSDK_NGX_Result result)
 }
 } // namespace
 
+const char *VulkanDlss::missing()
+{
+    // NGX loads it from the exe's folder, which main() made the current one.
+    std::error_code error;
+    return std::filesystem::is_regular_file("nvngx_dlss.dll", error) ? nullptr
+                                                                     : "nvngx_dlss.dll missing";
+}
+
 bool VulkanDlss::extensions(VkInstance instance, VkPhysicalDevice gpu,
                             std::vector<const char *> &names,
                             const std::function<bool(const char *)> &offered)
@@ -248,7 +256,10 @@ bool VulkanDlss::ready(VulkanRenderer &renderer, int mode, VkExtent2D window)
     m_mode = mode;
     m_window = window;
     if (!renderer.dlssCapable())
-        return fallback("Needs RTX + NGX");
+    {
+        const char *lacks = missing();
+        return fallback(lacks ? lacks : "Needs RTX + driver");
+    }
     if (mode == motionOnly)
     {
         // Standalone Frame Generation at the user's chosen Render Scale.
@@ -500,6 +511,10 @@ VkImageView VulkanDlss::evaluate(VkCommandBuffer cmd, int frame, const Image &co
 struct VulkanDlss::State
 {
 };
+const char *VulkanDlss::missing()
+{
+    return "Built without NGX SDK";
+}
 bool VulkanDlss::extensions(VkInstance, VkPhysicalDevice, std::vector<const char *> &,
                             const std::function<bool(const char *)> &)
 {
@@ -512,7 +527,7 @@ bool VulkanDlss::ready(VulkanRenderer &, int mode, VkExtent2D)
         stop();
         m_mode = mode;
         if (mode)
-            fallback("SDK not built");
+            fallback(missing());
     }
     return false;
 }

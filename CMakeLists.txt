@@ -326,12 +326,59 @@ if(ROLLERCOASTERS_BUILD_TESTS)
         PASS_REGULAR_EXPRESSION "RollerCoasters ${PROJECT_VERSION}" LABELS smoke)
 endif()
 
-# NVIDIA's optional native NGX SDK. Keep the SDK out of source control.
+# NVIDIA's SDKs are optional and stay out of source control, so a new git
+# worktree has none of its own. Look in the cache variable, the environment
+# variable of the same name, this checkout, then the worktree's main checkout.
+# An empty cache variable turns the SDK off. The further arguments are files
+# the build needs: a half-copied SDK is passed over.
+function(find_nvidia_sdk result variable folder)
+    set(${result} "" PARENT_SCOPE)
+    if("${${variable}}" STREQUAL "")
+        message(STATUS "${variable} is empty: building without it")
+        return()
+    endif()
+    set(roots "${${variable}}" "$ENV{${variable}}" "${PROJECT_SOURCE_DIR}/out/${folder}")
+    # A linked worktree's .git is a file: "gitdir: <main>/.git/worktrees/<name>"
+    if(EXISTS "${PROJECT_SOURCE_DIR}/.git" AND NOT IS_DIRECTORY "${PROJECT_SOURCE_DIR}/.git")
+        file(READ "${PROJECT_SOURCE_DIR}/.git" link)
+        if(link MATCHES "gitdir: ([^\r\n]+)/\\.git/worktrees/")
+            get_filename_component(main "${CMAKE_MATCH_1}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
+            list(APPEND roots "${main}/out/${folder}")
+        endif()
+    endif()
+    list(REMOVE_ITEM roots "")
+    list(REMOVE_DUPLICATES roots)
+    foreach(root IN LISTS roots)
+        file(TO_CMAKE_PATH "${root}" root)
+        set(complete ON)
+        foreach(file IN LISTS ARGN)
+            if(NOT EXISTS "${root}/${file}")
+                set(complete OFF)
+            endif()
+        endforeach()
+        if(complete)
+            message(STATUS "${variable}: using ${root}")
+            set(${result} "${root}" PARENT_SCOPE)
+            return()
+        endif()
+    endforeach()
+    list(JOIN roots "\n  " searched)
+    message(WARNING "No complete SDK for ${variable}: the game is built without what it "
+        "provides (ngx: DLSS, sl: Frame Generation). See docs/operations.md. Searched:\n  ${searched}")
+endfunction()
+
 set(ROLLERCOASTERS_NGX_DIR "${PROJECT_SOURCE_DIR}/out/ngx" CACHE PATH "Root of NVIDIA/DLSS")
-if(WIN32 AND EXISTS "${ROLLERCOASTERS_NGX_DIR}/include/nvsdk_ngx_helpers_vk.h")
-    set(ngx_lib "${ROLLERCOASTERS_NGX_DIR}/lib/Windows_x86_64")
+if(WIN32)
+    find_nvidia_sdk(ngx_dir ROLLERCOASTERS_NGX_DIR ngx
+        include/nvsdk_ngx_helpers_vk.h
+        lib/Windows_x86_64/x64/nvsdk_ngx_d.lib
+        lib/Windows_x86_64/x64/nvsdk_ngx_d_dbg.lib
+        lib/Windows_x86_64/rel/nvngx_dlss.dll)
+endif()
+if(ngx_dir)
+    set(ngx_lib "${ngx_dir}/lib/Windows_x86_64")
     set(ngx_dll "${ngx_lib}/rel/nvngx_dlss.dll")
-    target_include_directories(RollerCoastersCore SYSTEM PRIVATE "${ROLLERCOASTERS_NGX_DIR}/include")
+    target_include_directories(RollerCoastersCore SYSTEM PRIVATE "${ngx_dir}/include")
     set_source_files_properties(src/Render/Vulkan/VulkanDlss.cpp PROPERTIES COMPILE_DEFINITIONS ROLLERCOASTERS_NGX)
     target_link_libraries(RollerCoastersCore PRIVATE
         debug "${ngx_lib}/x64/nvsdk_ngx_d_dbg.lib" optimized "${ngx_lib}/x64/nvsdk_ngx_d.lib")
@@ -339,14 +386,17 @@ if(WIN32 AND EXISTS "${ROLLERCOASTERS_NGX_DIR}/include/nvsdk_ngx_helpers_vk.h")
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${ngx_dll}" "$<TARGET_FILE_DIR:RollerCoasters>"
         VERBATIM)
     install(FILES "${ngx_dll}" DESTINATION .)
-    install(FILES "${ROLLERCOASTERS_NGX_DIR}/LICENSE.txt" DESTINATION . RENAME NVIDIA-RTX-LICENSE.txt)
+    install(FILES "${ngx_dir}/LICENSE.txt" DESTINATION . RENAME NVIDIA-RTX-LICENSE.txt)
 
     # Optional, dynamically loaded only on request. Ship signed production plugins only.
     set(ROLLERCOASTERS_SL_DIR "${PROJECT_SOURCE_DIR}/out/sl" CACHE PATH "Streamline SDK 2.14.16")
-    if(EXISTS "${ROLLERCOASTERS_SL_DIR}/include/sl_dlss_g.h")
+    find_nvidia_sdk(sl_dir ROLLERCOASTERS_SL_DIR sl
+        include/sl_dlss_g.h
+        bin/x64/sl.interposer.dll)
+    if(sl_dir)
         set_source_files_properties(src/Render/Vulkan/VulkanFrameGeneration.cpp PROPERTIES
             COMPILE_DEFINITIONS ROLLERCOASTERS_STREAMLINE)
-        target_include_directories(RollerCoastersCore SYSTEM PRIVATE "${ROLLERCOASTERS_SL_DIR}/include")
+        target_include_directories(RollerCoastersCore SYSTEM PRIVATE "${sl_dir}/include")
         # Private explicit layer, used only by the game's Streamline swapchain.
         add_library(RollerCoastersFgSync MODULE src/Render/Vulkan/FgSync.cpp)
         target_link_libraries(RollerCoastersFgSync PRIVATE project_options volk)
@@ -359,7 +409,7 @@ if(WIN32 AND EXISTS "${ROLLERCOASTERS_NGX_DIR}/include/nvsdk_ngx_helpers_vk.h")
         file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/fgsync/FgSync.json" INPUT "${fg_manifest}")
         install(TARGETS RollerCoastersFgSync DESTINATION fgsync)
         install(FILES "${fg_manifest}" DESTINATION fgsync)
-        set(sl_bin "${ROLLERCOASTERS_SL_DIR}/bin/x64")
+        set(sl_bin "${sl_dir}/bin/x64")
         set(sl_files sl.interposer.dll sl.common.dll sl.dlss_g.dll sl.reflex.dll sl.pcl.dll
             nvngx_dlssg.dll NvLowLatencyVk.dll reflex.license.txt nvngx_dlss.license.txt)
         list(TRANSFORM sl_files PREPEND "${sl_bin}/")
@@ -367,8 +417,8 @@ if(WIN32 AND EXISTS "${ROLLERCOASTERS_NGX_DIR}/include/nvsdk_ngx_helpers_vk.h")
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${sl_files} "$<TARGET_FILE_DIR:RollerCoasters>"
             VERBATIM)
         install(FILES ${sl_files} DESTINATION .)
-        install(FILES "${ROLLERCOASTERS_SL_DIR}/license.txt" DESTINATION . RENAME Streamline-license.txt)
-        install(FILES "${ROLLERCOASTERS_SL_DIR}/3rd-party-licenses.md" DESTINATION . RENAME Streamline-third-party.md)
+        install(FILES "${sl_dir}/license.txt" DESTINATION . RENAME Streamline-license.txt)
+        install(FILES "${sl_dir}/3rd-party-licenses.md" DESTINATION . RENAME Streamline-third-party.md)
     endif()
 endif()
 
