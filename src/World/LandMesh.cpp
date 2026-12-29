@@ -247,9 +247,9 @@ void addBambooStalk(bool top, bool leafy, float cx, float y0, float cz, unsigned
 }
 } // namespace
 
-void addGlassFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
+void addGlassFaces(const Grid &g, int bx, int j, int bz, Batches &batches, int texture)
 {
-    std::vector<Vertex> &out = batches[static_cast<size_t>(LandTextures::WINDOW)];
+    std::vector<Vertex> &out = batches[static_cast<size_t>(texture)];
     for (const Face &f : kFaces)
     {
         const int ox = bx + f.normal[0], oy = j + f.normal[1], oz = bz + f.normal[2];

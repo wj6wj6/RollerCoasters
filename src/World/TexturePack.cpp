@@ -184,6 +184,7 @@ const Source kSources[] = {
     {T::GOLD_BLOCK, "gold_block", "gold_block", NONE},
     {T::IRON_BLOCK, "iron_block", "iron_block", NONE},
     {T::DIAMOND_BLOCK, "diamond_block", "diamond_block", NONE},
+    {T::SEA_GLASS, "sea_glass", "glass", NONE},
 };
 static_assert(sizeof(kSources) / sizeof(kSources[0]) == LandTextures::TEXTURE_COUNT,
               "every island texture needs a row");
@@ -229,7 +230,7 @@ bool isPlant(int texture)
     return (texture >= T::TALL_GRASS && texture <= T::VINES) || texture == T::LANTERN_SMALL ||
            texture == T::CHAIN || texture == T::LILY_PAD || texture == T::SUGAR_CANE ||
            texture == T::TRAPDOOR || texture == T::FLOWER_POT || texture == T::DOOR ||
-           texture == T::DOOR_TOP;
+           texture == T::DOOR_TOP || texture == T::SEA_GLASS;
 }
 
 bool isLeaves(int texture)

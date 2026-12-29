@@ -118,6 +118,7 @@ enum Texture
     GOLD_BLOCK,
     IRON_BLOCK,
     DIAMOND_BLOCK,
+    SEA_GLASS, // iron bars with nothing between: the tunnel on the sea bed
     TEXTURE_COUNT
 };
 

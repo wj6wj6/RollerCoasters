@@ -989,7 +989,13 @@ BlockMesh::PackedChunk Land3D::mesh(int cx, int cz) const
                         addLilyPad(g, bx, j, bz, plants);
                 }
                 else if (b == WINDOW)
-                    addGlassFaces(g, bx, j, bz, glass);
+                {
+                    // (blended, it would hide the water behind it: SEA_GLASS)
+                    if (centerOf(j) < 0.0f)
+                        addGlassFaces(g, bx, j, bz, plants, LandTextures::SEA_GLASS);
+                    else
+                        addGlassFaces(g, bx, j, bz, glass);
+                }
                 else if (b == LAVA)
                     addLavaFaces(g, bx, j, bz, solids);
                 else if (b == DOOR)

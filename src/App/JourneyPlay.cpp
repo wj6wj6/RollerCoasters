@@ -605,7 +605,8 @@ void JourneyPlay::moveCamera(float seconds)
                     up = (std::min)(up, (std::max)(0.0f, d - 1.8f));
                     break;
                 }
-        m_eye.y = (std::max)(m_eye.y + up, 1.0f);
+        // (over the waves, but down with the train where its tube goes under)
+        m_eye.y = (std::max)(m_eye.y + up, (std::min)(1.0f, middle.at.y + 3.0f));
         m_forward = Pnt3f(over.x - m_eye.x, over.y - m_eye.y, over.z - m_eye.z);
         m_forward.normalize();
         if (tilt > 0.0f)
@@ -1168,8 +1169,14 @@ void JourneyPlay::layOutMarks(ui::Gui &gui) const
         if (!eye.toScreen(p, px, py) || !eye.inWindow(px, py))
             return false;
         x = static_cast<int>(px / scale);
-        y = (std::max)(62, static_cast<int>(py / scale)); // (under the line of help)
-        return true;
+        // (under the line of help and the great lamp's meter, and not where the
+        // banner stands)
+        const int aside = abs(x - gui.width() / 2);
+        const bool meter = aside < 90 && m_game.landmark() > 0.0f && !m_game.lit();
+        y = (std::max)(meter ? 86 : 62, static_cast<int>(py / scale));
+        const int banner = gui.height() / 4;
+        return !(m_time - m_titleAt < kBannerSeconds && aside < 110 && y > banner - 16 &&
+                 y < banner + 64);
     };
     int x = 0, y = 0;
     char text[96];
