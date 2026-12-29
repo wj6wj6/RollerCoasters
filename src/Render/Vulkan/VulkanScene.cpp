@@ -1107,7 +1107,13 @@ std::vector<VulkanRenderer::Overlay *> VulkanScene::frame(const Frame &given,
     }
     m_ripples.clear(); // (not kept for when the sea is shown again)
     if (m_sun.on())
-        m_sun.set(sunFrame(in, riding, m_sea), in.eye);
+    {
+        LightingFrame light = sunFrame(in, riding, m_sea);
+        if (m_isles && m_sea)
+            SeaPlan::setTunnel(light, in.eye,
+                               (m_isles->bridgeBreaks() & Archipelago::kOvergrown) != 0);
+        m_sun.set(light, in.eye);
+    }
     if (m_post)
         m_seaPiece.set(in.projection, in.view, OceanWorld::waterLevel(), in.seconds);
     if (m_seaFloor.uploaded())

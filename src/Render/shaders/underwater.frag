@@ -4,6 +4,8 @@
 // SeaParityCheck --write-shaders and scripts/check.ps1 -Stage shaders.
 layout(set = 0, binding = 0, std140) uniform SeaData
 {
+    vec4 uTunnel[66];
+    int uDryEye;
     mat4 uInvViewProj;
     vec3 uCamPos;
     vec3 uShallowColor;
@@ -450,6 +452,53 @@ vec3 openWater(vec3 v, vec3 lightDir, vec3 lightColor, vec3 shallow, vec3 deep)
     return c + lightColor * glow;
 }
 
+bool inTunnel(vec3 p)
+{
+    vec4 bounds = uTunnel[0];
+    if (bounds.x == 0.0)
+        return false;
+    vec4 first = uTunnel[2];
+    float index = (p.x + p.z - first.x - first.z) * bounds.x;
+    if (index < -1.0 || index > 64.0)
+        return false;
+    int i = int(clamp(index, 0.0, 62.0)) + 2;
+    vec4 a = uTunnel[i], axis = uTunnel[i + 1] - a;
+    float t = dot(p.xz - a.xz, axis.xz) / dot(axis.xz, axis.xz);
+    vec4 rail = a + axis * t;
+    if (rail.w < bounds.z || rail.w > bounds.w)
+        return false;
+    vec2 offset = p.xz - rail.xz;
+    float side2 = dot(offset, offset);
+    vec4 shape = uTunnel[1];
+    float up = p.y - rail.y;
+    if (up < -4.5)
+        return false;
+    float h = up - shape.x;
+    if (side2 + h * h <= shape.y * shape.y)
+        return true;
+    // Half cylinder over the station platforms.
+    h = up + 2.5;
+    return abs(p.x - bounds.y) <= shape.z + 1.25 &&
+           side2 + h * h <= (shape.w + 2.5) * (shape.w + 2.5);
+}
+
+float dryPath(vec3 eye, vec3 dir, float distanceToHit)
+{
+    if (uDryEye == 0)
+        return 0.0;
+    if (inTunnel(eye + dir * distanceToHit))
+        return distanceToHit;
+    float lo = 0.0, hi = min(distanceToHit, 320.0);
+    for (int i = 0; i < 8; ++i) {
+        float mid = (lo + hi) * 0.5;
+        if (inTunnel(eye + dir * mid))
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return (lo + hi) * 0.5;
+}
+
 
 void main()
 {
@@ -464,6 +513,12 @@ void main()
     float wdist = dist;
     if (V.y > 0.0001)
         wdist = min(dist, (uWaterLevel - uCamPos.y) / V.y);
+    wdist -= dryPath(uCamPos, V, wdist);
+    // Do not let the half-resolution shaft blur bleed across a rib.
+    if (wdist <= 0.0) {
+        glFragColor = vec4(col, 1.0);
+        return;
+    }
     vec3 T = exp(-kFogExtinction * wdist);
     // the sunlight the water round the camera scatters has come down
     // through the water above it

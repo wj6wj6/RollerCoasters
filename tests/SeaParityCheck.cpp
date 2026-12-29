@@ -53,6 +53,7 @@
 #include "RenderPlan.h"
 #include "PostEffects.h"
 #include "SeaCreatures.h"
+#include "GlProgram.h"
 #include "SeaGlsl.h"
 #include "SunGlsl.h"
 #include "SeaPlan.h"
@@ -579,6 +580,80 @@ class Scene : public SceneCallbacks
     AdvancedLighting &m_lighting;
 };
 
+// Exercise the actual shared GLSL in the compatibility context. A pixel
+// reports the surface cut, the length of a short ray in air and that of
+// a longer one through the side window. Use the production fog setter.
+void checkGlassTunnel()
+{
+    const char *source[] = {"#version 120\n", SeaGlsl::kTunnelUniform, SeaGlsl::kTunnel,
+                            SeaGlsl::kDryPath, R"GLSL(
+uniform vec3 uCamPos;
+void main()
+{
+    vec3 dir = vec3(1.0, 0.0, 0.0);
+    gl_FragColor = vec4(inTunnel(uCamPos) ? 1.0 : 0.0,
+                        dryPath(uCamPos, dir, 3.0) / 3.0,
+                        dryPath(uCamPos, dir, 40.0) / 40.0, 1.0);
+}
+)GLSL"};
+    const GLuint shader = glCreateShader(GL_FRAGMENT_SHADER);
+    glShaderSource(shader, 5, source, nullptr);
+    glCompileShader(shader);
+    const GLuint id = glCreateProgram();
+    glAttachShader(id, shader);
+    glLinkProgram(id);
+    glDeleteShader(shader);
+    GLint linked = GL_FALSE;
+    glGetProgramiv(id, GL_LINK_STATUS, &linked);
+    expect(linked == GL_TRUE, "the dry tunnel probe links");
+    if (linked)
+    {
+        GlProgram program;
+        program.set(id);
+        program.use();
+        glViewport(0, 0, 1, 1);
+        const auto probe = [&](float x, float y, float z, bool ruined, bool dry) {
+            SeaUniforms::Frame frame;
+            identity(frame.projection);
+            identity(frame.view);
+            frame.invView[12] = x;
+            frame.invView[13] = y;
+            frame.invView[14] = z;
+            frame.waterLevel = -1;
+            frame.underwater = true;
+            LightingFrame light;
+            SeaPlan::setTunnel(light, frame.eye(), ruined);
+            frame.tunnel = light.tunnel;
+            frame.dryEye = light.dryEye;
+            SeaUniforms::fog(program, frame);
+            glBegin(GL_TRIANGLES);
+            glVertex2f(-1, -1);
+            glVertex2f(3, -1);
+            glVertex2f(-1, 3);
+            glEnd();
+            unsigned char pixel[4] = {};
+            glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+            return frame.dryEye == dry && (pixel[0] > 250) == dry &&
+                           (dry ? pixel[1] > 250 && frame.underwaterGrade() == 0
+                                : pixel[1] == 0 && pixel[2] == 0)
+                       ? static_cast<int>(pixel[2])
+                       : -1;
+        };
+        const int through = probe(-2010, -5, 540, false, true);
+        expect(through > 45 && through < 85,
+               "only the first ten of forty units through glass are dry");
+        expect(probe(-2010, -1, 510, false, true) > 0,
+               "the sea is clipped inside the intact mouth");
+        expect(probe(-2010, -1, 510, true, false) == 0, "no cut at a missing mouth in the ruins");
+        expect(probe(-1657, -88, 1344, true, true) > 0, "the dry hall extends beyond the tube");
+        expect(probe(-1657, -88, 1365, true, false) == 0,
+               "outside the hall a dive keeps the full water path");
+        glUseProgram(0);
+        glViewport(0, 0, kWidth, kHeight);
+    }
+    glDeleteProgram(id);
+}
+
 // OpenGL: TrainView's Lighting, Water, Bloom and SSAO on (Water off in the last shot).
 bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &chunks,
                 const std::shared_ptr<const TexturePack::Pack> &pack,
@@ -589,6 +664,7 @@ bool drawOpenGL(const CTrack &track, const std::vector<LandWorld::PackedChunk> &
     GLFWwindow *window = openGlWindow("SeaParityCheck OpenGL", kWidth, kHeight, error);
     if (!window)
         return false;
+    checkGlassTunnel();
     if (const GLubyte *name = glGetString(GL_RENDERER))
         renderer = reinterpret_cast<const char *>(name);
     bool ok = true;
@@ -1424,8 +1500,8 @@ void checkLayout()
         SeaGlsl::Program::Ssao,       SeaGlsl::Program::AoApply,   SeaGlsl::Program::Wet,
         SeaGlsl::Program::Materials};
     // the blocks' sizes as the shaders have them
-    const uint32_t sizes[] = {176, 880, 288, 32, 336, 80, 144, 176,
-                              16,  16,  96,  16, 144, 16, 368, 304};
+    const uint32_t sizes[] = {176, 1936, 288, 32, 1408, 80, 1216, 176,
+                              16,  16,   96,  16, 144,  16, 368,  304};
     static_assert(sizeof(sizes) / sizeof(sizes[0]) == sizeof(programs) / sizeof(programs[0]),
                   "a size for each program");
     bool vec3ThenFloat = false, array = false;

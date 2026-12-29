@@ -586,6 +586,9 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     // This frame in flight's uniform buffer: its fence was waited for.
     const SunLight::Plan &p = m_plan;
     SunData data{};
+    // Keep the original lighting when diving outside the tube.
+    if (m_input.tunnel && (!m_input.cameraUnderwater || m_input.dryEye))
+        data.tunnel = *m_input.tunnel;
     std::memcpy(data.fineMatrix, p.fine.matrix, sizeof(data.fineMatrix));
     std::memcpy(data.farMatrix, p.coarse.matrix, sizeof(data.farMatrix));
     copy3(p.sky.lightDir, data.lightDirection, m_input.waterLevel);

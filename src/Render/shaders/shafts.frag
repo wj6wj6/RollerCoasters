@@ -4,6 +4,8 @@
 // SeaParityCheck --write-shaders and scripts/check.ps1 -Stage shaders.
 layout(set = 0, binding = 0, std140) uniform SeaData
 {
+    vec4 uTunnel[66];
+    int uDryEye;
     vec2 uMapCenter;
     float uMapSize;
     mat4 uLightMatrix;
@@ -493,6 +495,53 @@ vec3 openWater(vec3 v, vec3 lightDir, vec3 lightColor, vec3 shallow, vec3 deep)
     return c + lightColor * glow;
 }
 
+bool inTunnel(vec3 p)
+{
+    vec4 bounds = uTunnel[0];
+    if (bounds.x == 0.0)
+        return false;
+    vec4 first = uTunnel[2];
+    float index = (p.x + p.z - first.x - first.z) * bounds.x;
+    if (index < -1.0 || index > 64.0)
+        return false;
+    int i = int(clamp(index, 0.0, 62.0)) + 2;
+    vec4 a = uTunnel[i], axis = uTunnel[i + 1] - a;
+    float t = dot(p.xz - a.xz, axis.xz) / dot(axis.xz, axis.xz);
+    vec4 rail = a + axis * t;
+    if (rail.w < bounds.z || rail.w > bounds.w)
+        return false;
+    vec2 offset = p.xz - rail.xz;
+    float side2 = dot(offset, offset);
+    vec4 shape = uTunnel[1];
+    float up = p.y - rail.y;
+    if (up < -4.5)
+        return false;
+    float h = up - shape.x;
+    if (side2 + h * h <= shape.y * shape.y)
+        return true;
+    // Half cylinder over the station platforms.
+    h = up + 2.5;
+    return abs(p.x - bounds.y) <= shape.z + 1.25 &&
+           side2 + h * h <= (shape.w + 2.5) * (shape.w + 2.5);
+}
+
+float dryPath(vec3 eye, vec3 dir, float distanceToHit)
+{
+    if (uDryEye == 0)
+        return 0.0;
+    if (inTunnel(eye + dir * distanceToHit))
+        return distanceToHit;
+    float lo = 0.0, hi = min(distanceToHit, 320.0);
+    for (int i = 0; i < 8; ++i) {
+        float mid = (lo + hi) * 0.5;
+        if (inTunnel(eye + dir * mid))
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return (lo + hi) * 0.5;
+}
+
 
 float sunAt(vec3 p)
 {
@@ -555,7 +604,12 @@ void main()
     const int kMaxSteps = 40;
     // (no clamp(): GLSL 1.20 has none for int, and AMD's compiler says so)
     int steps = uSteps < 1 ? 1 : (uSteps > kMaxSteps ? kMaxSteps : uSteps);
-    float maxDist = min(wdist, 145.0);
+    float air = dryPath(uCamPos, V, wdist);
+    float maxDist = min(wdist - air, 145.0);
+    if (maxDist <= 0.0) {
+        glFragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
     // Interleaved gradient noise: a fixed, even dither that hides banding.
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec3 shafts = vec3(0.0);
@@ -566,7 +620,7 @@ void main()
         float u = (float(i) + jitter) / float(steps);
         float t = maxDist * mix(u, u * u, 0.55);
         float dt = maxDist * mix(1.0, 2.0 * u, 0.55) / float(steps);
-        vec3 p = uCamPos + V * t;
+        vec3 p = uCamPos + V * (t + air);
         float depth = uWaterLevel - p.y;
         if (depth < 0.0)
             break;

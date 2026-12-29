@@ -1020,6 +1020,8 @@ void VulkanSea::fillUniforms(int frame)
     scene.coast[1] = m_coastArea.z;
     scene.coast[2] = m_coastArea.span;
     scene.coast[3] = 1.0f / static_cast<float>(m_coastArea.size);
+    scene.tunnel = m_sun->frame().tunnel;
+    scene.dryEye = m_sun->frame().dryEye;
     scene.wake = m_wake;
     scene.era = m_era;
     // the reflection's sky, the scene's
@@ -1298,7 +1300,9 @@ bool VulkanSea::prepare(VkCommandBuffer commands, int frame)
     if (m_sample == 0) // (Path Tracing finds the corners' dark by itself)
         drawAmbientOcclusion(commands, frame);
     drawWetGround(commands, frame);
-    if (m_underwater)
+    // Keep the underwater passes: the cutouts in RealmLand's SEA_GLASS
+    // leave the depth of what is visible through them for fog and shafts.
+    if (m_underwater && !m_sun->frame().dryEye)
         drawParticlesOver(commands, frame);
 
     // 3. its colour and depth copied for the sea to look through

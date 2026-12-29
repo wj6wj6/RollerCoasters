@@ -18,6 +18,11 @@
 
 #include <cstdint>
 
+namespace SeaPlan
+{
+struct Tunnel;
+}
+
 namespace Materials
 {
 class Table;
@@ -37,6 +42,10 @@ struct LightingFrame
     // Below this height things are under water: caustics, blue light.
     float waterLevel = -1e9f;
     bool cameraUnderwater = false; // fog is then drawn by PostEffects
+
+    // A dry camera below sea level still sees water through the glass.
+    const SeaPlan::Tunnel *tunnel = nullptr;
+    bool dryEye = false;
 
     // Special materials (Materials.h): null lights every surface as before.
     const Materials::Table *materials = nullptr;

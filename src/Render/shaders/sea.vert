@@ -20,6 +20,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     int uIsland;
     mat4 uProj;
     mat4 uInvProj;
+    vec4 uTunnel[66];
     float uNight;
     vec3 uGuidePos;
     vec3 uGuideColor;

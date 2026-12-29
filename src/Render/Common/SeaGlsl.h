@@ -28,6 +28,10 @@
 
 namespace SeaGlsl
 {
+// The Sunken Line's glass, shared with the sun's fragment shader.
+extern const char *const kTunnelUniform;
+extern const char *const kTunnel;
+extern const char *const kDryPath;
 // A full screen quad (two triangles in clip space) and its vUv.
 extern const char *const kQuadVertex;
 // hash2, hash3, noise and fbm: pasted in front of the shaders that use them.

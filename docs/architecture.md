@@ -104,6 +104,9 @@ flowchart LR
     Journey -->|挖開與放回軌道的淨空、時代與斷橋的遮罩| Isles
     Isles --> Land
     VkScene -->|選鏡頭附近的小塊| Isles
+    Isles -->|斷橋狀態、RealmRails 取樣與 keepsSeaOut| SeaPlan
+    SeaPlan -->|玻璃隧道及大廳的範圍、鏡頭是否在裡面| VkSun
+    VkSun -->|同一幀的乾燥範圍交給海面、光柱與霧| VkSea
     VkScene -->|串流：放上與放掉小塊| VkTerrain
     JGame -->|照亮的地方| JWake[JourneyWake / 整張地圖醒了多少的一張圖]
     JGame -->|Wake：那張圖與亮著的圓| SeaPlan

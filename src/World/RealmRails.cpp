@@ -906,7 +906,6 @@ bool keepsSeaOut(float x, float y, float z, Network network)
     // (by the blocks' middles, as the land has them: Land::kBlock, kCarveBelow)
     static constexpr float kBlock = 2.5f;
     constexpr float kUnder = 1.9f;
-    constexpr float kHallLong = 47.0f, kHallWide = 22.0f;
     const auto middle = [](float v) { return (floorf(v / kBlock) + 0.5f) * kBlock; };
     x = middle(x);
     y = middle(y);
