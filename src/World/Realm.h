@@ -23,6 +23,17 @@ namespace Realm
 {
 constexpr float kHalf = 3200.0f; // the map: from -kHalf to kHalf, x and z
 
+// The same map twice. Past: full of people, its towns dense, its stations
+// halls of glass with trains in every siding. Ruined: the same places,
+// centuries after the last of them left. The lie of the land and the old
+// railway's lines are alike in both; what stands on them (RealmSites.cpp) and
+// what has grown there (RealmLand) is not. EraLayer says which it is.
+enum class WorldEra : unsigned char
+{
+    Past,
+    Ruined
+};
+
 enum Region
 {
     GLIMMER, // the town in the middle, its canal and its fields

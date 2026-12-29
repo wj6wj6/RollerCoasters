@@ -153,12 +153,15 @@ float Plot::steep(int bx, int bz) const
     return (at(bx, bz).height - lowest) / kBlock;
 }
 
-void fillGround(Grid &g, const Plot &plot)
+void fillGround(Grid &g, const Plot &plot, WorldEra era)
 {
+    const bool wild = era == WorldEra::Ruined;
     for (int bx = g.x0; bx < g.x1; ++bx)
         for (int bz = g.z0; bz < g.z1; ++bz)
         {
-            const Column &c = plot.at(bx, bz);
+            Column c = plot.at(bx, bz);
+            if (wild && c.kind == Ground::Wheat)
+                c.kind = Ground::Meadow;
             const int top = plot.top(bx, bz);
             const float steep = plot.steep(bx, bz);
             for (int j = g.y0; j <= (std::min)(top, g.y1); ++j)
@@ -268,13 +271,14 @@ int deckLayer(float y)
 }
 
 // Stone piers and round arches.
-int stoneBridge(const OnRails &on, float side, int j, int deck, int bx, int bz)
+int stoneBridge(const OnRails &on, float side, int j, int deck, int bx, int bz, bool old)
 {
     const float y = centerOf(j), top = centerOf(deck);
     if (side > 5.9f)
         return AIR;
     const unsigned int h = hash(bx * 7 + j, bz, 1131u) % 11u;
-    const int stone = h < 6u ? STONE_BRICKS : (h < 10u ? MOSSY_BRICKS : COBBLE);
+    const int stone = old ? (h < 2u ? STONE_BRICKS : (h < 7u ? MOSSY_BRICKS : MOSSY))
+                          : (h < 9u ? STONE_BRICKS : (h < 10u ? MOSSY_BRICKS : COBBLE));
     if (j == deck)
         return side < 3.6f ? GRAVEL : stone;
     if (j == deck - 1)
@@ -359,7 +363,37 @@ void remnant(Grid &g, const OnRails &on, int gap, int bx, int bz, int deck, int 
     }
 }
 
-void oldRailway(Grid &g, const Plot &plot, uint32_t mask)
+// Centuries on a bridge or a bank: grass in the ballast, holes in the parapet,
+// vines over its side. (After the train's room is cleared: they are in no
+// one's way.)
+void overgrow(Grid &g, const OnRails &on, float side, int bx, int bz, int deck, int ground)
+{
+    const unsigned int h = hash(bx, bz, 1191u);
+    if (side > 2.4f && side < 6.2f && g.inside(bx, deck + 1, bz) &&
+        g.get(bx, deck + 1, bz) == AIR && !isFixture(g.plant[g.index(bx, deck + 1, bz)]))
+    {
+        const int under = g.get(bx, deck, bz);
+        const float patch = valueNoise(on.along * 0.07f, on.side * 0.2f, 1193u);
+        if (under != AIR && under != WATER && under != SPRUCE_PLANKS && patch > 0.3f)
+        {
+            g.put(bx, deck, bz, h % 5u == 0u ? MOSSY : GRASS);
+            if (h % 5u > 1u)
+                g.plant[g.index(bx, deck + 1, bz)] = static_cast<unsigned char>(
+                    h % 7u == 0u ? OXEYE : (h % 3u != 0u ? TALL_GRASS : FERN));
+        }
+        else if (under == SPRUCE_PLANKS && side > 3.6f && h % 5u == 0u)
+            g.put(bx, deck, bz, AIR); // (a board has fallen)
+    }
+    // hanging from the edge, beside what carries it
+    if (deck - ground > 3 && side > 5.9f && side < 8.6f && g.inside(bx, deck, bz) &&
+        g.get(bx, deck, bz) == AIR &&
+        valueNoise(on.along * 0.11f, 7.0f * copysignf(1.0f, on.side), 1195u) > 0.42f)
+        for (int j = deck; j > deck - 3 - static_cast<int>(h % 7u) && j > ground; --j)
+            if (g.inside(bx, j, bz) && g.get(bx, j, bz) == AIR)
+                g.plant[g.index(bx, j, bz)] = VINES;
+}
+
+void oldRailway(Grid &g, const Plot &plot, uint32_t mask, bool old)
 {
     if (plot.rails.empty())
         return;
@@ -415,7 +449,7 @@ void oldRailway(Grid &g, const Plot &plot, uint32_t mask)
                 {
                     const int b = on.carrier == RealmRails::TIMBER
                                       ? timberBridge(on, side, j, deck)
-                                      : stoneBridge(on, side, j, deck, bx, bz);
+                                      : stoneBridge(on, side, j, deck, bx, bz, old);
                     if (b != AIR && g.inside(bx, j, bz))
                     {
                         g.put(bx, j, bz, b);
@@ -441,11 +475,14 @@ void oldRailway(Grid &g, const Plot &plot, uint32_t mask)
                     }
             // a rail along the bridge, and a lantern here and there
             const float lamps = on.along - 104.0f * floorf(on.along / 104.0f);
-            if (deck - ground > 2 && side > 4.6f && side < 6.0f && g.get(bx, deck, bz) != AIR &&
-                g.get(bx, deck + 1, bz) == AIR)
+            if (old)
+                overgrow(g, on, side, bx, bz, deck, ground);
+            const bool holds = !old || hash(bx, bz, 1197u) % 3u == 0u;
+            if (holds && deck - ground > 2 && side > 4.6f && side < 6.0f &&
+                g.get(bx, deck, bz) != AIR && g.get(bx, deck + 1, bz) == AIR)
             {
                 putFence(g, bx, deck + 1, bz);
-                if (lamps < 2.5f && on.side > 0.0f)
+                if (lamps < 2.5f && on.side > 0.0f && !old)
                 {
                     putFence(g, bx, deck + 2, bz);
                     putLamp(g, bx, deck + 3, bz);
@@ -453,7 +490,8 @@ void oldRailway(Grid &g, const Plot &plot, uint32_t mask)
             }
             // under a mountain: lanterns under the roof, and stone where the
             // rock would hang open
-            if (within && side < 1.3f && top > deck + 5 && fmodf(on.along, 30.0f) < 2.5f)
+            if (within && side < 1.3f && top > deck + 5 &&
+                fmodf(on.along, old ? 90.0f : 30.0f) < 2.5f)
             {
                 int j = deck + 1;
                 while (j < g.y1 && g.get(bx, j, bz) == AIR)
@@ -528,13 +566,22 @@ void putTree(Grid &g, const std::vector<Placed> &tree)
         }
 }
 
-template <class InTheWay> void plantWoods(Grid &g, const Plot &plot, const InTheWay &inTheWay)
+// In the Ruined world (`mask`: what of the rails is gone) a wood has closed in
+// on the old railway: it stands thick as far as kThicket from it, up to the
+// train's room, and where the rails are gone on the bed itself.
+constexpr float kThicket = 36.0f;
+
+template <class InTheWay>
+void plantWoods(Grid &g, const Plot &plot, const InTheWay &inTheWay, WorldEra era, uint32_t mask)
 {
+    const bool wild = era == WorldEra::Ruined;
     // the sites whose trees stay away
     std::vector<int> sites;
     for (int i = 0; i < SITES; ++i)
     {
         const Site &s = site(i);
+        if (wild && i == WHEAT_FIELDS)
+            continue;
         if (s.keep > 0.0f && s.x + s.keep > static_cast<float>(plot.x0) * kBlock &&
             s.x - s.keep < static_cast<float>(plot.x1) * kBlock &&
             s.z + s.keep > static_cast<float>(plot.z0) * kBlock &&
@@ -612,11 +659,22 @@ template <class InTheWay> void plantWoods(Grid &g, const Plot &plot, const InThe
             default:
                 break;
             }
+            float keeps = c.kind == Ground::Cherry ? 13.0f : 16.0f;
+            if (wild && c.kind == Ground::Wheat)
+                rare = 70u;
+            const OnRails by = railsBy(plot.rails, x, z);
+            if (wild && rare != 0u && fabsf(by.side) < kThicket)
+            {
+                rare =
+                    (std::min)(rare, c.kind == Ground::Mesa || c.kind == Ground::Ash ? 90u : 21u);
+                keeps = 9.5f;
+                if (mask & Land3D::gapBit(RealmRails::gapAt(
+                               RealmRails::samples()[static_cast<size_t>(by.sample)])))
+                    keeps = 0.0f;
+            }
             if (rare == 0u || !trunkAt(bx, bz, rare, h) || plot.steep(bx, bz) > 2.2f || !open(x, z))
                 continue;
-            if (fabsf(railsBy(plot.rails, x, z).side) <
-                    (c.kind == Ground::Cherry ? 13.0f : 16.0f) ||
-                inTheWay(x, centerOf(top), z))
+            if (fabsf(by.side) < keeps || inTheWay(x, centerOf(top), z))
                 continue;
             if (c.bank < 9.0f) // (the water stays in sight)
                 continue;
@@ -744,10 +802,12 @@ void growFlowers(Grid &g, const std::vector<Ground> &kinds, int lo[2])
 //========================================================================
 uint32_t Land3D::bridgeMask(int cx, int cz, bool light)
 {
-    struct Coverage
-    {
-        uint32_t blocks = 0, mesh = 0;
-    };
+    const Coverage &at = coverageOf(number(cx, cz));
+    return light ? at.light : at.blocks;
+}
+
+const Land3D::Coverage &Land3D::coverageOf(int which)
+{
     static const auto coverage = [] {
         std::vector<Coverage> out(kChunksAcross * kChunksAcross);
         for (const auto &s : RealmRails::samples())
@@ -762,16 +822,44 @@ uint32_t Land3D::bridgeMask(int cx, int cz, bool light)
                     if (onMap(x, z))
                     {
                         auto &at = out[static_cast<size_t>(number(x, z))];
-                        at.mesh |= bit;
+                        at.light |= bit;
                         if (x >= chunkOf(s.x - reach) && x <= chunkOf(s.x + reach) &&
                             z >= chunkOf(s.z - reach) && z <= chunkOf(s.z + reach))
                             at.blocks |= bit;
                     }
         }
+        // All else the years changed: beside the rails as far as a tree of the
+        // thicket reaches, and where people built (and planted). A chunk has
+        // one bit at most: at a crossing it is that one's.
+        std::vector<char> aged(out.size(), 0);
+        const auto age = [&aged](float x0, float z0, float x1, float z1) {
+            for (int x = chunkOf(x0); x <= chunkOf(x1); ++x)
+                for (int z = chunkOf(z0); z <= chunkOf(z1); ++z)
+                    if (onMap(x, z))
+                        aged[static_cast<size_t>(number(x, z))] = 1;
+        };
+        const float reach = kThicket + kCrown * kBlock + kBlock;
+        for (const auto &s : RealmRails::samples())
+            age(s.x - reach, s.z - reach, s.x + reach, s.z + reach);
+        for (const Quarter &q : quarters())
+            age(static_cast<float>(q.x0 - kCrown) * kBlock,
+                static_cast<float>(q.z0 - kCrown) * kBlock,
+                static_cast<float>(q.x1 + kCrown) * kBlock,
+                static_cast<float>(q.z1 + kCrown) * kBlock);
+        for (size_t i = 0; i < out.size(); ++i)
+            if (aged[i] && !out[i].blocks)
+                out[i].blocks = kOvergrown;
+        // (and what light and corners take from it)
+        for (int x = kFirstChunk; x < kFirstChunk + kChunksAcross; ++x)
+            for (int z = kFirstChunk; z < kFirstChunk + kChunksAcross; ++z)
+                for (int dx = -1; dx <= 1; ++dx)
+                    for (int dz = -1; dz <= 1; ++dz)
+                        if (onMap(x + dx, z + dz))
+                            out[static_cast<size_t>(number(x, z))].mesh |=
+                                out[static_cast<size_t>(number(x + dx, z + dz))].blocks;
         return out;
     }();
-    const auto &at = coverage[static_cast<size_t>(number(cx, cz))];
-    return light ? at.mesh : at.blocks;
+    return coverage[static_cast<size_t>(which)];
 }
 
 void Land3D::setBridgeBreaks(uint32_t mask, std::vector<int> &changed)
@@ -784,7 +872,7 @@ void Land3D::setBridgeBreaks(uint32_t mask, std::vector<int> &changed)
     m_broken = mask & kWeathered;
     for (int x = kFirstChunk; x < kFirstChunk + kChunksAcross; ++x)
         for (int z = kFirstChunk; z < kFirstChunk + kChunksAcross; ++z)
-            if (bridgeMask(x, z, true) & delta)
+            if (coverageOf(number(x, z)).mesh & delta)
             {
                 changed.push_back(number(x, z));
                 if (bridgeMask(x, z) & delta)
@@ -792,16 +880,33 @@ void Land3D::setBridgeBreaks(uint32_t mask, std::vector<int> &changed)
             }
 }
 
+void Land3D::setWorldEra(WorldEra era, std::vector<int> &changed)
+{
+    const uint32_t broken = m_broken;
+    setBridgeBreaks(era == WorldEra::Past ? 0 : (broken ? broken | kOvergrown : kWeathered),
+                    changed);
+}
+
+const std::vector<std::shared_ptr<const Stamp>> &Land3D::stampsAt(int bx, int bz) const
+{
+    const int cx = chunkOf(centerOf(bx)), cz = chunkOf(centerOf(bz));
+    return m_built.of(onMap(cx, cz) ? eraOf(cx, cz, m_broken) : worldEra());
+}
+
 bool Land3D::prepare(const std::atomic<bool> &cancel)
 {
-    if (m_stamps.empty())
+    if (m_built.past.empty())
     {
-        m_stamps = buildSites(cancel);
+        m_built = buildSites(cancel);
         if (cancel)
+        {
+            m_built = Built();
             return false;
+        }
+        // (the mills stand in both ages, and their sails)
         for (int site : {MILL_HILL, WHEAT_FIELDS})
         {
-            const Stamp &stamp = m_stamps[static_cast<size_t>(site)];
+            const Stamp &stamp = *m_built.past[static_cast<size_t>(site)];
             const auto log = [&](int x, int y, int z) {
                 if (!stamp.over(x, z))
                     return false;
@@ -905,6 +1010,7 @@ std::shared_ptr<const Chunk> Land3D::chunk(int cx, int cz) const
 
 std::shared_ptr<const Chunk> Land3D::make(int cx, int cz, uint32_t mask) const
 {
+    const WorldEra era = eraOf(cx, cz, mask);
     Extent extent;
     extent.x0 = cx * kChunkBlocks;
     extent.x1 = extent.x0 + kChunkBlocks;
@@ -941,10 +1047,16 @@ std::shared_ptr<const Chunk> Land3D::make(int cx, int cz, uint32_t mask) const
         low = (std::min)(low, deckLayer(s.y) - 4);
         high = (std::max)(high, deckLayer(s.y) + 8);
     }
-    std::vector<const Stamp *> stamps;
-    for (const Stamp &stamp : m_stamps)
-        if (stamp.wide > 0 && stamp.x0 < extent.x1 && stamp.x0 + stamp.wide > extent.x0 &&
-            stamp.z0 < extent.z1 && stamp.z0 + stamp.deep > extent.z0)
+    std::vector<const Stamp *> stamps, streets; // (these: no tree in them)
+    for (const std::shared_ptr<const Stamp> &each : m_built.of(era))
+        if (const Stamp &stamp = *each; stamp.open && stamp.wide > 0 && stamp.x0 < plot.x1 &&
+                                        stamp.x0 + stamp.wide > plot.x0 && stamp.z0 < plot.z1 &&
+                                        stamp.z0 + stamp.deep > plot.z0)
+            streets.push_back(&stamp);
+    for (const std::shared_ptr<const Stamp> &each : m_built.of(era))
+        if (const Stamp &stamp = *each; stamp.wide > 0 && stamp.x0 < extent.x1 &&
+                                        stamp.x0 + stamp.wide > extent.x0 && stamp.z0 < extent.z1 &&
+                                        stamp.z0 + stamp.deep > extent.z0)
         {
             stamps.push_back(&stamp);
             built = true;
@@ -976,7 +1088,7 @@ std::shared_ptr<const Chunk> Land3D::make(int cx, int cz, uint32_t mask) const
     extent.y0 = low;
     extent.y1 = high;
     Grid g(extent);
-    fillGround(g, plot);
+    fillGround(g, plot, era);
     for (const Stamp *stamp : stamps)
         for (int bx = (std::max)(extent.x0, stamp->x0);
              bx < (std::min)(extent.x1, stamp->x0 + stamp->wide); ++bx)
@@ -995,7 +1107,7 @@ std::shared_ptr<const Chunk> Land3D::make(int cx, int cz, uint32_t mask) const
                     g.level[at] = cell.level;
                 }
             }
-    oldRailway(g, plot, mask);
+    oldRailway(g, plot, mask, era == WorldEra::Ruined);
     // the room of the player's own rails, before anything grows
     for (size_t i = 0; i + 2 < room.size(); i += 3)
     {
@@ -1019,17 +1131,25 @@ std::shared_ptr<const Chunk> Land3D::make(int cx, int cz, uint32_t mask) const
                     }
             }
     }
-    if (trees)
-        plantWoods(g, plot, [&](float x, float y, float z) {
-            for (size_t i = 0; i + 2 < room.size(); i += 9)
-            {
-                const float dx = room[i] - x, dz = room[i + 2] - z;
-                if (dx * dx + dz * dz < 13.0f * 13.0f && room[i + 1] < y + 46.0f &&
-                    room[i + 1] > y - 8.0f)
+    const auto inTheWay = [&](float x, float y, float z) {
+        for (size_t i = 0; i + 2 < room.size(); i += 9)
+        {
+            const float dx = room[i] - x, dz = room[i + 2] - z;
+            if (dx * dx + dz * dz < 13.0f * 13.0f && room[i + 1] < y + 46.0f &&
+                room[i + 1] > y - 8.0f)
+                return true;
+        }
+        const int bx = blockOf(x), bz = blockOf(z);
+        for (const Stamp *street : streets)
+            for (int k = 0; k < 9; ++k)
+                if (const int ax = bx + 2 * (k / 3 - 1), az = bz + 2 * (k % 3 - 1);
+                    street->over(ax, az) && street->first[street->column(ax, az)] !=
+                                                street->first[street->column(ax, az) + 1])
                     return true;
-            }
-            return false;
-        });
+        return false;
+    };
+    if (trees)
+        plantWoods(g, plot, inTheWay, era, mask);
 
     // only the layers with anything in them are kept
     auto chunk = std::make_shared<Chunk>();
@@ -1062,7 +1182,11 @@ std::shared_ptr<const Chunk> Land3D::make(int cx, int cz, uint32_t mask) const
     for (int x = 0; x < kChunkBlocks; ++x)
     {
         for (int z = 0; z < kChunkBlocks; ++z)
-            chunk->kind[Chunk::column(x, z)] = plot.at(extent.x0 + x, extent.z0 + z).kind;
+        {
+            const Ground kind = plot.at(extent.x0 + x, extent.z0 + z).kind;
+            chunk->kind[Chunk::column(x, z)] =
+                era == WorldEra::Ruined && kind == Ground::Wheat ? Ground::Meadow : kind;
+        }
         const size_t from = g.index(extent.x0 + x, chunk->low, extent.z0);
         const size_t count = static_cast<size_t>(chunk->tall) * kChunkBlocks;
         const size_t to = chunk->cell(x, chunk->low, 0);
@@ -1201,8 +1325,10 @@ int Land3D::blockAt(float x, float y, float z) const
     const int bx = blockOf(x), bz = blockOf(z);
     if (const std::shared_ptr<const Chunk> there = held(cx, cz))
         return there->get(bx - cx * kChunkBlocks, j, bz - cz * kChunkBlocks);
-    for (const Stamp &stamp : m_stamps)
-        if (stamp.over(bx, bz))
+    // (the last of them that has something there, as make() puts them)
+    const auto &stamps = stampsAt(bx, bz);
+    for (size_t i = stamps.size(); i-- > 0;)
+        if (const Stamp &stamp = *stamps[i]; stamp.over(bx, bz))
         {
             const size_t column = stamp.column(bx, bz);
             for (std::uint32_t k = stamp.first[column]; k < stamp.first[column + 1]; ++k)
@@ -1223,14 +1349,14 @@ float Land3D::ground(float x, float z) const
     float top = floorf(c.height / kBlock + 1.0f) * kBlock;
     if (c.water > Column::kNoWater)
         top = fmaxf(top, c.water);
-    for (const Stamp &stamp : m_stamps)
-        if (stamp.over(bx, bz))
+    for (const std::shared_ptr<const Stamp> &each : stampsAt(bx, bz))
+        if (const Stamp &stamp = *each; stamp.over(bx, bz))
         {
             const size_t column = stamp.column(bx, bz);
             for (std::uint32_t k = stamp.first[column + 1]; k > stamp.first[column]; --k)
             {
                 const Stamp::Cell &cell = stamp.cells[k - 1];
-                if (cell.block == AIR || isGrowth(cell.block))
+                if (cell.block == AIR || isGrowth(cell.block) || cell.j > stamp.walk)
                     continue;
                 top = fmaxf(top, static_cast<float>(cell.j + 1) * kBlock);
                 break;
@@ -1270,8 +1396,9 @@ int Land3D::biomeAt(float x, float z)
 bool Land3D::building(float x, float y, float z) const
 {
     const int bx = blockOf(x), j = blockOf(y), bz = blockOf(z);
-    for (const Stamp &stamp : m_stamps)
-        if (stamp.over(bx, bz) && j >= stamp.low && j <= stamp.high)
+    for (const std::shared_ptr<const Stamp> &each : stampsAt(bx, bz))
+        if (const Stamp &stamp = *each;
+            stamp.landmark && stamp.over(bx, bz) && j >= stamp.low && j <= stamp.high)
         {
             const size_t column = stamp.column(bx, bz);
             for (std::uint32_t k = stamp.first[column]; k < stamp.first[column + 1]; ++k)

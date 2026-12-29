@@ -5,7 +5,8 @@
                   Archipelago plays with: the old era's whole railway as rails
                   a train can take, the great lamps, the places to find, the
                   sea lamps; or, for the expedition, what the years left of the
-                  railway and the five who wait along it.
+                  railway and a landmark stop in each region, at which its town
+                  wakes and a blueprint is found.
 
 *************************************************************************/
 #pragma once

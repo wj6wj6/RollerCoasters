@@ -13,6 +13,14 @@
                   Where the player's rails go through the ground (cut()) the
                   chunks round there are made again with that room cleared.
 
+                  There are two of it (WorldEra): the Past with its cities and
+                  grand stations, and what is left of them after centuries.
+                  They differ only along the old railway and at the places
+                  people built, so turning the ages (setWorldEra()) makes just
+                  the chunks there again. An age is told by the same bits as
+                  the broken bridges, so all that asks for a mask of those
+                  (FarLand, Archipelago) shows the right one by itself.
+
                   Any thread may ask. No OpenGL here, nor Vulkan.
 
 *************************************************************************/
@@ -50,6 +58,11 @@ struct Stamp
     std::vector<std::uint32_t> first; // of each column's cells, and the end
     std::vector<Cell> cells;
     int low = 0, high = 0;
+    // The highest layer one may stand on: over it is only a hall's roof, which
+    // does not count as the ground (Land3D::ground()).
+    int walk = 1 << 20;
+    bool landmark = true; // else new track may go through it (building())
+    bool open = false;    // no tree of the woods grows in it
     bool over(int bx, int bz) const
     {
         return bx >= x0 && bz >= z0 && bx < x0 + wide && bz < z0 + deep;
@@ -60,8 +73,24 @@ struct Stamp
                static_cast<size_t>(bz - z0);
     }
 };
-// All of them (RealmSites.cpp); some tens of milliseconds each. For a thread.
-std::vector<Stamp> buildSites(const std::atomic<bool> &cancel);
+// All of them in both ages (RealmSites.cpp); some tens of milliseconds each. For
+// a thread. What the years did not change is the same stamp in both. The first
+// Realm::SITES are the sites', then the stations', then the streets between.
+struct Built
+{
+    std::vector<std::shared_ptr<const Stamp>> past, ruined;
+    const std::vector<std::shared_ptr<const Stamp>> &of(WorldEra era) const
+    {
+        return era == WorldEra::Past ? past : ruined;
+    }
+};
+Built buildSites(const std::atomic<bool> &cancel);
+// Where the two ages may differ but along the rails: rectangles of blocks.
+struct Quarter
+{
+    int x0, z0, x1, z1; // (up to but not including x1 and z1)
+};
+const std::vector<Quarter> &quarters();
 // The room a site's builder needs: its half width in blocks, and how far over
 // its level it builds.
 struct Room
@@ -86,8 +115,9 @@ struct Plot : Land::Extent
     std::vector<int> rails;            // RealmRails::samplesNear all of it
     std::vector<Column> columns_;
 };
-// Fills a grid with the bare ground and the water of its columns.
-void fillGround(Land::Grid &g, const Plot &plot);
+// Fills a grid with the bare ground and the water of its columns. Ruined: the
+// fields nobody has worked for centuries are meadows.
+void fillGround(Land::Grid &g, const Plot &plot, WorldEra era = WorldEra::Past);
 
 struct Chunk
 {
@@ -133,19 +163,38 @@ class Land3D
 
     std::shared_ptr<const Chunk> chunk(int cx, int cz) const;
     // One bit per crossing. The bypasses stay overgrown even after the last
-    // repair. Zero is the intact railway.
+    // repair, and with that bit goes all else that the years did (WorldEra).
+    // Zero is the intact railway, and the Past.
     static constexpr uint32_t kOvergrown = 1u << RealmRails::CROSSINGS;
     static constexpr uint32_t kWeathered = 2 * kOvergrown - 1;
     static uint32_t gapBit(int gap)
     {
         return gap < 0 ? 0 : gap >= RealmRails::CROSSINGS ? kOvergrown : 1u << gap;
     }
-    // Chunks containing a carrier, or also its light when making meshes.
+    // The bit whose setting changes a chunk's blocks, 0: none does. Where a
+    // crossing is, its own: with it the ground round it ages, and is as it was
+    // when the crossing is whole. Elsewhere along the rails and where people
+    // built, kOvergrown. `light`: instead, of the broken rails alone, all bits
+    // whose carriers' light reaches it.
     static uint32_t bridgeMask(int cx, int cz, bool light = false);
     void setBridgeBreaks(uint32_t mask, std::vector<int> &changed);
     uint32_t bridgeBreaks() const
     {
         return m_broken;
+    }
+    // The age it shows: Past until told otherwise. The Past has every bridge;
+    // for the Ruined world whichever were broken are, or all of them if none
+    // was. `changed`: the chunks (numbers) to be made again; the others stay
+    // as they are kept.
+    WorldEra worldEra() const
+    {
+        return m_broken & kOvergrown ? WorldEra::Ruined : WorldEra::Past;
+    }
+    void setWorldEra(WorldEra era, std::vector<int> &changed);
+    // The age of a chunk under a mask (see bridgeMask()).
+    static WorldEra eraOf(int cx, int cz, uint32_t mask)
+    {
+        return mask & bridgeMask(cx, cz) ? WorldEra::Ruined : WorldEra::Past;
     }
 
     // The same for one who goes through the whole map: made, and not kept.
@@ -194,10 +243,19 @@ class Land3D
         std::vector<float> path;
         float lo[2], hi[2];
     };
+    // The bits that change a chunk: `blocks` what is in it, `light` the glow of
+    // the railway's lamps on it, `mesh` anything that is drawn of it.
+    struct Coverage
+    {
+        uint32_t blocks = 0, light = 0, mesh = 0;
+    };
+    static const Coverage &coverageOf(int number);
     std::shared_ptr<const Chunk> make(int cx, int cz, uint32_t mask) const;
+    // What people built there, in the age it shows.
+    const std::vector<std::shared_ptr<const Stamp>> &stampsAt(int bx, int bz) const;
     void touched(const Cut &cut, std::vector<int> &changed) const;
 
-    std::vector<Stamp> m_stamps;
+    Built m_built;
     std::vector<Mill> m_mills;
     // Adjacent mesh workers need many of the same nine chunks. Serialize
     // misses of the same chunk without blocking collision lookups in held().

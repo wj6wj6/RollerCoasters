@@ -84,6 +84,7 @@ void EraLayer::show()
         m_look.foliageOverlay[i] = values.grown > 0.0f;
     }
     m_look.intactOldBridges = m_intact;
+    m_look.world = worldEra();
     m_look.shade = m_tunnel == Tunnel::Darkening    ? smooth(0.0f, kDarkens, m_tunnelFor)
                    : m_tunnel == Tunnel::Dark       ? 1.0f
                    : m_tunnel == Tunnel::Lightening ? 1.0f - smooth(0.0f, kLightens, m_tunnelFor)
