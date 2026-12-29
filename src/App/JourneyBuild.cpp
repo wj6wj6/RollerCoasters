@@ -27,6 +27,7 @@ constexpr float kAnchors = 0.07f;    // how far beside it an anchor may be, as a
 constexpr float kRails = 0.05f;      // (0.07: 5 % of the picture's height), and rails
 constexpr float kRaise = 5.0f, kHighest = 80.0f;
 constexpr float kAhead = 120.0f; // laid from the train when it points at nothing
+constexpr float kHand = 90.0f;   // how far off one on foot sets an anchor
 constexpr float kNear = 900.0f, kKept = 1050.0f;
 
 bool beside(const RailNetwork::Rails &a, const RailNetwork::Rails &b)
@@ -301,7 +302,7 @@ RailNetwork::Spot JourneyPlay::pointedAt(float seen) const
     for (const RailNetwork::Anchor &anchor : net.anchors())
     {
         // (from the train its own rails are always in the way)
-        if (!m_laying &&
+        if (!builds() &&
             (anchor.id == m_game.railsEnd() || m_game.route().find(anchor.id, 0.0f) >= 0.0f))
             continue;
         const float beside = off(anchor.at, there);
@@ -318,7 +319,7 @@ RailNetwork::Spot JourneyPlay::pointedAt(float seen) const
     {
         const RailNetwork::Rails &rails = *edge.rails;
         if (awayFrom(rails, m_eye) > kSight ||
-            (!m_laying && m_game.route().find(edge.a, 0.0f) >= 0.0f &&
+            (!builds() && m_game.route().find(edge.a, 0.0f) >= 0.0f &&
              m_game.route().find(edge.b, 0.0f) >= 0.0f))
             continue;
         const float start = rails.distanceAt(edge.from);
@@ -339,29 +340,58 @@ RailNetwork::Spot JourneyPlay::pointedAt(float seen) const
 
 void JourneyPlay::aim()
 {
-    if (m_flying)
+    if (m_mode == Mode::Look)
         return;
+    if (m_mode == Mode::Foot && !m_planting)
+    {
+        m_points = false;
+        m_over = RailNetwork::Spot();
+        m_plan = RailNetwork::Plan();
+        m_aimed = -1;
+        return;
+    }
     const RailNetwork &net = m_game.net();
     Pnt3f at;
-    const float seen = sight(at);
-    const RailNetwork::Spot over = pointedAt(seen);
+    float seen = sight(at);
     RailNetwork::Spot from = m_from;
-    if (!m_laying)
+    if (!builds())
     {
         from = RailNetwork::Spot();
         from.anchor = m_game.railsEnd();
     }
     m_points = seen >= 0.0f;
-    if (m_points)
+    if (m_mode == Mode::Foot && (!m_points || seen > kHand))
+    {
+        // (nothing within reach: a few steps ahead)
+        const Pnt3f &feet = m_player.feet();
+        const Pnt3f ahead(feet.x + 9.0f * cosf(m_gaze), feet.y, feet.z + 9.0f * sinf(m_gaze));
+        at = Pnt3f(
+            ahead.x,
+            (std::min)(net.rest(ahead.x, ahead.z), (std::max)(0.0f, feet.y) + RailNetwork::kSea) +
+                m_raise,
+            ahead.z);
+        m_points = true;
+        seen = kHand;
+    }
+    else if (m_points)
         at = railsAt(at);
+    const RailNetwork::Spot over = pointedAt(seen);
     if (from.none())
     {
+        // an anchor by itself: tried on a copy, so that it is known before the click
+        const bool same = m_aimed == net.version() && at.x == m_target.x && at.y == m_target.y &&
+                          at.z == m_target.z;
+        if (!same)
+            m_unfit = m_mode == Mode::Drone && !m_drone.reaches(at) ? "Out of the drone's signal"
+                      : RailNetwork(net).addFlag(at) < 0            ? "No room for an anchor there"
+                                                                    : nullptr;
+        m_aimed = net.version();
         m_target = at;
         m_over = over;
         m_plan = RailNetwork::Plan();
         return;
     }
-    if (!m_laying && over.none())
+    if (!builds() && over.none())
     {
         // from the train: when it looks at nothing past where the rails end,
         // some way on towards where it looks
@@ -399,6 +429,13 @@ void JourneyPlay::aim()
         m_plan = net.plan(from, at);
     else
         m_plan = RailNetwork::Plan();
+    // (the drone lays no further than its signal goes)
+    if (Pnt3f where; m_mode == Mode::Drone && m_plan.ok())
+        if (const char *const why = m_drone.refuses(m_plan, &where))
+        {
+            m_plan.why = why;
+            m_plan.trouble = where;
+        }
 }
 
 //************************************************************************
@@ -413,7 +450,7 @@ void JourneyPlay::raise(int steps)
 
 void JourneyPlay::pick()
 {
-    if (!m_laying || m_over.none())
+    if (!chooses() || m_over.none())
         return;
     m_from = m_over;
     m_aimed = -1;
@@ -424,10 +461,10 @@ void JourneyPlay::build()
 {
     if (tooFar())
     {
-        say("The rails go on from here.  [B] builds from above, anywhere");
+        say("The rails go on from here.  [Tab]  The drone builds elsewhere");
         return;
     }
-    if (!m_laying || !m_from.none())
+    if (!builds() || !m_from.none())
     {
         lay();
         return;
@@ -440,13 +477,14 @@ void JourneyPlay::build()
     if (!m_points)
         return;
     // one by itself, to be joined later
-    const int flag = m_game.flag(m_target);
+    const int flag = m_unfit ? -1 : m_game.flag(m_target);
     if (flag < 0)
     {
         JourneySound::ring(JourneySound::Bell::Refused);
-        say("No room for an anchor there");
+        say(m_unfit ? m_unfit : "No room for an anchor there");
         return;
     }
+    m_ledger.changed(m_game.laidLength());
     railsChanged();
     m_from = RailNetwork::Spot();
     m_from.anchor = flag;
@@ -470,10 +508,11 @@ void JourneyPlay::lay()
     const int end = m_game.lay(plan);
     if (end < 0)
         return;
+    m_ledger.changed(m_game.laidLength());
     railsChanged();
     // on from there; but where it has joined others it is done
     m_from = RailNetwork::Spot();
-    if (m_laying && !joins)
+    if (builds() && !joins)
         m_from.anchor = end;
     m_byHand += m_follows ? 0 : 1;
     JourneySound::ring(joins ? JourneySound::Bell::Joined : JourneySound::Bell::Laid);
@@ -486,12 +525,32 @@ void JourneyPlay::lay()
     }
 }
 
+// On foot, F let go: an anchor where it was shown, with rails to it from the
+// last one if there is one near.
+void JourneyPlay::plant()
+{
+    if (!m_planting)
+        return;
+    m_aimed = -1;
+    aim(); // (it may have been held for less than a frame)
+    build();
+    m_planting = false;
+    m_planted = m_from.anchor;
+}
+
 // What is chosen and pointed at goes; elsewhere the click only lets go of it.
 void JourneyPlay::takeAway()
 {
-    if (!m_laying)
+    if (m_mode == Mode::Foot) // (on foot it only sets anchors: none after all)
     {
-        step(true);
+        m_planting = false;
+        m_from = RailNetwork::Spot();
+        m_planted = -1;
+        return;
+    }
+    if (!builds())
+    {
+        again(true);
         return;
     }
     if (m_from.none())
@@ -531,11 +590,12 @@ void JourneyPlay::takeAway()
         return;
     }
     m_from = before;
+    m_ledger.changed(m_game.laidLength());
     railsChanged();
     JourneySound::ring(JourneySound::Bell::TakenAway);
 }
 
-void JourneyPlay::step(bool back)
+void JourneyPlay::again(bool back)
 {
     if (const char *const why = back ? m_game.undo() : m_game.redo())
     {
@@ -543,6 +603,10 @@ void JourneyPlay::step(bool back)
         say(why);
         return;
     }
+    if (back)
+        m_ledger.undone(m_game.laidLength());
+    else
+        m_ledger.redone(m_game.laidLength());
     railsChanged();
     JourneySound::ring(back ? JourneySound::Bell::TakenAway : JourneySound::Bell::Laid);
 }
@@ -579,13 +643,13 @@ bool JourneyPlay::nowhereYet() const
 // before that it only looks around.
 bool JourneyPlay::tooFar() const
 {
-    return !m_laying && m_game.route().length() - m_game.distance() > kFromTrain;
+    return !builds() && m_game.route().length() - m_game.distance() > kFromTrain;
 }
 
 // Riding along, nobody wants to hear what cannot be laid there.
 bool JourneyPlay::quiet() const
 {
-    return tooFar() || (!m_laying && !m_plan.ok() && !m_game.standing());
+    return tooFar() || (!builds() && !m_plan.ok() && !m_game.standing());
 }
 
 void JourneyPlay::paintEdge(EditOverlay::Painter &painter, const RailNetwork::Edge &edge,
@@ -610,7 +674,7 @@ void JourneyPlay::paintNet(EditOverlay::Painter &painter) const
 {
     const RailNetwork &net = m_game.net();
     const std::vector<bool> connected = net.connected();
-    const float sees = m_laying || m_flying ? kSight : 420.0f;
+    const float sees = m_mode == Mode::Drone || m_mode == Mode::Look ? kSight : 420.0f;
     const float dim = shines();
     for (size_t i = 0; i < net.anchors().size(); ++i)
     {
@@ -640,7 +704,7 @@ void JourneyPlay::paintNet(EditOverlay::Painter &painter) const
                         true);
         }
         painter.onTop();
-        if (!m_laying)
+        if (!chooses())
             continue;
         const float at[3] = {anchor.at.x, anchor.at.y + 0.8f, anchor.at.z};
         painter.dot(at, (std::max)(7.0f, dotAt(anchor.at, 2.4f)),
@@ -648,7 +712,7 @@ void JourneyPlay::paintNet(EditOverlay::Painter &painter) const
         painter.dot(at, (std::max)(5.0f, dotAt(anchor.at, 1.8f)),
                     EditOverlay::colour(c[0], c[1], c[2], 0.95f * fade), true);
     }
-    if (!m_laying)
+    if (!chooses())
         return;
     const auto mark = [&](const RailNetwork::Spot &spot, ui::Color colour, bool whole) {
         if (!net.there(spot))
@@ -671,34 +735,41 @@ void JourneyPlay::paintNet(EditOverlay::Painter &painter) const
         mark(m_from, EditOverlay::colour(1.0f, 0.58f, 0.12f, 1.0f), true);
 }
 
-// The rails as they would go: green, yellow where the train will be slow up
+// The rails as they would go: green, amber where the train will be slow up
 // there, red with a ring where it does not work.
 void JourneyPlay::paintGhost(EditOverlay::Painter &painter) const
 {
-    if (m_game.meeting() || !(m_game.begun() || m_laying))
+    if (m_mode == Mode::Look || (m_mode == Mode::Ride && (m_game.meeting() || !m_game.begun())))
         return;
     if (m_plan.middle.size() < 2)
     {
         // an anchor by itself
-        if (m_laying && m_from.none() && m_over.none() && m_points)
+        if (chooses() && m_from.none() && m_over.none() && m_points)
         {
             const float p[3] = {m_target.x, m_target.y, m_target.z};
             const float foot[3] = {m_target.x, m_target.y - m_raise - 5.0f, m_target.z};
-            painter.line(foot, p, 2.0f, EditOverlay::colour(1.0f, 1.0f, 1.0f, 0.5f));
+            const float left = m_unfit ? 0.3f : 1.0f; // (red: it cannot stand there)
+            painter.line(foot, p, 2.0f, EditOverlay::colour(1.0f, left, left, 0.5f));
             painter.dot(p, (std::max)(7.0f, dotAt(m_target, 2.4f)),
-                        EditOverlay::colour(1.0f, 1.0f, 1.0f, 0.55f), true);
+                        EditOverlay::colour(1.0f, left, left, 0.55f), true);
         }
         return;
     }
     const bool ok = m_plan.ok();
-    const float r = !ok || m_plan.steep() ? 1.0f : 0.35f;
-    const float g = !ok ? 0.30f : m_plan.steep() ? 0.80f : 1.0f;
-    const float b = !ok ? 0.25f : m_plan.steep() ? 0.20f : 0.50f;
     if (nowhereYet() || quiet())
         return;
+    using Grade = DroneBuilder::Grade;
+    float r = 0.0f, g = 0.0f, b = 0.0f;
+    const auto dip = [&](Grade grade) {
+        r = grade == Grade::Green ? 0.35f : 1.0f;
+        g = grade == Grade::Green ? 1.0f : grade == Grade::Amber ? 0.80f : 0.30f;
+        b = grade == Grade::Green ? 0.50f : grade == Grade::Amber ? 0.20f : 0.25f;
+    };
     const std::vector<Pnt3f> &way = m_plan.middle;
+    const std::vector<Grade> grades = DroneBuilder::grades(m_plan);
     for (size_t i = 1; i < way.size(); ++i)
     {
+        dip(grades[i - 1]);
         const Pnt3f &p = way[i - 1], &q = way[i];
         const float dx = q.x - p.x, dz = q.z - p.z;
         const float across = 1.7f / (std::max)(0.01f, sqrtf(dx * dx + dz * dz));
@@ -721,6 +792,7 @@ void JourneyPlay::paintGhost(EditOverlay::Painter &painter) const
             painter.line(from, to, 1.0f, EditOverlay::colour(r, g, b, 0.35f));
         }
     }
+    dip(DroneBuilder::gradeOf(m_plan));
     if (m_raise > 0.0f && m_plan.to.none()) // what it is straight above
     {
         const float foot[3] = {m_plan.at.x, m_plan.at.y - m_raise, m_plan.at.z};
@@ -755,7 +827,7 @@ void JourneyPlay::paintGhost(EditOverlay::Painter &painter) const
 // Before a fork an arrow over each way: the one it goes is bright.
 void JourneyPlay::paintFork(EditOverlay::Painter &painter) const
 {
-    if (m_game.fork() < 0.0f || m_laying || m_flying)
+    if (m_game.fork() < 0.0f || m_mode != Mode::Ride)
         return;
     const RailRoute::Fork &fork = m_game.route().fork();
     const float beat = 0.5f + 0.5f * sinf(m_time * 3.0f);
