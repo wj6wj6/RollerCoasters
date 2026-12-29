@@ -116,6 +116,10 @@ struct Extent
     int half, up; // blocks; 0: nothing by itself
 };
 Extent extentOf(int work);
+// When these places and their blocks were compiled, for the key of the saved
+// far land.
+const char *placesStamp();
+const char *blocksStamp();
 
 // The signal box of the harbour, over the station's tracks.
 struct Box

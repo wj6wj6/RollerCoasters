@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdlib.h>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -3852,9 +3853,12 @@ float platformOver(float y)
     return static_cast<float>(deckAt(y) + 2) * kBlock;
 }
 
-// When this file was compiled, for the key of the saved far land.
+// When this file and those of the works by hand were compiled, for the key of
+// the saved far land.
 const char *sitesStamp()
 {
-    return __DATE__ " " __TIME__;
+    static const std::string kStamp = std::string(__DATE__ " " __TIME__ " ") +
+                                      WorkPlaces::placesStamp() + " " + WorkPlaces::blocksStamp();
+    return kStamp.c_str();
 }
 } // namespace Realm

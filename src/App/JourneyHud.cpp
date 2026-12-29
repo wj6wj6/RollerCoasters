@@ -184,6 +184,16 @@ void JourneyHud::announce(const std::string &title, const std::string &under)
     m_titleAt = m_time;
 }
 
+void JourneyHud::announceNow(const std::string &title, const std::string &under)
+{
+    constexpr float kRead = 2.0f; // seconds
+    if (m_time - m_titleAt < kRead)
+        m_waiting.emplace(m_waiting.begin(), m_title, m_under);
+    m_title = title;
+    m_under = under;
+    m_titleAt = m_time;
+}
+
 void JourneyHud::caption(Caption which)
 {
     if (m_told[which])

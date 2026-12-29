@@ -159,6 +159,9 @@ class JourneyHud
     // another); a sentence of the story, each once; a small card at the side.
     void say(const std::string &text, float seconds = 3.0f);
     void announce(const std::string &title, const std::string &under);
+    // What the player's own hands have just done or found: at once, before
+    // whatever is waiting. What it cuts short comes again after it.
+    void announceNow(const std::string &title, const std::string &under);
     enum Caption
     {
         DARK,

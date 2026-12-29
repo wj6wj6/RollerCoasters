@@ -995,7 +995,7 @@ void JourneyPlay::comeUpon(float seconds)
     if (found.relic >= 0)
     {
         const Expedition::RelicPlace &relic = Expedition::relicPlace(found.relic);
-        m_hud.announce(relic.name, relic.gives);
+        m_hud.announceNow(relic.name, relic.gives);
         JourneySound::ring(Bell::Found);
         JourneySound::ring(Bell::Joined);
         m_keptAt = -1.0e3f;

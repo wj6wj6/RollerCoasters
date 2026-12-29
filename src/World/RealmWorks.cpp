@@ -410,4 +410,9 @@ void build(Land::Grid &g, int work, bool old)
         break;
     }
 }
+
+const char *blocksStamp()
+{
+    return __DATE__ " " __TIME__;
+}
 } // namespace WorkPlaces

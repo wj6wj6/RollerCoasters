@@ -282,8 +282,8 @@ void JourneyPlay::strike()
 {
     Expedition::Echoes &echoes = m_game.progress().echoes;
     if (echoes.rung() <= 0.0f)
-        m_hud.announce("The great bell sounds again",
-                       "While it is remembered, the old days walk about");
+        m_hud.announceNow("The great bell sounds again",
+                          "While it is remembered, the old days walk about");
     echoes.ring();
     m_swings = (std::min)(1.75f, m_swings + 1.35f);
     JourneySound::ring(Bell::Toll);
@@ -302,6 +302,7 @@ void JourneyPlay::bellSwings(float seconds)
         was < 0.0f && m_swing >= 0.0f && m_swings > 0.6f && m_pull <= 0.0f &&
         hypotf(m_eye.x - tower.x, m_eye.z - tower.z) < 450.0f)
         JourneySound::ring(Bell::Toll);
+    m_sawRope = m_sawRope || m_game.progress().echoes.rung() > 0.0f;
     if (m_game.works().any() && !m_sawRope && m_afoot && m_mode == Mode::Foot &&
         !m_cutscene.playing())
     {
@@ -378,7 +379,7 @@ void JourneyPlay::worksGoOn(float seconds)
         const float behind = m_game.train() - TrainModel::kGrandCoach;
         puff(m_game.route().place(m_game.distance() - behind).at, 12);
         puff(m_game.route().place(m_game.distance() - 4.0f).at, 6);
-        m_hud.announce(kCars[kind], kGood[kind]);
+        m_hud.announceNow(kCars[kind], kGood[kind]);
         m_keptAt = -1.0e3f;
     }
     if (m_game.newBump())
@@ -398,6 +399,10 @@ void JourneyPlay::worksGoOn(float seconds)
         const bool stands = work < OBSTACLES && flat(body, obstacle(work).at) < kNoticed;
         const bool lies = flat(body, control(work).at) < (work < OBSTACLES ? kComesUp : kNoticed);
         if (!stands && !lies)
+            continue;
+        // (one thing at a time: not while the hands are at something else)
+        const bool here = m_reach.what == Grip::Work && m_reach.which == work;
+        if (work >= OBSTACLES && m_afoot && m_reach.what != Grip::None && !here)
             continue;
         m_game.seeWork(work);
         // (what the first of those cars is)

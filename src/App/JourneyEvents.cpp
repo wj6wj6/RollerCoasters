@@ -434,8 +434,10 @@ void JourneyPlay::tryWork(const JourneyTestMode::Item &item)
         }
         const Obstacle &shut = obstacle(which);
         const RealmRails::Line &ring = RealmRails::lines()[RealmRails::RING];
+        // (that far before it; at the brook a tree stands over the line there)
+        const float runUp = which == BROOK_SIGNAL ? 16.0f : 34.0f;
         int point = shut.point;
-        for (float back = 0.0f; back < shut.before + 34.0f && point > 2; --point)
+        for (float back = 0.0f; back < shut.before + runUp && point > 2; --point)
         {
             const Point a = RealmRails::at(ring, point), b = RealmRails::at(ring, point - 1);
             back += hypotf(a.x - b.x, a.z - b.z);

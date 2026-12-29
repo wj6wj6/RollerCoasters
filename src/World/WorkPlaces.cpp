@@ -319,4 +319,9 @@ Extent extentOf(int work)
         return {0.0f, 0.0f, 0, 0};
     }
 }
+
+const char *placesStamp()
+{
+    return __DATE__ " " __TIME__;
+}
 } // namespace WorkPlaces
