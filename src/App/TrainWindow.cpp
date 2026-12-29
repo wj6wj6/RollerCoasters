@@ -479,11 +479,13 @@ void TrainWindow::run()
         }
         // Start the show clock only after the first scene frame is on screen.
         // Otherwise its load time becomes a jump on the very next frame.
+        const bool restartAudio = !m_running;
         m_running = settings.run && !settings.frozen &&
                     (showClock < 0 || (trainView->frameShowsScene && shown));
         if (!automated)
             audio.update(m_running && !m_muted && showClock >= 0 ? TourShow::elapsedAt(showClock)
-                                                                 : -1);
+                                                                 : -1,
+                         restartAudio && m_running);
         if (perfShown && now - m_lastDraw >= kPerfRefreshSeconds)
             trainView->damage(1);
         // keep the water, clouds and plants moving even when the train is stopped
@@ -801,6 +803,7 @@ void TrainWindow::input(const InputEvent &e)
     {
         if (e.type == InputType::KeyDown)
         {
+            const bool plain = !(e.state & (Mod::Ctrl | Mod::Alt | Mod::Shift));
             if (keys.matches(KeyBinds::Action::Slot5, e) ||
                 (e.key == Key::Escape && m_shot == RideShot::Fly))
             {
@@ -810,7 +813,18 @@ void TrainWindow::input(const InputEvent &e)
             }
             else if (e.key == Key::Escape)
                 stopShow();
-            else if (keys.matches(KeyBinds::Action::Run, e))
+            else if (plain && (e.key == 'j' || e.key == 'l'))
+            {
+                // Five seconds of playback, even on a slow stretch of track.
+                seekShow(TourShow::advance(showClock, e.key == 'j' ? -5.0 : 5.0));
+                if (showClock >= TourShow::duration)
+                    settings.run = false;
+                // Discard the pre-seek frame delta and restart audio at this exact frame.
+                m_running = false;
+                if (m_shot != RideShot::Fly)
+                    trainView->cameraChanged();
+            }
+            else if ((plain && e.key == 'k') || keys.matches(KeyBinds::Action::Run, e))
             {
                 if (showClock >= TourShow::duration)
                 {

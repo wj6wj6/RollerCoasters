@@ -166,6 +166,14 @@ $Scenarios = @(
     @{ Name = 'pace-goat'; Args = @('--tour-elapsed', '21.7', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'pace-bamboo'; Args = @('--tour-elapsed', '66.6', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'pace-reef'; Args = @('--tour-elapsed', '135.5', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'seek-opengl-130.5'; Args = @('--tour-elapsed', '130.5', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'seek-opengl-135.5'; Args = @('--tour-elapsed', '135.5', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'seek-opengl-140.5'; Args = @('--tour-elapsed', '140.5', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'seek-opengl-190.22'; Args = @('--tour-elapsed', '190.22', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'seek-vulkan-130.5'; Args = @('--tour-elapsed', '130.5', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'seek-vulkan-135.5'; Args = @('--tour-elapsed', '135.5', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'seek-vulkan-140.5'; Args = @('--tour-elapsed', '140.5', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'seek-vulkan-190.22'; Args = @('--tour-elapsed', '190.22', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
     @{ Name = 'pace-finale'; Args = @('--tour-elapsed', '186.8', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-ram'; Args = @('--tour-at', '41.1', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'show-recoil'; Args = @('--tour-at', '41.16', '--director', '--renderer', 'vulkan'); Expect = 0; Shot = $true }

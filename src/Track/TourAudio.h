@@ -14,7 +14,7 @@ class Player
   public:
     Player();
     ~Player();
-    void update(double seconds);
+    void update(double seconds, bool restart);
 
   private:
     struct Worker;

@@ -135,6 +135,12 @@
 - `smoke -Only fg` 包含 `fg-settings`、`fg-native`、`fg-quality`、`fg-multi`、`fg-multi-settings` 和 `fg-invalid`。檢查選單行高、文字、車軌與天空，非法倍數應回傳 2 且沒有截圖。缺 SDK、OpenGL 與 Classic 要保留正常畫面。
 - 隱藏視窗有可能完全不補幀。照 operations 的前景 benchmark 步驟，必須確認 `Benchmark focus: yes`、`Frame Generation active` 且 presented / rendered 接近所選倍率。測試左右鍵循環及不同倍率暫停與恢復。檢查驗證層輸出及切換後的閃爍、重影與 UI 清晰度。
 
+## 展示跳轉
+
+- Classic Faithful 32x 執行 `smoke -Only seek`。OpenGL High、Vulkan High 對照 130.5、135.5、140.5 秒的海底畫面與 190.22 秒的尾聲。
+- Auto Ride 與 Cinematic 中按 K 暫停，J 倒退 5 秒、L 前進 5 秒。跳轉後應仍暫停且無聲，再按 K 應由新位置恢復聲畫。播放中逐次按 J、L，長按不自動連跳。檢查 F5、F6、5 與 M 狀態保留，Fly 不應改變位置。
+- 開頭 J 回到 0，快到終點 L 停在片尾。按 J、K 回看最後五秒，抵達片尾按 K 從頭重播。Play 不接管 J、K、L。
+
 ## 海灣片尾與煙火聲
 
 - Classic Faithful 32x 執行 `smoke -Only show-curtain`。在 Vulkan High、OpenGL High 比對 120 的白星、121.25 的餘光與龍、122.8 的五色光點和 124 的暮色海灣。121.75 前海灣不壓暗，末句字幕先退場，五色光點先於片尾字樣亮起，重播提示不重疊。
