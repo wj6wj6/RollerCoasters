@@ -134,3 +134,8 @@
 - Windows、RTX、Vulkan、Shader 和 Streamline。在 Video Settings → DLSS & Scaling 第二排從 Off 切到 2x 或更高倍率，確認詢問重開。選 No 不要立刻關窗，下次重開後保留設定。進入世界，確認按 Esc 暫停，回到遊戲後恢復，測試切換 DLSS、關閉 FG、F11、視窗縮放及回標題再進入。
 - `smoke -Only fg` 包含 `fg-settings`、`fg-native`、`fg-quality`、`fg-multi`、`fg-multi-settings` 和 `fg-invalid`。檢查選單行高、文字、車軌與天空，非法倍數應回傳 2 且沒有截圖。缺 SDK、OpenGL 與 Classic 要保留正常畫面。
 - 隱藏視窗有可能完全不補幀。照 operations 的前景 benchmark 步驟，必須確認 `Benchmark focus: yes`、`Frame Generation active` 且 presented / rendered 接近所選倍率。測試左右鍵循環及不同倍率暫停與恢復。檢查驗證層輸出及切換後的閃爍、重影與 UI 清晰度。
+
+## 海灣片尾與煙火聲
+
+- Classic Faithful 32x 執行 `smoke -Only show-curtain`。在 Vulkan High、OpenGL High 比對 120 的白星、121.25 的餘光與龍、122.8 的五色光點和 124 的暮色海灣。121.75 前海灣不壓暗，末句字幕先退場，五色光點先於片尾字樣亮起，重播提示不重疊。
+- 從 `--tour-at 111 --director` 連續播放，聽火箭升空、短促爆開與不規則細碎聲，左右兩側煙火有方位，中央金球和白星在中央。到站前 0.8 秒輪軌與行車風聲漸弱，到站後列車不再繞行，尾音在四秒內淡出。P 暫停與恢復、M 靜音、F1 隱藏提示，片尾出現 Replay 時按 P 重播，Esc 回到 Play。

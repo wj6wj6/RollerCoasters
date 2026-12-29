@@ -10,6 +10,7 @@
 #include "GraphicsSettings.h"
 #include "TexturePack.h"
 #include "TrainModel.h"
+#include "TourShow.h"
 #include "Utilities/Utf8File.H"
 
 #include <cstdint>
@@ -206,7 +207,8 @@ bool readRenderer(const char *text, Options &options)
 bool readTour(const char *text, bool elapsed, Options &options)
 {
     options.tourElapsed = elapsed;
-    return options.tourAt < 0 && readNumber(text, 0.f, elapsed ? 3600.f : 120.f, options.tourAt);
+    return options.tourAt < 0 &&
+           readNumber(text, 0.f, elapsed ? 3600.f : TourShow::duration, options.tourAt);
 }
 
 bool readFrames(const char *text, int &value)
@@ -433,7 +435,7 @@ const char *usage()
         "                      [--menu pause|ride|camera|track|video|world|controls\n"
         "                              |materials|video-light|video-water\n"
         "                              |video-scaling|video-rays]\n"
-        "                      [--time <0-24>] [--u <train position>] [--tour-at <0-120> | "
+        "                      [--time <0-24>] [--u <train position>] [--tour-at <0-124> | "
         "--tour-elapsed <seconds> "
         "[--director]]\n"
         "                      [--journey <seconds>]\n"

@@ -118,6 +118,12 @@ double burstBalance(int index)
 
 bool fireworks()
 {
+    const double end = TourShow::elapsedAt(TourShow::duration);
+    const double tail = level(end - 4, end - 3.5);
+    const double quiet = level(end - 0.25, end);
+    std::printf("Firework tail RMS %.1f -> %.1f\n", tail, quiet);
+    if (tail < 100 || quiet > tail * 0.25)
+        return false;
     const double first = burstBalance(0), left = burstBalance(15), right = burstBalance(16);
     const double gold = burstBalance(17), star = burstBalance(18);
     std::printf("Fireworks first %.3f, pair %.3f %.3f, gold/star %.3f %.3f\n", first, left, right,

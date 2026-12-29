@@ -276,7 +276,8 @@ int main()
                refused({"--camera", "fly", "--tour-at", "0"}) &&
                refused({"--tour-at", "0", "--camera", "top"}),
            "cinematic mode rejects non-ride cameras");
-    expect(refused({"--tour-at", "121"}) && refused({"--tour-at", "4", "--u", "2"}),
+    expect(parses({"--tour-at", "124"}, options, error) && refused({"--tour-at", "125"}) &&
+               refused({"--tour-at", "4", "--u", "2"}),
            "reject unknown or conflicting tour positions");
     expect(parses({"--journey", "40"}, options, error) && options.journeyAt == 40.0f &&
                parses({"--benchmark", "b.txt", "--journey", "0"}, options, error),
