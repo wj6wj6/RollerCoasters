@@ -17,6 +17,7 @@
 #include "Realm.h"
 #include "RealmRails.h"
 #include "TrainModel.h"
+#include "WorkPlaces.h"
 #include "Ui/PixelFont.h"
 
 namespace
@@ -119,7 +120,8 @@ void JourneyTutorial::advance(float seconds)
         m_since += seconds;
         // (long enough to see what it was that is done)
         if (m_step < Done && m_since > 2.0f &&
-            (m_did[m_step] || (m_step == World && m_since > kReads)))
+            (m_did[m_step] || (m_step == World && m_since > kReads) ||
+             (m_step == Hands && m_since > 4.0f * kReads)))
             ++m_step;
         return;
     }
@@ -1536,6 +1538,31 @@ void JourneyHud::layOutMap(ui::Gui &gui, const View &v) const
         gui.fill({x - 2, y - 2, 5, 5}, {0, 30, 40, 255});
         gui.fill({x - 1, y - 1, 3, 3}, {120, 230, 255, 255});
     }
+    // What is worked by hand, once it was seen: red while it keeps the train
+    // from going on. And the cars that wait.
+    const HandWorks &works = v.game.works();
+    for (int work = 0; work < WorkPlaces::OBSTACLES && works.any(); ++work)
+        if (works.seen(work))
+        {
+            const WorkPlaces::Point &p = WorkPlaces::control(work).at;
+            at(Pnt3f(p.x, p.y, p.z), x, y);
+            const bool open = works.open(work);
+            gui.fill({x - 3, y - 3, 7, 7}, {20, 14, 12, 255});
+            gui.fill({x - 2, y - 2, 5, 5},
+                     open ? ui::Color{96, 214, 120, 255} : ui::Color{236, 74, 56, 255});
+            gui.fill({x, y - 1, 1, open ? 3 : 2}, ui::kWhite);
+        }
+    for (int yard = 0; yard < WorkPlaces::YARDS; ++yard)
+        if (const int kind = works.standing(yard);
+            kind >= 0 && works.seen(WorkPlaces::GLIMMER_CAR + kind))
+        {
+            const WorkPlaces::Point p = WorkPlaces::onSpur(yard, works.car(kind).along);
+            at(Pnt3f(p.x, p.y, p.z), x, y);
+            gui.fill({x - 4, y - 2, 9, 5}, {20, 14, 12, 255});
+            gui.fill({x - 3, y - 1, 7, 2}, {92, 150, 255, 255});
+            gui.fill({x - 2, y + 1, 2, 1}, ui::kWhite);
+            gui.fill({x + 1, y + 1, 2, 1}, ui::kWhite);
+        }
     // the train
     at(v.game.front().at, x, y);
     gui.fill({x - 2, y - 2, 5, 5}, {40, 0, 0, 255});
@@ -1573,7 +1600,9 @@ ui::Rect JourneyHud::layOutLesson(ui::Gui &gui, const View &v) const
         {"Build & Repair",
          {"[Tab] or [B]  Engineering Drone", "[Left click]  Lay   [Right click]  Remove"}},
         {"World & Dive",
-         {"[M]  Map      [F9]  Event Test Mode", "In water: [Shift] Dive   [Space] Rise"}}};
+         {"[M]  Map      [F9]  Event Test Mode", "In water: [Shift] Dive   [Space] Rise"}},
+        {"Work by Hand",
+         {"A red signal: walk to the lantern", "[E]  Hold: levers, wheels, points"}}};
     const int step = v.lesson->shown();
     const Card &card = kCards[step];
     // (on foot B throws a stone)

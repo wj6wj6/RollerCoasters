@@ -50,6 +50,7 @@ class JourneyTutorial
         Explore, // off the train
         Build,   // the first rails
         World,   // the map or the test mode looked at; or read long enough
+        Hands,   // the first thing worked by hand
         Done
     };
     // From that step on; Done: nothing to be seen.

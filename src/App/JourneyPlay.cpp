@@ -851,6 +851,9 @@ void JourneyPlay::teach(float seconds)
         m_lesson.did(JourneyTutorial::Build);
     if (m_showsMap || m_tests.opened())
         m_lesson.did(JourneyTutorial::World);
+    for (int work = 0; work < WorkPlaces::WORKS; ++work)
+        if (!m_game.works().any() || m_game.works().done(work))
+            m_lesson.did(JourneyTutorial::Hands);
     m_lesson.advance(seconds);
     m_game.setTaught(m_lesson.step());
 }

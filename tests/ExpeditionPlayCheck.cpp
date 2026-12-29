@@ -814,11 +814,16 @@ void checkLessons()
     run(lesson, 6.0f);
     expect(lesson.shown() == JourneyTutorial::World, "what was done before counts");
     run(lesson, JourneyTutorial::kReads + 1.0f);
-    expect(!lesson.on() && lesson.strength() == 0.0f, "the last goes once it is read");
+    expect(lesson.shown() == JourneyTutorial::Hands, "that one goes once it is read");
     lesson.start(JourneyTutorial::World);
     lesson.did(JourneyTutorial::World);
     run(lesson, 3.0f);
-    expect(!lesson.on() && lesson.strength() == 0.0f, "or the map was looked at");
+    expect(lesson.shown() == JourneyTutorial::Hands, "or the map was looked at");
+    run(lesson, 20.0f);
+    expect(lesson.on(), "the last one stays for a while");
+    lesson.did(JourneyTutorial::Hands);
+    run(lesson, 1.0f);
+    expect(!lesson.on() && lesson.strength() == 0.0f, "until something was worked by hand");
     lesson.start(JourneyTutorial::Drive);
     run(lesson, 1.0f);
     lesson.dismiss();

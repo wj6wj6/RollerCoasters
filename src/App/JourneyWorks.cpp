@@ -328,8 +328,12 @@ void JourneyPlay::worksGoOn(float seconds)
             continue;
         const bool stands = work < OBSTACLES && flat(body, obstacle(work).at) < kNoticed;
         const bool lies = flat(body, control(work).at) < (work < OBSTACLES ? kComesUp : kNoticed);
-        if (stands || lies)
-            m_game.seeWork(work);
+        if (!stands && !lies)
+            continue;
+        m_game.seeWork(work);
+        // (what the first of those cars is)
+        if (work >= OBSTACLES && works.standing(work - OBSTACLES) == work - OBSTACLES)
+            m_hud.say("A car still stands in this yard.  Something holds its wheels", 6.0f);
     }
     const int shut = m_afoot ? -1 : m_game.stoppedBy();
     if (shut >= 0 && shut != m_stoppedBy)
