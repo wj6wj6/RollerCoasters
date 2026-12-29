@@ -426,6 +426,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         int first;                    // the first vertex, counted from the buffer's start
         int count;                    // a multiple of 4: quads
         float material;               // Materials::tag() (step 10c), BlockMesh::Range's
+        bool fullAlpha = false;       // solids: no vertex asks for the alpha test
         float lo[3] = {}, hi[3] = {}; // streamed solids and plants
     };
     struct Chunk
@@ -464,13 +465,15 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     bool stillWhole(const Fade &fade) const;
     bool traceable(const std::vector<int> &numbers) const;
     // a chunk's ranges, counted from `base` in the vertex buffer
-    static Chunk chunkOf(const LandWorld::PackedChunk &packed, int base, int &longest);
+    static bool chunkOf(const LandWorld::PackedChunk &packed, int base, int &longest, Chunk &chunk,
+                        std::string &error);
     struct Draw
     {
         unsigned int texture;
         int first, count;
         float material;
-        float pattern = 0.0f; // Chunk's
+        bool fullAlpha = false; // Range's
+        float pattern = 0.0f;   // Chunk's
     };
 
     VulkanRenderer *m_renderer = nullptr;
@@ -487,7 +490,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VulkanDrawSets m_sets;                            // sets 0 to 2 and the pipeline layout
     VkPipeline m_pipeline = VK_NULL_HANDLE;           // the fixed lights (blocks.*)
     VkPipeline m_sunPipeline = VK_NULL_HANDLE;        // the sun (blocksSun.vert, sun.frag)
-    VkPipeline m_opaqueShadow = VK_NULL_HANDLE;       // stream only, depth without an alpha test
+    VkPipeline m_opaqueShadow = VK_NULL_HANDLE;       // fully covered blocks: position only
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE;     // into a shadow map (shadowBlocks.*)
     VkPipeline m_depthSolidPipeline = VK_NULL_HANDLE; // the camera's depth, backs left out
     VkPipeline m_hdrPipeline = VK_NULL_HANDLE;        // the sun's, into the sea's pictures

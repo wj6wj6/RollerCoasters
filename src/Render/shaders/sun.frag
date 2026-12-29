@@ -66,7 +66,7 @@ layout(location = 4) in vec4 extra;
 // what the draw is made of (Materials::tag(): the id, the mask in the
 // fraction), as OpenGL's texture unit 2's coordinate (step 10c)
 layout(location = 5) flat in float material;
-layout(location = 6) in float swaying; // over 0: a plant that sways (blocksSun.vert); SUN_RAYS
+layout(location = 6) in vec3 plantWind; // xz displacement; positive y marks a swaying plant
 
 layout(location = 0) out vec4 outColor;
 // Step 10d: the scene's second picture (VulkanSea's, OpenGL's gl_FragData[1]):
@@ -760,6 +760,10 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     face = area > 1e-30 ? face * inversesqrt(area) : n;
     vec3 off = abs(dot(face, n)) < 0.7 ? face : n;
     off = dot(off, l) < 0.0 ? -off : off;
+    // Plant rays already exclude plants. Bias toward the sun instead of
+    // flipping across a thin blade when the wind turns it past grazing.
+    if (sways && submerge == 0.0)
+        off = l;
     vec3 from = p + off * (0.01 + far * 0.0002);
     // Flowers and grass are not drawn far away (their holes fill the picture's
     // small levels), so there they cast no shadow either, or it would be
@@ -861,7 +865,7 @@ vec3 tracedAmbient(vec3 ambient, float shadeCool)
         float depth = 1.0 - texelFetch(rayDepth, pixel, 0).r;
         float apart = abs(depth - (1.0 - gl_FragCoord.z)) / max(depth, 1e-9);
         float same = traced.a > 0.5 ? 1.0 : 0.0;
-        same *= swaying > 0.0 ? 1.0 - smoothstep(0.03, 0.15, apart) : step(apart, 0.005);
+        same *= plantWind.y > 0.0 ? 1.0 - smoothstep(0.03, 0.15, apart) : step(apart, 0.005);
         vec3 found = traced.rgb * mix(vec3(1.0), vec3(0.88, 0.98, 1.20), shadeCool * 0.72);
         // Neither of the next two for Path Tracing, where the light is followed
         // on, and what each grainy picture is bent by would stay in the average:
@@ -1099,6 +1103,11 @@ void main()
     float submerge = 0.0;
     if (!dry && worldPosition.y < sun.lightDirection.w)
         submerge = smoothstep(0.0, 0.9, sun.lightDirection.w - worldPosition.y);
+    // A narrow shadow edge can sweep a whole flower as the crossed quads
+    // bend. Keep most of the direct-light lookup in the plant's rest pose.
+    // Geometry, its cast shadow and underwater plants still move fully.
+    vec3 receiver = worldPosition;
+    receiver.xz -= plantWind.xz * (0.80 * (1.0 - submerge));
     float shadow = 1.0;
     // (under water the edge only a little softer, for the light the water
     // scatters round it: the caustics are the sun's direct light, focused by
@@ -1109,11 +1118,11 @@ void main()
         // (the maps' shadows in the sea's mirrored picture: a small picture that
         // the waves break up, and as many rays as a quarter of the screen)
         shadow = sun.fine.w > 1.5
-                     ? shadowTraced(worldPosition, normalize(worldNormal), l, submerge,
-                                    sun.lightDirection.w - worldPosition.y, foliage, swaying > 0.0, cut)
-                     : shadowAt(worldPosition, n, l, 1.0 + 0.3 * submerge);
+                     ? shadowTraced(receiver, normalize(worldNormal), l, submerge,
+                                    sun.lightDirection.w - worldPosition.y, foliage, plantWind.y > 0.0, cut)
+                     : shadowAt(receiver, n, l, 1.0 + 0.3 * submerge);
 #else
-        shadow = shadowAt(worldPosition, n, l, 1.0 + 0.3 * submerge);
+        shadow = shadowAt(receiver, n, l, 1.0 + 0.3 * submerge);
 #endif
 #if defined(SUN_RAYS) && !defined(SUN_OPAQUE)
     // (only here: shadowTraced() compares the pixels of a 2 x 2 block, and one

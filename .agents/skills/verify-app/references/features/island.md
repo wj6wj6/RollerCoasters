@@ -14,7 +14,7 @@
 
 ## 怎麼用 CLI 驅動
 
-用 `smoke -Only biome` 查看 `biome-goat` 右側雪坡雙角山羊、`biome-strider` 與 `biome-strider-vulkan` 火山橋兩側各一隻熔岩行者、`biome-panda` 左側竹林黑白熊貓與 `biome-frog` 紅樹林泥岸青蛙。紅樹林兩岸共四個錯開的青蛙候選點，不要求同時入鏡。使用 Classic Faithful 32x 執行 `smoke -Only biome-frog`，比對 OpenGL 與 Vulkan High。50.9–51.6 秒可看見兩岸白色暖區青蛙，另用內建材質比對橘色外觀。青蛙支援 frog_warm 與 warm_frog 兩種命名，溫帶與寒帶貼圖亦然。一般模式在泥岸觀察至少 12 秒，確認青蛙會停下、轉身、慢走、蹲低後向前跳，雙後腿伸展，落地不漂移，不進水或站在軌道上。Auto Ride 使用演出經過時間，回跳時位置一致。
+用 `smoke -Only biome` 查看 `biome-goat` 右側雪坡雙角山羊、`biome-strider` 與 `biome-strider-vulkan` 火山橋兩側各一隻熔岩行者、`biome-panda` 左側竹林黑白熊貓與 `biome-frog` 紅樹林泥岸青蛙。紅樹林兩岸共四個錯開的青蛙候選點，不要求同時入鏡。使用 Classic Faithful 32x 執行 `smoke -Only biome-frog`，比對 OpenGL 與 Vulkan High。50.9–51.6 秒可看見兩岸青蛙。每四隻中第二隻優先使用橘色溫帶貼圖，其他三隻優先用綠色寒帶貼圖；僅有一款的資源包共用該款，無貼圖時使用內建綠色與橘色。青蛙支援 frog_warm 與 warm_frog 兩種命名，溫帶與寒帶貼圖亦然。一般模式在泥岸觀察至少 12 秒，確認青蛙會停下、轉身、慢走、蹲低後向前跳，雙後腿伸展，落地不漂移，不進水或站在軌道上。Auto Ride 使用演出經過時間，回跳時位置一致。
 
 展示時連看演出座標 56–65，`wildlife-petals` 與 `wildlife-petals-vulkan` 應在櫻花樹冠下看見花瓣往兩側分開，軌道仍清楚。兩個後端均用 High。用 wildlife-petals-bend 和 wildlife-petals-chase 看 58 的彎道，列車前方枕木上方仍應有低飛花瓣，從軌道中央到土牆之間沒有整條淨空帶，車頭靠近時花瓣才陸續向外揚起。另用 `smoke -Only wildlife-canopy` 看兩個後端的樹下視角。自然落花從櫻花葉底面緩慢飄出，逐漸下沉並左右迴旋。列車揚起的花瓣先向外分開，再放慢擺動。兩種粉色花瓣都有方形缺口，翻轉時兩面可見，跟隨微風橫移。列車揚起的花瓣展開後保持大小，接觸地形才逐片回收。用 SceneryParityCheck 確認離開鏡頭後 62 仍在飄落，跳回同秒位置相同。看 4–6 秒蜜蜂避開、14–16 秒山羊跳起、45–48 秒 `wildlife-scatter` 鸚鵡起飛及雞與熊貓轉向、51 秒青蛙反應。一般模式保留原本飄花與動物動作。
 

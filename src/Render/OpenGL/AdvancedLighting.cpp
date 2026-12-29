@@ -64,6 +64,7 @@ uniform mat4 uInvView;
 uniform mat4 uView;
 uniform float uTime;
 varying vec3 vWorldPos;
+varying vec3 plantWind;
 varying vec3 vWorldNormal;
 varying vec4 vColor;
 // emissive (negative on the island's water: -1 at its open surface, -0.5
@@ -91,11 +92,12 @@ void main()
     // train's green cab and the riders' green shirts.
 
     // Kelp and sea grass sway in the current, the tips the most.
+    plantWind = vec3(0.0);
     float sway = gl_MultiTexCoord1.y;
     if (sway > 0.0) {
         float phase = uTime * 0.9 + world.x * 0.05 + world.z * 0.04;
-        world.x += sin(phase) * 1.4 * sway;
-        world.z += cos(phase * 0.8 + 1.3) * 1.0 * sway;
+        plantWind = vec3(sin(phase) * 1.4 * sway, 1.0, cos(phase * 0.8 + 1.3) * sway);
+        world.xz += plantWind.xz;
         eyePos = uView * world;
     }
 

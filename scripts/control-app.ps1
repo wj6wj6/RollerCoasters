@@ -163,6 +163,16 @@ $Scenarios = @(
     @{ Name = 'show-fracture-opengl-41.2'; Args = @('--tour-at', '41.2', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-fracture-opengl-41.56'; Args = @('--tour-at', '41.56', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-fracture-opengl-41.9'; Args = @('--tour-at', '41.9', '--director', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
+    @{ Name = 'rail-assembly-opengl-0.9'; Args = @('--tour-at', '0.9', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'rail-assembly-opengl-3.5'; Args = @('--tour-at', '3.5', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'rail-assembly-opengl-6.1'; Args = @('--tour-at', '6.1', '--director', '--renderer', 'opengl', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'rail-assembly-vulkan-0.9'; Args = @('--tour-at', '0.9', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'rail-assembly-vulkan-3.5'; Args = @('--tour-at', '3.5', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'rail-assembly-vulkan-6.1'; Args = @('--tour-at', '6.1', '--director', '--renderer', 'vulkan', '--graphics', 'high'); Expect = 0; Shot = $true }
+    @{ Name = 'ride-cost-launch'; Args = @('--tour-at', '0.3', '--director', '--renderer', 'vulkan', '--graphics', 'high', '--size', '1920x1080'); Expect = 0; Shot = $true }
+    @{ Name = 'ride-cost-bridge'; Args = @('--tour-at', '1.42', '--director', '--renderer', 'vulkan', '--graphics', 'high', '--size', '1920x1080'); Expect = 0; Shot = $true }
+    @{ Name = 'ride-cost-approach'; Args = @('--tour-at', '40.6', '--director', '--renderer', 'vulkan', '--graphics', 'high', '--size', '1920x1080'); Expect = 0; Shot = $true }
+    @{ Name = 'ride-cost-dragon'; Args = @('--tour-at', '41.7', '--director', '--renderer', 'vulkan', '--graphics', 'high', '--size', '1920x1080'); Expect = 0; Shot = $true }
     @{ Name = 'show-auto-dragon'; Args = @('--tour-at', '41.7', '--director', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-fly-opengl'; Args = @('--tour-at', '42.12', '--fly', '148.668,64.115,-269.212,19.8,-29.65', '--graphics', 'high', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'show-fly-vulkan'; Args = @('--tour-at', '42.12', '--fly', '148.668,64.115,-269.212,19.8,-29.65', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
@@ -305,6 +315,10 @@ $Scenarios = @(
     @{ Name = 'light-rt-indirect'; Args = @('--renderer', 'vulkan', '--ray-light', 'on', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-rt-reflections'; Args = @('--renderer', 'vulkan', '--ray-reflections', 'on', '--rain', 'on', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'light-rt-shadows'; Args = @('--renderer', 'vulkan', '--ray-shadows', 'on', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
+    @{ Name = 'garden-wind-gl'; Args = @('--renderer', 'opengl', '--graphics', 'high', '--ray-shadows', 'off', '--ray-reflections', 'off', '--ray-light', 'off', '--fly', '-29.95,9.6,-147.5,145,-49', '--time', '14.9', '--size', '1280x800', '--frames', '4'); Expect = 0; Shot = $true }
+    @{ Name = 'garden-wind-vk'; Args = @('--renderer', 'vulkan', '--graphics', 'high', '--ray-shadows', 'off', '--ray-reflections', 'off', '--ray-light', 'off', '--fly', '-29.95,9.6,-147.5,145,-49', '--time', '14.9', '--size', '1280x800', '--frames', '4'); Expect = 0; Shot = $true }
+    @{ Name = 'garden-wind-rt'; Args = @('--renderer', 'vulkan', '--graphics', 'high', '--ray-shadows', 'on', '--ray-reflections', 'off', '--ray-light', 'off', '--fly', '-29.95,9.6,-147.5,145,-49', '--time', '14.9', '--size', '1280x800', '--frames', '4'); Expect = 0; Shot = $true }
+    @{ Name = 'light-rt-garden-edge'; Args = @('--renderer', 'vulkan', '--graphics', 'ultra', '--ray-shadows', 'on', '--ray-reflections', 'off', '--ray-light', 'off', '--fly', '-29.95,9.6,-147.5,145,-49', '--time', '9', '--size', '1280x800', '--frames', '4'); Expect = 0; Shot = $true }
     @{ Name = 'light-rt-garden'; Args = @('--renderer', 'vulkan', '--graphics', 'ultra', '--ray-shadows', 'on', '--ray-reflections', 'on', '--ray-light', 'on', '--fly', '-30,10,-155,145,-23', '--time', '14', '--frames', '45'); Expect = 0; Shot = $true }
     @{ Name = 'light-rt-garden-dlss'; Args = @('--renderer', 'vulkan', '--graphics', 'ultra', '--ray-shadows', 'on', '--ray-reflections', 'on', '--ray-light', 'on', '--fly', '-30,10,-155,145,-23', '--time', '14', '--frames', '45', '--dlss', 'performance', '--size', '1728x1080'); Expect = 0; Shot = $true }
     @{ Name = 'light-water-reflections-off'; Args = @('--water-reflections', 'off', '--camera', 'world'); Expect = 0; Shot = $true }
@@ -465,7 +479,9 @@ function Invoke-Program([string] $program, [string[]] $arguments, [string] $logN
     }
     $log = Join-Path $VerifyDir "$logName.log"
     Write-Host "+ $program $($arguments -join ' ')"
-    & $program @arguments *> $log
+    # Through the pipe: PowerShell does not wait for a windowed program whose
+    # output only goes to a file, and then has no exit code either.
+    & $program @arguments 2>&1 | Out-File -LiteralPath $log
     $code = $LASTEXITCODE
     Get-Content -LiteralPath $log | ForEach-Object { Write-Host "  $_" }
     if ($env:ROLLERCOASTERS_VULKAN_VALIDATION -eq '1' -and

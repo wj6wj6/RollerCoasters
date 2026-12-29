@@ -466,7 +466,11 @@ int main()
                        frogs.open(root.u8string()) &&
                        frogs.entityPicture(Mobs::packNames(Mobs::FROG_SKIN),
                                            Mobs::validator(Mobs::FROG_SKIN), w, h, loaded) &&
-                       w == 96 && h == 96 && loaded == pixels,
+                       w == 96 && h == 96 && loaded == pixels &&
+                       frogs.entityPicture(Mobs::packNames(Mobs::TEMPERATE_FROG_SKIN),
+                                           Mobs::validator(Mobs::TEMPERATE_FROG_SKIN), w, h,
+                                           loaded) &&
+                       loaded == pixels,
                    name);
         }
     }

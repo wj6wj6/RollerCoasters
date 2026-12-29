@@ -6,6 +6,10 @@
 - 同一顯卡交錯測量修改前後的版本。看 `Post effects` 的 CPU 時間、`frame cost` 與 P95、含等待的 `shown` 間隔和實際呈現倍率。切勿把 `could run at` 當作顯示器 FPS。
 - `VulkanSeaLife::recordMotion` 在 CPU 暫存區算好前後矩陣再寫入映射記憶體。若後製 CPU 耗時隨魚群數量明顯增加，檢查矩陣計算是否又讀取了映射記憶體。跑 `VulkanGameCheck --require-validation` 確認魚群移動有速度，靜止與切鏡時歸零。
 
+## Auto Ride 開場與巨龍陰影
+
+以 Classic Faithful 32x 執行 `smoke -Only ride-cost`，對照 Vulkan High 1920×1080 修改前後的地面、橋墩、樹葉孔隙與巨龍投影。再以 `smoke -Only light-rt-garden` 檢查光追相機深度與花草遮蔽。靜態不透明方塊可只寫陰影深度，換包後有透明孔洞的材質仍須裁切。交錯量測同一鏡位的 Shadow maps 和整幀 GPU 時間，另跑完整圈記錄幀間隔 P95、P99 和超過 33.3 ms 的次數。
+
 ## Vulkan 軌道效能
 
 以 Classic Faithful 32x、Vulkan High 執行 `benchmark -Name ride-track`，比較報告中 Track 的 GPU 毫秒與整幀成本。在 Auto Ride 開場、雪山彎道、海底與海灣確認軌道兩側、鏡面倒影和陰影沒有缺段。保留解析度與特效，分段繪製時 draw calls 可能增加。

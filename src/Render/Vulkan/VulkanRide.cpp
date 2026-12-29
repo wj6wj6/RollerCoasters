@@ -428,7 +428,13 @@ int VulkanRide::recordOpening(VkCommandBuffer commands, PartConstants constants,
                 constants.options[3] = r.iron ? Materials::tag(Materials::Steel) : 0.f;
             }
         }
-        translate(constants.model, r.x, r.y, r.z);
+        if (r.x != 0 || r.y != 0 || r.z != 0)
+        {
+            translate(constants.model, r.x + r.pivotX, r.y + r.pivotY, r.z + r.pivotZ);
+            rotate(constants.model, r.yaw, 0, 1, 0);
+            scale(constants.model, r.size, r.size, r.size);
+            translate(constants.model, -r.pivotX, -r.pivotY, -r.pivotZ);
+        }
         vkCmdPushConstants(commands, m_sets.layout(),
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            sizeof(constants), &constants);

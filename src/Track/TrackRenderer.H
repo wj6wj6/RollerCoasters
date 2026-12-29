@@ -98,13 +98,15 @@ struct TrackOpening
 {
     struct Tie
     {
-        float u, sideX, sideZ;
+        float u, sideX, sideZ, x, y, z;
     };
     struct Range
     {
         int vertex, vertices, index, indices;
         bool iron, strip;
         float x, y, z;
+        float yaw = 0, size = 1;
+        float pivotX = 0, pivotY = 0, pivotZ = 0;
     };
     std::vector<Tie> ties;
     std::vector<float> rails;

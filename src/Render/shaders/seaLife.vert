@@ -34,7 +34,7 @@ layout(location = 2) out vec2 uv;
 layout(location = 3) out vec4 colour;
 layout(location = 4) out vec4 extra;
 layout(location = 5) flat out float material; // (no special material: step 10c)
-layout(location = 6) out float swaying; // (never: blocksSun.vert)
+layout(location = 6) out vec3 plantWind; // (never: blocksSun.vert)
 
 void main()
 {
@@ -52,5 +52,5 @@ void main()
     // crystal light, full sky light
     extra = vec4(loGlow.w, 0.0, 0.0, 1.0);
     material = 0.0;
-    swaying = 0.0;
+    plantWind = vec3(0.0);
 }
