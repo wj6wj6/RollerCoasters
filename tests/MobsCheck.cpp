@@ -159,6 +159,16 @@ int main()
         const float wool[3] = {0.5f, 0.25f, 1.0f};
         float where[16];
         translation(100.0f, 5.0f, -40.0f, where);
+        if (kind == Mobs::FROG)
+        {
+            BlockMesh::Batches green, orange;
+            Mobs::quads(kind, 0.f, wool, where, 0, green);
+            Mobs::quads(kind, 0.f, wool, where, 0, orange, 0.f, true);
+            expect(!green[Mobs::FROG_SKIN].empty() && green[Mobs::TEMPERATE_FROG_SKIN].empty() &&
+                       orange[Mobs::FROG_SKIN].empty() &&
+                       orange[Mobs::TEMPERATE_FROG_SKIN].size() == green[Mobs::FROG_SKIN].size(),
+                   "both frog skins cover the full model in separate texture batches");
+        }
         BlockMesh::Batches still, walking;
         char what[96];
         const int first = 7;
