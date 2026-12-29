@@ -62,7 +62,7 @@ MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Con
 | 正式元件整合與 smoke tests | `-Stage test -Config Debug`（先 build） |
 | 安裝與版本驗證 | `-Stage package -Config Debug`（先 build） |
 | 快速檢查 | `-Stage quick`（格式、repository 政策與腳本語法） |
-| Vulkan shader 轉 SPIR-V | `-Stage shaders`：把 `src/Render/shaders/*.vert`、`*.frag`（與它們 `#include` 的 `.glsl`）編進 `src/Render/shaders/SpirV.h`（需要 `glslc` 或 `glslangValidator`；建置本身不需要）。改了 shader 沒重產，`-Stage quick` 會失敗 |
+| Vulkan shader 轉 SPIR-V | `-Stage shaders`：把 `src/Render/shaders/*.vert`、`*.frag`（與它們 `#include` 的 `.glsl`）編進 `src/Render/shaders/SpirV.h`（需要 `glslc` 或 `glslangValidator`；建置本身不需要）。目前的 `SpirV.h` 用 glslang 15.3.0 的 `glslangValidator` 產生；16 之後的版本會輸出 renderer 沒有啟用的 `DemoteToHelperInvocation`，不要混用。改了 shader 沒重產，`-Stage quick` 會失敗 |
 
 `check.ps1` 預設只用一個建置程序，避免筆電卡住；`-Jobs N` 改為 N 個，`-Jobs 0` 用上所有處理器（CI 使用）。
 

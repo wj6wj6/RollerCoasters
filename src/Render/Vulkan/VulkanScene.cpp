@@ -449,7 +449,8 @@ float VulkanScene::follow(const Frame &frame)
     // (no ride is as fast: another place, all of the picture new at once)
     const float far = std::hypot(moved[0], moved[1], moved[2]);
     const bool elsewhere = !last.known || far > (std::max)(60.0f, passed * 1000.0f);
-    if (elsewhere || frame.cameraId != last.camera)
+    // Boarding or stepping off is a cut over a few units: no speed either.
+    if (elsewhere || frame.cameraId != last.camera || far > passed * 1000.0f + 1.0f)
         std::fill(last.velocity, last.velocity + 3, 0.0f);
     else if (passed > 1e-4f)
         for (int k = 0; k < 3; ++k)
@@ -552,7 +553,9 @@ bool VulkanScene::putExtraPiece(int number, const BlockMesh::PackedChunk &chunk)
 {
     if (!m_terrain.putPiece(m_isles->pieceCount() + number, chunk))
         return false;
-    m_extraShown[static_cast<size_t>(number)] = chunk.solid.memory.empty() ? 0 : 1;
+    // (vines alone, without a post, are something to draw too)
+    m_extraShown[static_cast<size_t>(number)] =
+        chunk.solid.memory.empty() && chunk.plant.memory.empty() ? 0 : 1;
     return true;
 }
 
