@@ -394,8 +394,6 @@ class VulkanScene
     bool startIsles(std::string &error); // ADR 0045: the pieces round the first camera
     void streamIsles(const Frame &frame);
     bool putExtraPiece(int number, const BlockMesh::PackedChunk &chunk);
-    static void merge(BlockMesh::PackedChunk &to, const BlockMesh::PackedChunk &from, float x,
-                      float z);
     LightingFrame sunFrame(const Frame &frame, bool riding, bool sea) const;
     int sampleOf(const Frame &in);
     static void traceAll(Frame &in);
@@ -451,10 +449,6 @@ class VulkanScene
     };
     std::unique_ptr<Archipelago> m_isles;
     PieceCopies m_copies{m_terrain};
-    // the other islands' animals, by island, and those of the nearest
-    std::shared_ptr<const LandWorld::Moving> m_isleMoving[Archipelago::ISLES];
-    LandWorld::PackedChunk m_isleNow;
-    unsigned int m_islesMoved = 0; // which of them had theirs in the last frame
     std::vector<int> m_shownPieces, m_droppedPieces;
     std::vector<Archipelago::Mesh> m_newPieces;
     std::vector<unsigned char> m_extraShown;                            // kExtraPieces

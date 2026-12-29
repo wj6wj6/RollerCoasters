@@ -34,7 +34,7 @@ void footing(Grid &g, int x0, int x1, int z0, int z1, int floor)
         for (int bz = z0; bz <= z1; ++bz)
         {
             g.clearAbove(bx, floor - 1, bz);
-            for (int j = floor - 1; j >= kMinY && (j == floor - 1 || g.get(bx, j, bz) == AIR); --j)
+            for (int j = floor - 1; j >= g.y0 && (j == floor - 1 || g.get(bx, j, bz) == AIR); --j)
                 g.put(bx, j, bz, COBBLE);
         }
 }
@@ -46,8 +46,8 @@ int floorHalf(int a)
 
 bool freeCell(const Grid &g, int bx, int j, int bz)
 {
-    return Grid::inside(bx, j, bz) && g.get(bx, j, bz) == AIR &&
-           !isFixture(g.plant[Grid::index(bx, j, bz)]);
+    return g.inside(bx, j, bz) && g.get(bx, j, bz) == AIR &&
+           !isFixture(g.plant[g.index(bx, j, bz)]);
 }
 
 namespace
@@ -57,7 +57,7 @@ void putFixture(Grid &g, int bx, int j, int bz, int plant, unsigned char level)
 {
     if (!freeCell(g, bx, j, bz))
         return;
-    const size_t i = Grid::index(bx, j, bz);
+    const size_t i = g.index(bx, j, bz);
     g.plant[i] = static_cast<unsigned char>(plant);
     g.level[i] = level;
 }
@@ -112,7 +112,7 @@ void buildGableRoof(Grid &g, int b0, int b1, int a0, int a1, int base, bool alon
         else if (g.get(bx, j, bz) == AIR)
         {
             g.put(bx, j, bz, gable);
-            g.plant[Grid::index(bx, j, bz)] = NO_PLANT;
+            g.plant[g.index(bx, j, bz)] = NO_PLANT;
         }
     };
     const int up = alongX ? 1 : 0, down = alongX ? 3 : 2; // rising towards +a, -a
@@ -158,7 +158,7 @@ void buildHipRoof(Grid &g, int x0, int x1, int z0, int z1, int base, int roof, i
                 else if (g.get(bx, j, bz) == AIR)
                 {
                     g.put(bx, j, bz, fill);
-                    g.plant[Grid::index(bx, j, bz)] = NO_PLANT;
+                    g.plant[g.index(bx, j, bz)] = NO_PLANT;
                 }
             }
     }
@@ -205,11 +205,11 @@ void flowerBeds(Grid &g, int x0, int z0, int x1, int z1, int floor, int doorSide
                 continue;
             const int side = bx == x1 + 1 ? 0 : (bz == z1 + 1 ? 1 : (bx == x0 - 1 ? 2 : 3));
             const unsigned int h = hash(abs(2 * bx - x0 - x1), abs(2 * bz - z0 - z1), 813u);
-            if (side == doorSide || h % 5u > 1u || !Grid::inside(bx, floor, bz) ||
+            if (side == doorSide || h % 5u > 1u || !g.inside(bx, floor, bz) ||
                 g.get(bx, floor - 1, bz) != GRASS || g.get(bx, floor, bz) != AIR ||
-                g.plant[Grid::index(bx, floor, bz)] != NO_PLANT)
+                g.plant[g.index(bx, floor, bz)] != NO_PLANT)
                 continue;
-            g.plant[Grid::index(bx, floor, bz)] =
+            g.plant[g.index(bx, floor, bz)] =
                 static_cast<unsigned char>(kBedFlowers[(h >> 4) % 5u]);
         }
 }
@@ -281,7 +281,7 @@ void buildHouse(Grid &g, int x0, int z0, int x1, int z1, int floor, bool doorOnX
     for (int j = wallTop + 1; j <= wallTop + roofRise + 2; ++j)
     {
         g.put(cx, j, cz, COBBLE);
-        g.plant[Grid::index(cx, j, cz)] = NO_PLANT;
+        g.plant[g.index(cx, j, cz)] = NO_PLANT;
     }
 }
 
@@ -295,15 +295,15 @@ void buildLampPost(Grid &g, int bx, int bz, int floor)
 
 void putPath(Grid &g, const Clearance &clear, int bx, int top, int bz, bool edge)
 {
-    if (!Grid::insideColumn(bx, bz) || clear.blocks(bx, top, bz) || g.get(bx, top + 1, bz) != AIR ||
-        isFixture(g.plant[Grid::index(bx, top + 1, bz)]))
+    if (!g.insideColumn(bx, bz) || clear.blocks(bx, top, bz) || g.get(bx, top + 1, bz) != AIR ||
+        isFixture(g.plant[g.index(bx, top + 1, bz)]))
         return;
     const int ground = g.get(bx, top, bz);
     if (ground != GRASS && ground != DIRT && ground != GRAVEL && ground != PATH)
         return;
     const unsigned int h = hash(bx, bz, 787u) % 10u;
     g.put(bx, top, bz, (edge && h < 4u) || h == 0u ? GRAVEL : PATH);
-    g.plant[Grid::index(bx, top + 1, bz)] = NO_PLANT;
+    g.plant[g.index(bx, top + 1, bz)] = NO_PLANT;
 }
 
 bool roomForBuilding(const Clearance &clear, int x0, int x1, int j0, int j1, int z0, int z1)
@@ -311,7 +311,7 @@ bool roomForBuilding(const Clearance &clear, int x0, int x1, int j0, int j1, int
     for (int bx = x0; bx <= x1; ++bx)
         for (int bz = z0; bz <= z1; ++bz)
         {
-            if (!Grid::insideColumn(bx, bz))
+            if (!clear.insideColumn(bx, bz))
                 return false;
             for (int j = j0; j <= j1; ++j)
                 if (clear.blocks(bx, j, bz))
@@ -323,8 +323,8 @@ bool roomForBuilding(const Clearance &clear, int x0, int x1, int j0, int j1, int
 void buildVillage(Grid &g, Extras &extras, const Clearance &clear)
 {
     // level the green, blending into the meadow around it
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
         {
             const float dx = centerOf(bx) - kVillageX, dz = centerOf(bz) - kVillageZ;
             const float d = sqrtf(dx * dx + dz * dz);
@@ -336,10 +336,10 @@ void buildVillage(Grid &g, Extras &extras, const Clearance &clear)
             int target = kVillageTop;
             if (d > kVillageRadius - 10.0f)
                 target = top > kVillageTop ? top - 1 : (top < kVillageTop ? top + 1 : top);
-            if (g.biome[Grid::column(bx, bz)] != MEADOW)
+            if (g.biome[g.column(bx, bz)] != MEADOW)
                 continue;
             g.clearAbove(bx, target, bz);
-            for (int j = kMinY; j <= target; ++j)
+            for (int j = g.y0; j <= target; ++j)
                 g.put(bx, j, bz, j == target ? GRASS : (j > target - 3 ? DIRT : STONE));
         }
 
@@ -549,7 +549,7 @@ void buildVillage(Grid &g, Extras &extras, const Clearance &clear)
                 continue;
             g.put(bx, kVillageTop, bz, bx == fx + 4 ? WATER : FARMLAND);
             if (bx != fx + 4)
-                g.plant[Grid::index(bx, floor, bz)] = WHEAT;
+                g.plant[g.index(bx, floor, bz)] = WHEAT;
         }
     // bordered with oak logs at ground level, as a village farm is
     for (int bx = fx - 1; bx <= fx + 9; ++bx)
@@ -558,7 +558,7 @@ void buildVillage(Grid &g, Extras &extras, const Clearance &clear)
                 !clear.blocks(bx, kVillageTop, bz) && g.get(bx, floor, bz) == AIR)
             {
                 g.put(bx, kVillageTop, bz, OAK_LOG);
-                g.plant[Grid::index(bx, floor, bz)] = NO_PLANT;
+                g.plant[g.index(bx, floor, bz)] = NO_PLANT;
             }
     g.put(fx - 1, floor, fz + 3, HAY);
     g.put(fx - 1, floor, fz + 4, HAY);

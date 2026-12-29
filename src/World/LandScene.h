@@ -71,11 +71,6 @@ const int kChunkCount = kChunksX * kChunksZ;
 // the thread that owns the OpenGL context can do.
 struct LandWorld::Scene
 {
-    explicit Scene(Isle which) : isle(which)
-    {
-    }
-    const Isle isle;
-    std::atomic<bool> blocksOnly{false}; // beginGrid(): nothing is meshed
     // One chunk of the finished grid; false when it is empty.
     bool meshChunk(int cx, int cz, Land::MeshedChunk &chunk) const;
     Land::Grid grid;

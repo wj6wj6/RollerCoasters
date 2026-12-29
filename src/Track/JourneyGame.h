@@ -24,24 +24,24 @@
 class JourneyGame
 {
   public:
-    static constexpr float kCruise = 30.0f; // on the level, units a second
-    static constexpr float kCreep = 12.0f;  // the slowest up a slope
-    static constexpr float kBack = 16.0f;   // reversing
-    static constexpr float kGravity = 20.0f;
+    static constexpr float kCruise = 72.0f; // on the level, units a second
+    static constexpr float kFaster = 6.0f;  // ... more with each great lamp that burns
+    static constexpr float kCreep = 30.0f;  // the slowest up a slope
+    static constexpr float kBack = 30.0f;   // reversing
+    static constexpr float kGravity = 40.0f;
     static constexpr float kTrain = 34.0f; // the train's length, and a little
-    static constexpr float kPour = 95.0f;  // how near the tower light goes over
+    static constexpr float kPour = 210.0f; // how near the tower light goes over
 
-    // Rails `length` long from `from`, going `heading` (radians, 0 towards
-    // +x, a quarter turn towards +z), down to the sea's height, with the train
-    // on them. `lamp`: the middle of the lighthouse's lamp room.
-    void start(const RailNetwork::Land &land, const Pnt3f &from, float heading, float length,
-               const Pnt3f &lamp);
-    // An old station without rails: a place to lay them to.
-    void addStation(const Pnt3f &at)
+    // On the rails that `lay` puts into the net, which are there from the first
+    // (RailNetwork::addOld): the train's front on one of those edges.
+    struct Begin
     {
-        m_net.addOld(at, Pnt3f(1.0f, 0.0f, 0.0f), true);
-    }
-    // The great lamps, instead of start()'s one, each on its island (as
+        int edge = -1;
+        bool on = true;     // from its a to its b
+        float front = 0.0f; // from its a
+    };
+    void start(const RailNetwork::Land &land, const std::function<Begin(RailNetwork &)> &lay);
+    // The great lamps, each on its island (as
     // setIsles() numbers them); and the places to find. After start().
     struct Beacon
     {
@@ -107,34 +107,14 @@ class JourneyGame
         return m_map;
     }
 
-    // Rails still standing out there, broken off at both ends: points from the
-    // first rail to the last, going by the right (0) or the left (1) between
-    // the points `fork` and `join`. As many in each, and the same ones but for
-    // that. Beside the left way, at its point `haltPoint`, someone waits at a
-    // halt (0: nobody). After start().
-    struct Old
-    {
-        std::vector<Pnt3f> ways[2];
-        int fork = 0, join = 0;
-    };
-    void setOld(const Old &old, const Pnt3f &halt, int haltPoint);
-    bool hasOld() const
-    {
-        return m_oldBegins >= 0;
-    }
-    int oldBegins() const // its first anchor
-    {
-        return m_oldBegins;
-    }
-    bool joined() const // to the rails the train came from
-    {
-        return m_joined;
-    }
+    // Someone waits beside the rails at an anchor. `halt`: the middle of what
+    // they stand on, `rails`: the rails there. After start().
+    void setHalt(int anchor, const Pnt3f &halt, const Pnt3f &rails);
     void advance(float seconds);
 
     // The journey so far as text, and from there on again: after everything
-    // above has been set. False when it is none of this map's. From before
-    // there were anchors: all but its rails and the train (startsOver()).
+    // above has been set. False when it is none of this map's. When the old
+    // rails were others: all but its rails and the train (startsOver()).
     std::string save() const;
     bool load(const std::string &text);
     bool startsOver() const
@@ -279,7 +259,7 @@ class JourneyGame
     // On the level, units a second: more with each great lamp that burns.
     float cruise() const
     {
-        return kCruise + 3.5f * static_cast<float>(beaconsLit());
+        return kCruise + kFaster * static_cast<float>(beaconsLit());
     }
     // The small lamps on the way: each wakes when the train's own light
     // reaches it, and a bright one reaches much further than a dim one.
@@ -297,7 +277,7 @@ class JourneyGame
     // How far the train's light reaches over the sea.
     float reach() const
     {
-        return 26.0f + 74.0f * m_light;
+        return 45.0f + 85.0f * m_light;
     }
     // From the train to the tower, over the sea.
     float away() const;
@@ -305,11 +285,11 @@ class JourneyGame
     enum class Step
     {
         Start,   // the train stands in its first station: W
-        Broken,  // the old bridge is gone
         Go,      // it stands, and the rails go on: W
         Fork,    // A or D
         Meet,    // someone gets on: nothing asked
         Lay,     // the rails end
+        Turn,    // ... at an old buffer stop: round, or lay on
         Drive,   // on its way
         Faster,  // it gives too little: downhill
         Resting, // lit: nothing asked
@@ -324,6 +304,7 @@ class JourneyGame
     void move(float dt);
     void meet(float dt);
     float slope() const;
+    float bend() const;
     void changed(); // the rails
     void remember();
     const char *goBack(std::vector<RailNetwork::State> &from, std::vector<RailNetwork::State> &to);
@@ -331,11 +312,11 @@ class JourneyGame
     void askWhich(); // m_at
     void find(float seconds);
     void wakeMap();
+    float dawn() const;
 
     RailNetwork m_net;
     RailRoute m_route;
     std::vector<RailNetwork::State> m_undo, m_redo;
-    Pnt3f m_from;
     std::vector<Beacon> m_beacons{Beacon()};
     size_t m_at = 0;
     std::vector<Find> m_finds;
@@ -350,8 +331,8 @@ class JourneyGame
     int m_drive = 0;        // 1 on, -1 back, 0 brakes
     bool m_turning = false; // round, once it stands
     Pnt3f m_halt, m_haltRails;
-    int m_haltAnchor = -1, m_oldBegins = -1;
-    bool m_joined = false, m_startsOver = false;
+    int m_haltAnchor = -1;
+    bool m_startsOver = false;
     float m_haltAwake = -1.0f, m_met = 0.0f;
     bool m_goOn = false; // (W while someone gets on)
     float m_light = 0.0f, m_seconds = 0.0f, m_time = 0.0f;

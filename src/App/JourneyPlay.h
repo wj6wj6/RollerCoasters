@@ -25,7 +25,7 @@
                     Ctrl+Z, Y undo and do again
                     M         the map
 
-                  Where it has come to is kept (data/archipelago.txt).
+                  Where it has come to is kept (data/expedition.txt).
 
                   Drawn with Vulkan only: the islands come and go in pieces
                   while the camera moves. TrainWindow keeps one of these and
@@ -42,6 +42,7 @@
 #include "Archipelago.h"
 #include "EditOverlay.h"
 #include "JourneyGame.h"
+#include "JourneyMap.h"
 #include "JourneySound.h"
 #include "SceneSettings.h"
 #include "SunLight.h"
@@ -173,7 +174,7 @@ class JourneyPlay
     struct Stood
     {
         std::shared_ptr<const RailNetwork::Rails> rails;
-        std::vector<Archipelago::Cleared> cleared;
+        std::vector<int> cleared; // (Archipelago::carve())
         BlockMesh::PackedChunk trestles;
         int slot = -1; // of the scene's extra pieces, while they are drawn
     };
@@ -218,7 +219,7 @@ class JourneyPlay
     float m_titleAt = -100.0f;
     std::vector<std::pair<std::string, std::string>> m_waiting; // those after it
     bool m_showsMap = false;
-    static constexpr int kMapCells = 150;
+    static constexpr int kMapCells = 200;
     struct Cell
     {
         unsigned char isle = 0, shade = 0; // 0: the sea; how high
@@ -237,5 +238,6 @@ class JourneyPlay
     // --journey
     float m_preview = -1.0f;
     bool m_playsItself = false;
-    float m_nextMove = 0.0f;
+    JourneyMap::Rider m_rider;
+    int m_station = -1; // the one it is at
 };

@@ -371,17 +371,6 @@ void buildScenery(Grid &g, Extras &extras, const BuildProgress &progress = Build
 
 void buildFlat(Grid &g);
 
-// The lighthouse island of Light the Archipelago (LandStorm.cpp), in a grid
-// of its own round its middle.
-void buildStorm(Grid &g, Extras &extras, const BuildProgress &progress = BuildProgress());
-
-// The other large islands (Isles::Which, LandIsles.cpp); and what stands on
-// the lighthouse island besides its lighthouse and its station.
-void buildIsle(int isle, Grid &g, Extras &extras, const BuildProgress &progress = BuildProgress());
-void buildStormSites(Grid &g, const Clearance &clear, Extras &extras);
-// Is there something at (x, z) of an island that no tree may stand in?
-bool keptOpen(int isle, float x, float z);
-
 // When each of the files that build the island was compiled ...
 const char *gridStamp();
 const char *shapeStamp();
@@ -392,8 +381,6 @@ const char *treesStamp();
 const char *plantsStamp();
 const char *lightStamp();
 const char *sceneryStamp();
-const char *stormStamp();
-const char *islesStamp();
 // ... and all of them together, for the key of a saved island.
 std::string buildStamps();
 

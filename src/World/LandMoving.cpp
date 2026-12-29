@@ -325,9 +325,9 @@ void LandWorld::Scene::prepareGarden()
         for (int bz = z0; bz <= z1; ++bz)
             for (int j = kMinY; j <= kMaxY; ++j)
             {
-                if (!Grid::inside(bx, j, bz))
+                if (!grid.inside(bx, j, bz))
                     continue;
-                const size_t cell = Grid::index(bx, j, bz);
+                const size_t cell = grid.index(bx, j, bz);
                 const int kind = grid.plant[cell];
                 if ((kind != LAMP && !(kind >= POPPY && kind <= TULIP) &&
                      !(kind >= OXEYE && kind <= TULIP_ORANGE)) ||
@@ -410,7 +410,7 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
     for (const auto &entry : m_scenery->garden)
         out->garden.push_back(entry.second);
     out->chains = m_scenery->chains;
-    out->home = m_isle == Isle::Home;
+    out->home = true;
     out->hasMill = e.hasMill;
     for (int k = 0; k < 3; ++k)
     {
@@ -431,13 +431,12 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
             for (int c = 0; c < m.columns; ++c)
             {
                 const int bx = m.bx0 + c, bz = m.bz0 + r;
-                m.ground.push_back(Grid::insideColumn(bx, bz)
-                                       ? static_cast<float>(g.top(bx, bz) + 1) * kBlock
-                                       : NAN);
+                m.ground.push_back(
+                    g.insideColumn(bx, bz) ? static_cast<float>(g.top(bx, bz) + 1) * kBlock : NAN);
             }
         out->animals.push_back(std::move(m));
     }
-    if (e.hasGrove && m_isle == Isle::Home) // (its ride goes under the cherry trees)
+    if (e.hasGrove) // (its ride goes under the cherry trees)
     {
         out->falling = fallingPetals(g, e.grove[0], e.grove[2]);
         out->petals.reserve(gustCount * 22);

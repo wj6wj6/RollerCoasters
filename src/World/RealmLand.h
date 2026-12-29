@@ -1,0 +1,188 @@
+/************************************************************************
+     File:        RealmLand.h
+
+     Comment:     The map of Light the Archipelago in blocks, a chunk (32 x 32
+                  columns, 80 units) at a time: any chunk can be made by
+                  itself, always the same, from the shape of the land
+                  (Realm.h), what people built on it (RealmSites), the old
+                  railway's bridges and tunnels (RealmRails) and the trees
+                  whose crowns reach into it. Only the chunks asked for lately
+                  are kept, so the memory they take has nothing to do with how
+                  large the map is.
+
+                  Where the player's rails go through the ground (cut()) the
+                  chunks round there are made again with that room cleared.
+
+                  Any thread may ask. No OpenGL here, nor Vulkan.
+
+*************************************************************************/
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+#include "BlockMesh.h"
+#include "LandGrid.h"
+#include "Realm.h"
+
+namespace Realm
+{
+constexpr int kChunkBlocks = 32;
+constexpr float kChunkSize = static_cast<float>(kChunkBlocks) * WorldShape::kLandBlock; // 80 units
+constexpr int kChunksAcross = 80;                                                       // -40 to 39
+constexpr int kFirstChunk = -kChunksAcross / 2;
+
+// What a site's builder changed of the ground: the cells of each column.
+struct Stamp
+{
+    struct Cell
+    {
+        std::int16_t j;
+        unsigned char block, plant, level;
+    };
+    int x0 = 0, z0 = 0, wide = 0, deep = 0;
+    std::vector<std::uint32_t> first; // of each column's cells, and the end
+    std::vector<Cell> cells;
+    int low = 0, high = 0;
+    bool over(int bx, int bz) const
+    {
+        return bx >= x0 && bz >= z0 && bx < x0 + wide && bz < z0 + deep;
+    }
+    size_t column(int bx, int bz) const
+    {
+        return static_cast<size_t>(bx - x0) * static_cast<size_t>(deep) +
+               static_cast<size_t>(bz - z0);
+    }
+};
+// All of them (RealmSites.cpp); some tens of milliseconds each. For a thread.
+std::vector<Stamp> buildSites(const std::atomic<bool> &cancel);
+// The room a site's builder needs: its half width in blocks, and how far over
+// its level it builds.
+struct Room
+{
+    int half, up;
+};
+Room roomOf(int site);
+
+// The shape of every column of an extent and `margin` more round it.
+struct Plot : Land::Extent
+{
+    Plot(const Land::Extent &extent, int margin);
+    const Column &at(int bx, int bz) const
+    {
+        return columns_[column(bx, bz)];
+    }
+    int top(int bx, int bz) const // the ground's highest layer
+    {
+        return static_cast<int>(floorf(at(bx, bz).height / Land::kBlock));
+    }
+    float steep(int bx, int bz) const; // layers down to the lowest beside it
+    std::vector<int> rails;            // RealmRails::samplesNear all of it
+    std::vector<Column> columns_;
+};
+// Fills a grid with the bare ground and the water of its columns.
+void fillGround(Land::Grid &g, const Plot &plot);
+
+struct Chunk
+{
+    int cx = 0, cz = 0;
+    int low = 0, tall = 0; // layers low to low + tall - 1; under them all is rock
+    std::vector<unsigned char> block, plant, level;
+    std::vector<Ground> kind; // of each column
+
+    static size_t column(int x, int z)
+    {
+        return static_cast<size_t>(x) * kChunkBlocks + static_cast<size_t>(z);
+    }
+    size_t cell(int x, int j, int z) const
+    {
+        return (static_cast<size_t>(x) * static_cast<size_t>(tall) + static_cast<size_t>(j - low)) *
+                   kChunkBlocks +
+               static_cast<size_t>(z);
+    }
+    int get(int x, int j, int z) const
+    {
+        return j < low ? Land::STONE : (j >= low + tall ? Land::AIR : block[cell(x, j, z)]);
+    }
+};
+
+class Land3D
+{
+  public:
+    // The sites, once (for a loading thread). False when cancelled.
+    bool prepare(const std::atomic<bool> &cancel);
+
+    std::shared_ptr<const Chunk> chunk(int cx, int cz) const;
+    // The same for one who goes through the whole map: made, and not kept.
+    std::shared_ptr<const Chunk> passing(int cx, int cz) const
+    {
+        return make(cx, cz);
+    }
+    // Only when it is there already.
+    std::shared_ptr<const Chunk> held(int cx, int cz) const;
+
+    int blockAt(float x, float y, float z) const;
+    // The ground, a building's roof on it or a lake; the sea bed off land.
+    float ground(float x, float z) const;
+    // ... and what a post under `from` stands on: under a bridge, in water.
+    float footing(float x, float z, float from) const;
+    static int biomeAt(float x, float z); // Land::Biome; -1 at sea
+    // Part of a site's own building?
+    bool building(float x, float y, float z) const;
+
+    // The room a train needs along `path` (x, y, z, about a unit apart)
+    // cleared, the trees in it gone; until restore(). -1 when the ground is
+    // nowhere near it. `changed`: the chunks (numbers) this changes.
+    int cut(std::vector<float> path, std::vector<int> &changed);
+    void restore(int cut, std::vector<int> &changed);
+
+    // A chunk's blocks as faces, with its light and its flowers.
+    BlockMesh::PackedChunk mesh(int cx, int cz) const;
+
+    static int chunkOf(float v)
+    {
+        return static_cast<int>(floorf(v / kChunkSize));
+    }
+    static int number(int cx, int cz)
+    {
+        return (cx - kFirstChunk) * kChunksAcross + cz - kFirstChunk;
+    }
+    static bool onMap(int cx, int cz)
+    {
+        return cx >= kFirstChunk && cz >= kFirstChunk && cx < kFirstChunk + kChunksAcross &&
+               cz < kFirstChunk + kChunksAcross;
+    }
+
+  private:
+    struct Cut
+    {
+        std::vector<float> path;
+        float lo[2], hi[2];
+    };
+    std::shared_ptr<const Chunk> make(int cx, int cz) const;
+    void touched(const Cut &cut, std::vector<int> &changed) const;
+
+    std::vector<Stamp> m_stamps;
+    mutable std::mutex m_lock; // what follows
+    struct Kept
+    {
+        std::shared_ptr<const Chunk> chunk;
+        std::uint64_t used = 0;
+    };
+    mutable std::map<int, Kept> m_kept;
+    mutable std::uint64_t m_clock = 0;
+    std::map<int, std::shared_ptr<const Cut>> m_cuts;
+    int m_nextCut = 0;
+    int m_version = 0; // of m_cuts
+};
+
+// How high the platforms beside rails `y` high are.
+float platformOver(float y);
+
+const char *landStamp();
+const char *sitesStamp();
+} // namespace Realm

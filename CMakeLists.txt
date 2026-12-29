@@ -179,11 +179,10 @@ add_library(RollerCoastersCore STATIC
     src/World/LandWaterMotion.h
     src/World/LandBuild.h src/World/LandScenery.cpp src/World/LandTerrain.cpp
     src/World/LandVillage.cpp src/World/LandBuildings.cpp src/World/LandTrees.cpp
-    src/World/LandPlants.cpp src/World/LandLight.cpp src/World/LandStorm.cpp src/World/LandIsles.cpp
+    src/World/LandPlants.cpp src/World/LandLight.cpp
     src/World/LandGrid.h src/World/LandGrid.cpp
     src/World/LandMesh.h src/World/LandMesh.cpp src/World/LandFluidMesh.cpp
     src/World/LandScene.h src/World/LandMoving.cpp src/World/LandSupports.cpp
-    src/World/LandCoarse.h src/World/LandCoarse.cpp
     src/World/Archipelago.h src/World/Archipelago.cpp
     src/World/JourneyMap.h src/World/JourneyMap.cpp
     src/World/LandShape.h src/World/LandShape.cpp
@@ -274,8 +273,9 @@ add_library(RollerCoastersCore STATIC
     src/World/WaterFlow.h src/World/WaterFlow.cpp
     src/Render/OpenGL/WaterSurface.h src/Render/OpenGL/WaterSurface.cpp
     src/Render/Common/WaterWaves.h src/Render/Common/WaterWaves.cpp
-    src/World/StormIsle.h src/World/StormIsle.cpp
-    src/World/Isles.h src/World/Isles.cpp
+    src/World/Realm.h src/World/RealmShape.cpp src/World/RealmRails.h src/World/RealmRails.cpp
+    src/World/RealmLand.h src/World/RealmLand.cpp src/World/RealmSites.cpp
+    src/World/RealmFar.h src/World/RealmFar.cpp
     src/World/WorldShape.h src/World/WorldShape.cpp
     src/World/ZipArchive.h src/World/ZipArchive.cpp)
 include(src/IncludeFolders.cmake)

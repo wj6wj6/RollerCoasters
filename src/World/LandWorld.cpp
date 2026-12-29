@@ -34,8 +34,6 @@
 #include "Mobs.h"
 #include "OceanWorld.h"
 #include "PixelArt.h"
-#include "Isles.h"
-#include "StormIsle.h"
 #include "TexturePack.h"
 #include "WaterFlow.h"
 #include "WorldSave.h"
@@ -43,7 +41,7 @@
 
 using namespace Land;
 
-LandWorld::LandWorld(Isle isle) : m_isle(isle)
+LandWorld::LandWorld()
 {
 }
 
@@ -122,7 +120,7 @@ bool LandWorld::solidAt(bool flat, float x, float y, float z) const
     // island's grid out at sea is open water, whose sea bed is the sea's
     // (OceanWorld::solidAt()).
     const int bx = blockOf(x), j = blockOf(y), bz = blockOf(z);
-    if (!Grid::inside(bx, j, bz))
+    if (!s->grid.inside(bx, j, bz))
         return false;
     const int b = s->grid.get(bx, j, bz);
     return b != AIR && b != WATER;
@@ -190,9 +188,9 @@ int LandWorld::rideObstructions(const std::vector<float> &path)
             for (int bz = blockOf(z - 4.0f); bz <= blockOf(z + 4.0f) && !hit; ++bz)
                 for (int j = blockOf(y - 0.3f); j <= blockOf(y + 5.0f) && !hit; ++j)
                 {
-                    if (!Grid::inside(bx, j, bz))
+                    if (!g.inside(bx, j, bz))
                         continue;
-                    const size_t cell = Grid::index(bx, j, bz);
+                    const size_t cell = g.index(bx, j, bz);
                     const bool plant = g.block[cell] == AIR && g.plant[cell] != NO_PLANT;
                     if (g.block[cell] == AIR && !plant)
                         continue;
@@ -225,22 +223,19 @@ int LandWorld::waterNearRide(const std::vector<float> &path)
 
 namespace
 {
-const char *saveName(bool flat, LandWorld::Isle isle)
+const char *saveName(bool flat)
 {
-    constexpr const char *kNames[] = {"island", "storm", "frost", "ember", "canyon", "elder"};
-    return flat ? "flat" : kNames[static_cast<int>(isle)];
+    return flat ? "flat" : "island";
 }
 
 // What a save of this island must have been made by (WorldSave.h): the
 // files that shape it, built when they were.
-std::string saveKey(bool flat, LandWorld::Isle isle)
+std::string saveKey(bool flat)
 {
-    return std::string(saveName(flat, isle)) + " " + __DATE__ " " __TIME__ + " | " +
-           Land::buildStamps() + " | " + OceanWorld::buildStamp() + " | " +
-           WorldShape::buildStamp() + " | " + StormIsle::buildStamp() + " | " +
-           Isles::buildStamp() + " | " + WaterFlow::buildStamp() + " | " + PixelArt::buildStamp() +
-           " | " + std::to_string(kSizeX) + "x" + std::to_string(kSizeY) + "x" +
-           std::to_string(kSizeZ);
+    return std::string(saveName(flat)) + " " + __DATE__ " " __TIME__ + " | " + Land::buildStamps() +
+           " | " + OceanWorld::buildStamp() + " | " + WorldShape::buildStamp() + " | " +
+           WaterFlow::buildStamp() + " | " + PixelArt::buildStamp() + " | " +
+           std::to_string(kSizeX) + "x" + std::to_string(kSizeY) + "x" + std::to_string(kSizeZ);
 }
 
 std::vector<std::vector<unsigned char> *> gridLayers(Grid &g)
@@ -284,10 +279,10 @@ bool loadExtras(WorldSave::Reader &save, Extras &e)
            save.raw(e.temple, sizeof(e.temple)) && save.raw(&e.hasTemple, sizeof(e.hasTemple));
 }
 
-bool loadGrid(Grid &g, Extras &e, bool flat, LandWorld::Isle isle)
+bool loadGrid(Grid &g, Extras &e, bool flat)
 {
     WorldSave::Reader save;
-    if (!save.open(saveName(flat, isle), saveKey(flat, isle)))
+    if (!save.open(saveName(flat), saveKey(flat)))
         return false;
     for (std::vector<unsigned char> *layer : gridLayers(g))
         if (!save.layer(*layer))
@@ -295,13 +290,13 @@ bool loadGrid(Grid &g, Extras &e, bool flat, LandWorld::Isle isle)
     return loadExtras(save, e) && save.done();
 }
 
-void saveGrid(Grid &g, const Extras &e, bool flat, LandWorld::Isle isle)
+void saveGrid(Grid &g, const Extras &e, bool flat)
 {
-    WorldSave::Writer save(saveKey(flat, isle));
+    WorldSave::Writer save(saveKey(flat));
     for (std::vector<unsigned char> *layer : gridLayers(g))
         save.layer(*layer);
     saveExtras(save, e);
-    save.finish(saveName(flat, isle));
+    save.finish(saveName(flat));
 }
 } // namespace
 
@@ -318,7 +313,7 @@ bool LandWorld::Scene::meshChunk(int column, int row, MeshedChunk &chunk) const
         for (int bz = cz; bz < cz + kChunk && bz < kMaxBZ; ++bz)
             for (int j = kMinY; j <= kMaxY; ++j)
             {
-                const size_t cell = Grid::index(bx, j, bz);
+                const size_t cell = grid.index(bx, j, bz);
                 const int b = grid.block[cell];
                 if (b == AIR && grid.plant[cell] == NO_PLANT)
                     continue;
@@ -374,9 +369,9 @@ void LandWorld::buildScene(Scene &s, bool flat)
     if (!s.gridReady)
     {
         s.fromSave = true;
-        if (loadGrid(s.grid, s.extras, flat, s.isle))
+        if (loadGrid(s.grid, s.extras, flat))
         {
-            if (!flat && s.isle == Isle::Home)
+            if (!flat)
             {
                 placeForagers(s.grid, s.extras.foragers);
                 s.prepareGarden();
@@ -397,17 +392,12 @@ void LandWorld::buildScene(Scene &s, bool flat)
             BuildProgress progress;
             progress.permille = &s.gridPermille;
             progress.cancel = &s.cancel;
-            if (s.isle == Isle::Storm)
-                buildStorm(s.grid, s.extras, progress);
-            else if (s.isle != Isle::Home)
-                buildIsle(static_cast<int>(s.isle), s.grid, s.extras, progress);
-            else
-                buildScenery(s.grid, s.extras, progress);
+            buildScenery(s.grid, s.extras, progress);
         }
         if (s.cancel)
             return; // half built: made again from the start next time
-        saveGrid(s.grid, s.extras, flat, s.isle);
-        if (!flat && s.isle == Isle::Home)
+        saveGrid(s.grid, s.extras, flat);
+        if (!flat)
         {
             placeForagers(s.grid, s.extras.foragers);
             s.prepareGarden();
@@ -416,8 +406,6 @@ void LandWorld::buildScene(Scene &s, bool flat)
         s.gridReady = true;
     }
 
-    if (s.blocksOnly)
-        return;
     for (int cx = 0; cx < kChunksX; ++cx)
         for (int cz = 0; cz < kChunksZ; ++cz)
         {
@@ -439,32 +427,9 @@ void LandWorld::begin(bool flat)
 {
     std::unique_ptr<Scene> &slot = flat ? m_flat : m_scenery;
     if (!slot)
-        slot.reset(new Scene(m_isle));
+        slot.reset(new Scene);
     if (!slot->built && !slot->worker.joinable())
         slot->worker = std::thread(&LandWorld::buildScene, std::ref(*slot), flat);
-}
-
-void LandWorld::beginGrid()
-{
-    if (!m_scenery)
-        m_scenery.reset(new Scene(m_isle));
-    m_scenery->blocksOnly = true;
-    begin(false);
-}
-
-bool LandWorld::gridReady() const
-{
-    return m_scenery && m_scenery->gridReady;
-}
-
-Land::Grid &LandWorld::grid()
-{
-    return m_scenery->grid;
-}
-
-const Land::Grid &LandWorld::grid() const
-{
-    return m_scenery->grid;
 }
 
 namespace
@@ -488,14 +453,6 @@ LandWorld::PackedChunk packed(const MeshedChunk &meshed)
     return chunk;
 }
 } // namespace
-
-LandWorld::PackedChunk LandWorld::meshChunk(int cx, int cz) const
-{
-    MeshedChunk chunk;
-    if (!gridReady() || !m_scenery->meshChunk(cx, cz, chunk))
-        return PackedChunk();
-    return packed(chunk);
-}
 
 bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks)
 {

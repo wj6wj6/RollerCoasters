@@ -82,6 +82,8 @@ bool VulkanScene::start(VulkanRenderer &renderer, const Setup &setup, std::strin
 void VulkanScene::choose(const Setup &setup)
 {
     m_setup = setup;
+    if (m_setup.archipelago)
+        m_setup.seaFloor = false; // (its sea bed is land under water)
     m_pack = setup.pack;
     m_seaPiece.resetDlss();
     m_world.setTexturePack(m_pack);
@@ -198,8 +200,6 @@ bool VulkanScene::setTexturePack(std::shared_ptr<const TexturePack::Pack> pack, 
     m_seaPiece.resetDlss();
     m_world.setTexturePack(m_pack);
     m_ocean.setTexturePack(m_pack);
-    if (m_isles)
-        m_isles->setTexturePack(m_pack);
     const bool scenery = m_setup.island && !m_setup.flat;
     std::string why;
     bool ok = (!m_setup.island || m_terrain.setPictures(islandPictures(m_world), why)) &&
@@ -307,11 +307,11 @@ void VulkanScene::startSeaFloor()
 //========================================================================
 namespace
 {
-// Room for the blocks round the camera (Archipelago::kFullReach), the simpler
-// islands and the trestles: about 100 MB. The most a draw takes: one chunk's
-// faces of one texture.
-constexpr size_t kStreamVertices = 4000000;
-constexpr int kStreamQuads = 24000;
+// Room for the pieces round the camera (Archipelago::kReaches), the wide ones
+// that always are there and the trestles: about 330 MB. The most a draw takes:
+// one chunk's faces of one texture.
+constexpr size_t kStreamVertices = 7500000;
+constexpr int kStreamQuads = 60000;
 } // namespace
 
 bool VulkanScene::startIsles(std::string &error)
@@ -337,11 +337,8 @@ bool VulkanScene::startIsles(std::string &error)
         }
         return m_terrain.copyNow(error);
     };
-    if (!put(m_isles->coarseMeshes()) || !put(m_isles->meshesRound(m_firstEye)))
+    if (!put(m_isles->widePieces()) || !put(m_isles->piecesRound(m_firstEye)))
         return false;
-    m_moving = m_isles->isle(Archipelago::HOME).moving();
-    for (int which = Archipelago::HOME + 1; which < Archipelago::ISLES; ++which)
-        m_isleMoving[which] = m_isles->isle(which).moving();
     return true;
 }
 
@@ -401,30 +398,6 @@ bool VulkanScene::putExtraPiece(int number, const BlockMesh::PackedChunk &chunk)
         return false;
     m_extraShown[static_cast<size_t>(number)] = chunk.solid.memory.empty() ? 0 : 1;
     return true;
-}
-
-// One moving mesh onto the end of another, moved to where its island lies.
-void VulkanScene::merge(BlockMesh::PackedChunk &to, const BlockMesh::PackedChunk &from, float x,
-                        float z)
-{
-    const int base = static_cast<int>(to.solid.memory.size());
-    for (BlockMesh::PackedVertex v : from.solid.memory)
-    {
-        v.pos[0] += x;
-        v.pos[2] += z;
-        to.solid.memory.push_back(v);
-    }
-    for (BlockMesh::Range range : from.solid.ranges)
-    {
-        range.first += base;
-        to.solid.ranges.push_back(range);
-    }
-    const float moved[3] = {x, 0.0f, z};
-    for (int k = 0; k < 3 && !from.solid.memory.empty(); ++k)
-    {
-        to.lo[k] = (std::min)(to.lo[k], from.lo[k] + moved[k]);
-        to.hi[k] = (std::max)(to.hi[k], from.hi[k] + moved[k]);
-    }
 }
 
 bool VulkanScene::build(const Frame &frame, float seconds)
@@ -509,9 +482,7 @@ void VulkanScene::beginLoad(const Order &order)
     choose(order.setup);
     m_loading = true;
     std::copy(order.frame.eye, order.frame.eye + 3, m_firstEye);
-    if (m_isles)
-        m_isles->begin();
-    else if (m_setup.island)
+    if (m_setup.island && !m_isles)
         m_world.begin(m_setup.flat);
     if (m_setup.seaFloor && order.frame.water)
         m_ocean.begin();
@@ -865,21 +836,6 @@ void VulkanScene::placeMovers(const Frame &in)
     if (!m_moving)
         return;
     LandWorld::movingPacked(*m_moving, in.seconds, m_movingNow, in.show);
-    // (none can be made out from another island)
-    unsigned int moved = 0;
-    for (int which = Archipelago::HOME + 1; which < Archipelago::ISLES; ++which)
-    {
-        const float x = Archipelago::middleX(which), z = Archipelago::middleZ(which);
-        if (!m_isleMoving[which] ||
-            std::hypot(in.eye[0] - x - Isles::kMiddleX, in.eye[2] - z - Isles::kMiddleZ) > 560.0f)
-            continue;
-        LandWorld::movingPacked(*m_isleMoving[which], in.seconds, m_isleNow);
-        merge(m_movingNow, m_isleNow, x, z);
-        moved |= 1u << which;
-    }
-    if (moved != m_islesMoved)
-        m_movers.forgetMotion();
-    m_islesMoved = moved;
     m_movers.setMoving(m_movingNow);
 }
 

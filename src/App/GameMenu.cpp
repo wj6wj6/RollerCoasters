@@ -874,7 +874,7 @@ struct WorldEntry
 const WorldEntry kWorlds[] = {
     {"Grand Tour Island", "The island, the sea and the ride round them", "island"},
     {"Flat Island", "Level grass to build a track of your own", "flat"},
-    {"Light the Archipelago", "Lay track to the dark lighthouse", "storm"},
+    {"Light the Archipelago", "Ride the old railway, wake the world", "storm"},
 };
 
 // A small picture of the world: sky, then the island over the sea or the

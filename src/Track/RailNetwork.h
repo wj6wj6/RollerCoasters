@@ -51,7 +51,7 @@ class RailNetwork
     static constexpr float kOverLand = 3.0f;
     static constexpr int kMostWays = 4;
     // The edge of the map: nothing is laid past it.
-    static constexpr float kWest = -2560.0f, kEast = 680.0f, kNorth = -630.0f, kSouth = 2610.0f;
+    static constexpr float kWest = -3150.0f, kEast = 3150.0f, kNorth = -3150.0f, kSouth = 3150.0f;
 
     struct Place
     {

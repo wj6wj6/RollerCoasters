@@ -89,7 +89,10 @@ void JourneyPlay::standRails()
     Archipelago *const isles = world ? world->archipelago() : nullptr;
     if (!isles || !m_begun)
         return;
-    const std::vector<std::shared_ptr<const RailNetwork::Rails>> all = m_game.net().rails();
+    // (the old railway has its own bridges and tunnels)
+    std::vector<std::shared_ptr<const RailNetwork::Rails>> all = m_game.net().rails();
+    all.erase(std::remove_if(all.begin(), all.end(), [](const auto &rails) { return rails->old; }),
+              all.end());
     std::vector<std::shared_ptr<const RailNetwork::Rails>> other;
     for (size_t i = m_stood.size(); i-- > 0;)
     {
@@ -108,8 +111,8 @@ void JourneyPlay::standRails()
         for (Stood &stood : m_stood)
             if (std::any_of(other.begin(), other.end(),
                             [&stood](const auto &gone) { return beside(*gone, *stood.rails); }))
-                if (Archipelago::Cleared again = isles->carve(stood.rails->path()); !again.empty())
-                    stood.cleared.push_back(std::move(again));
+                if (const int again = isles->carve(stood.rails->path()); again >= 0)
+                    stood.cleared.push_back(again);
     const size_t before = m_stood.size();
     for (const std::shared_ptr<const RailNetwork::Rails> &rails : all)
         if (std::none_of(m_stood.begin(), m_stood.end(),
@@ -117,7 +120,8 @@ void JourneyPlay::standRails()
         {
             Stood stood;
             stood.rails = rails;
-            stood.cleared.push_back(isles->carve(rails->path()));
+            if (const int cut = isles->carve(rails->path()); cut >= 0)
+                stood.cleared.push_back(cut);
             m_stood.push_back(std::move(stood));
             other.push_back(rails);
         }
@@ -460,7 +464,7 @@ void JourneyPlay::lay()
         return;
     }
     const RailNetwork::Plan plan = m_plan;
-    const bool joins = !plan.to.none(), was = m_game.joined();
+    const bool joins = !plan.to.none();
     const int end = m_game.lay(plan);
     if (end < 0)
         return;
@@ -475,13 +479,8 @@ void JourneyPlay::lay()
     {
         m_spark = plan.middle; // a light runs over it
         m_sparked = 0.0f;
-        if (m_game.joined() && !was)
-        {
-            say("The bridge is whole again");
-            caption(1);
-        }
-        else
-            say(m_game.net().ports(end).size() > 2 ? "Joined: a new fork" : "Joined");
+        say(m_game.net().ports(end).size() > 2 ? "Joined: a new fork" : "Joined");
+        caption(1);
     }
 }
 

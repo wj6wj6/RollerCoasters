@@ -24,15 +24,15 @@ using PixelArt::hash;
 bool commit(Grid &g, const Clearance &clear, const std::vector<Placed> &blocks)
 {
     for (const Placed &p : blocks)
-        if (!Grid::inside(p.bx, p.j, p.bz) || clear.blocks(p.bx, p.j, p.bz) ||
+        if (!g.inside(p.bx, p.j, p.bz) || clear.blocks(p.bx, p.j, p.bz) ||
             (g.get(p.bx, p.j, p.bz) != AIR && !isGrowth(g.get(p.bx, p.j, p.bz))) ||
-            isFixture(g.plant[Grid::index(p.bx, p.j, p.bz)]))
+            isFixture(g.plant[g.index(p.bx, p.j, p.bz)]))
             return false;
     for (const Placed &p : blocks)
         if (g.get(p.bx, p.j, p.bz) == AIR)
         {
             g.put(p.bx, p.j, p.bz, p.block);
-            g.plant[Grid::index(p.bx, p.j, p.bz)] = NO_PLANT;
+            g.plant[g.index(p.bx, p.j, p.bz)] = NO_PLANT;
         }
     return true;
 }
@@ -233,8 +233,8 @@ bool crowded(const Grid &g, int bx, int j, int bz, int reach)
 void buildGiantTree(Grid &g, const Clearance &clear, Extras &extras)
 {
     int bestX = 0, bestZ = 0, bestTop = 0, bestScore = 1 << 30;
-    for (int bx = kMinBX + 12; bx < kMaxBX - 12; bx += 3)
-        for (int bz = kMinBZ + 12; bz < kMaxBZ - 12; bz += 3)
+    for (int bx = g.x0 + 12; bx < g.x1 - 12; bx += 3)
+        for (int bz = g.z0 + 12; bz < g.z1 - 12; bz += 3)
         {
             const float vx = centerOf(bx) - kVillageX, vz = centerOf(bz) - kVillageZ;
             if (vx * vx + vz * vz < (kVillageRadius + 20.0f) * (kVillageRadius + 20.0f))
@@ -333,8 +333,8 @@ void mangrove(Grid &g, const Clearance &clear, int bx, int base, int bz, unsigne
             for (int k = 1; k <= length; ++k)
             {
                 const int j = crown - k;
-                const size_t cell = Grid::index(bx + dx, j, bz + dz);
-                if (!Grid::inside(bx + dx, j, bz + dz) || g.block[cell] != AIR || g.carved[cell] ||
+                const size_t cell = g.index(bx + dx, j, bz + dz);
+                if (!g.inside(bx + dx, j, bz + dz) || g.block[cell] != AIR || g.carved[cell] ||
                     clear.blocks(bx + dx, j, bz + dz))
                     break;
                 g.plant[cell] = VINES;
@@ -346,13 +346,13 @@ bool bambooCane(Grid &g, const Clearance &clear, int bx, int base, int bz, int h
 {
     for (int k = 0; k < height; ++k)
     {
-        const size_t cell = Grid::index(bx, base + k, bz);
-        if (!Grid::inside(bx, base + k, bz) || g.block[cell] != AIR || g.carved[cell] ||
+        const size_t cell = g.index(bx, base + k, bz);
+        if (!g.inside(bx, base + k, bz) || g.block[cell] != AIR || g.carved[cell] ||
             g.plant[cell] != NO_PLANT || clear.blocks(bx, base + k, bz))
             return false;
     }
     for (int k = 0; k < height; ++k)
-        g.plant[Grid::index(bx, base + k, bz)] = k == height - 1 ? BAMBOO_TOP : BAMBOO;
+        g.plant[g.index(bx, base + k, bz)] = k == height - 1 ? BAMBOO_TOP : BAMBOO;
     return true;
 }
 
@@ -370,8 +370,8 @@ void bambooCanopy(Grid &g, const Clearance &clear, int bx, int top, int bz)
                 if ((reach == 2 || dy == -2) && h % 3u != 0)
                     continue;
                 const int x = bx + dx, y = top + dy, z = bz + dz;
-                const size_t cell = Grid::index(x, y, z);
-                if (!Grid::inside(x, y, z) || g.block[cell] != AIR || g.carved[cell] ||
+                const size_t cell = g.index(x, y, z);
+                if (!g.inside(x, y, z) || g.block[cell] != AIR || g.carved[cell] ||
                     g.plant[cell] != NO_PLANT || clear.blocks(x, y, z))
                     continue;
                 g.block[cell] = LEAVES_BAMBOO;

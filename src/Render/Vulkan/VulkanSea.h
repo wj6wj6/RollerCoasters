@@ -714,7 +714,7 @@ class VulkanSea : public VulkanRenderer::Overlay
     VulkanResources::Image m_coast; // SeaPlan::coastField, RGBA16F
     // ADR 0045: what has been woken (SeaPlan::Wake::painted), R8, and a
     // buffer for each frame to fill it from
-    static constexpr uint32_t kWakeSize = 512;
+    static constexpr uint32_t kWakeSize = 1024;
     VulkanResources::Image m_wakeMap;
     std::vector<VkBuffer> m_wakeBuffers;
     std::vector<VkDeviceMemory> m_wakeMemory;

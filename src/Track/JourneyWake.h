@@ -18,8 +18,8 @@ class JourneyWake
 {
   public:
     // The map's middle and its side, in kSize texels: about 6 units each.
-    static constexpr int kSize = 512;
-    static constexpr float kX = -940.0f, kZ = 990.0f, kSpan = 3280.0f;
+    static constexpr int kSize = 1024;
+    static constexpr float kX = 0.0f, kZ = 0.0f, kSpan = 6560.0f;
 
     // Asleep, all of it. `isle` says which island lies at (x, z), 0 for none.
     void start(const std::function<int(float x, float z)> &isle);

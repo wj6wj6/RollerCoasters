@@ -26,14 +26,14 @@ using PixelArt::hash;
 
 bool openGround(const Grid &g, int bx, int bz, int radius, int biome, int &low, int &high)
 {
-    low = kMaxY + 1;
-    high = kMinY - 1;
+    low = g.y1 + 1;
+    high = g.y0 - 1;
     for (int x = bx - radius; x <= bx + radius; ++x)
         for (int z = bz - radius; z <= bz + radius; ++z)
         {
-            if (!Grid::insideColumn(x, z) || !onIsland(x, z))
+            if (!g.insideColumn(x, z) || !onIsland(x, z))
                 return false;
-            const int here = g.biome[Grid::column(x, z)];
+            const int here = g.biome[g.column(x, z)];
             if (biome >= 0 ? here != biome : (here != ALPINE && here != MEADOW))
                 return false;
             const int top = g.top(x, z);
@@ -70,7 +70,7 @@ bool seenFromRide(const Clearance &clear, int bx, int bz, int from, int to)
             const float a = static_cast<float>(k) * 0.3927f;
             const int x = bx + static_cast<int>(cosf(a) * static_cast<float>(r));
             const int z = bz + static_cast<int>(sinf(a) * static_cast<float>(r));
-            if (Grid::insideColumn(x, z) && clear.nearHigh[Grid::column(x, z)] > -1.0e8f)
+            if (clear.insideColumn(x, z) && clear.nearHigh[clear.column(x, z)] > -1.0e8f)
                 return true;
         }
     return false;
@@ -80,8 +80,8 @@ void buildLake(Grid &g, const Clearance &clear, Extras &extras)
 {
     const int radius = 10;
     int bestX = 0, bestZ = 0, bestLevel = 0, bestScore = 1 << 30;
-    for (int bx = kMinBX + radius + 4; bx < kMaxBX - radius - 4; bx += 4)
-        for (int bz = kMinBZ + radius + 4; bz < kMaxBZ - radius - 4; bz += 4)
+    for (int bx = g.x0 + radius + 4; bx < g.x1 - radius - 4; bx += 4)
+        for (int bz = g.z0 + radius + 4; bz < g.z1 - radius - 4; bz += 4)
         {
             const float vx = centerOf(bx) - kVillageX, vz = centerOf(bz) - kVillageZ;
             if (vx * vx + vz * vz < (kVillageRadius + 40.0f) * (kVillageRadius + 40.0f))
@@ -151,15 +151,15 @@ void buildLake(Grid &g, const Clearance &clear, Extras &extras)
 void buildIceSpikes(Grid &g, const Clearance &clear)
 {
     std::vector<Placed> spike;
-    for (int bx = kMinBX + 2; bx < kMaxBX - 2; ++bx)
-        for (int bz = kMinBZ + 2; bz < kMaxBZ - 2; ++bz)
+    for (int bx = g.x0 + 2; bx < g.x1 - 2; ++bx)
+        for (int bz = g.z0 + 2; bz < g.z1 - 2; ++bz)
         {
             // few of them, and only on level snow: on the slopes they stood
             // out like rows of glass pillars
-            if (g.biome[Grid::column(bx, bz)] != ALPINE || hash(bx, bz, 481u) % 240u != 0)
+            if (g.biome[g.column(bx, bz)] != ALPINE || hash(bx, bz, 481u) % 240u != 0)
                 continue;
             const int top = g.top(bx, bz);
-            if (g.get(bx, top, bz) != SNOW || top + 16 > kMaxY)
+            if (g.get(bx, top, bz) != SNOW || top + 16 > g.y1)
                 continue;
             bool level = true;
             for (int k = 0; k < 4 && level; ++k)
@@ -190,14 +190,14 @@ void buildIceSpikes(Grid &g, const Clearance &clear)
 void buildHoodoos(Grid &g, const Clearance &clear)
 {
     std::vector<Placed> pillar;
-    for (int bx = kMinBX + 2; bx < kMaxBX - 2; ++bx)
-        for (int bz = kMinBZ + 2; bz < kMaxBZ - 2; ++bz)
+    for (int bx = g.x0 + 2; bx < g.x1 - 2; ++bx)
+        for (int bz = g.z0 + 2; bz < g.z1 - 2; ++bz)
         {
-            if (g.biome[Grid::column(bx, bz)] != MESA || hash(bx, bz, 491u) % 90u != 0)
+            if (g.biome[g.column(bx, bz)] != MESA || hash(bx, bz, 491u) % 90u != 0)
                 continue;
             const int top = g.top(bx, bz);
             const int b = g.get(bx, top, bz);
-            if (top < 4 || top + 16 > kMaxY ||
+            if (top < 4 || top + 16 > g.y1 ||
                 (b != RED_SAND && b != CLAY_RED && b != CLAY_ORANGE && b != CLAY_YELLOW &&
                  b != CLAY_WHITE && b != CLAY_BROWN && b != CLAY_GREY))
                 continue;
@@ -223,10 +223,10 @@ void buildHoodoos(Grid &g, const Clearance &clear)
 
 void buildSwampWater(Grid &g, const std::vector<unsigned char> &zone)
 {
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
         {
-            if (g.biome[Grid::column(bx, bz)] != MANGROVE)
+            if (g.biome[g.column(bx, bz)] != MANGROVE)
                 continue;
             const float cx = centerOf(bx), cz = centerOf(bz);
             const int top = g.top(bx, bz);
@@ -234,13 +234,13 @@ void buildSwampWater(Grid &g, const std::vector<unsigned char> &zone)
                 continue;
             const bool pool = WorldShape::inlandNorthEast(cx, cz) >= 4.0f &&
                               valueNoise(cx * 0.06f, cz * 0.06f, 721u) >= 0.48f && top <= 1 &&
-                              !zone[Grid::index(bx, 0, bz)] && !zone[Grid::index(bx, -1, bz)];
+                              !zone[g.index(bx, 0, bz)] && !zone[g.index(bx, -1, bz)];
             if (!pool)
             {
                 // the mud round the pools comes up to their surface, so the
                 // still water has nowhere to run
                 for (int j = top + 1; j <= 0; ++j)
-                    if (!g.carved[Grid::index(bx, j, bz)])
+                    if (!g.carved[g.index(bx, j, bz)])
                         g.put(bx, j, bz, MUD);
                 continue;
             }
@@ -263,10 +263,10 @@ void plantNorthEast(Grid &g, const Clearance &clear, const Extras &extras)
 {
     // the canes' tops, for their leaves once every cane has grown
     std::vector<Placed> caneTops;
-    for (int bx = kMinBX + 5; bx < kMaxBX - 5; ++bx)
-        for (int bz = kMinBZ + 5; bz < kMaxBZ - 5; ++bz)
+    for (int bx = g.x0 + 5; bx < g.x1 - 5; ++bx)
+        for (int bz = g.z0 + 5; bz < g.z1 - 5; ++bz)
         {
-            const int biome = g.biome[Grid::column(bx, bz)];
+            const int biome = g.biome[g.column(bx, bz)];
             if (biome != MANGROVE && biome != BAMBOO_JUNGLE)
                 continue;
             const int top = g.top(bx, bz);
@@ -275,12 +275,12 @@ void plantNorthEast(Grid &g, const Clearance &clear, const Extras &extras)
             const float cx = centerOf(bx), cz = centerOf(bz);
             if (biome == MANGROVE)
             {
-                if ((ground == MUD || ground == WATER) && h % 34u == 0 && top + 18 < kMaxY &&
+                if ((ground == MUD || ground == WATER) && h % 34u == 0 && top + 18 < g.y1 &&
                     !crowded(g, bx, top + 1, bz, 9))
                     mangrove(g, clear, bx, top + 1, bz, h >> 4);
                 continue;
             }
-            if (ground != GRASS || top + 20 > kMaxY)
+            if (ground != GRASS || top + 20 > g.y1)
                 continue;
             // a clearing round the temple, its edge ragged
             if (extras.hasTemple)
@@ -310,9 +310,9 @@ void plantNorthEast(Grid &g, const Clearance &clear, const Extras &extras)
                             for (int k = 1; k <= 4; ++k)
                             {
                                 const int j = top + 8 - k;
-                                const size_t cell = Grid::index(bx + dx, j, bz + dz);
+                                const size_t cell = g.index(bx + dx, j, bz + dz);
                                 if (abs(dx) + abs(dz) < 3 || hash(bx + dx, bz + dz, 745u) % 3u ||
-                                    !Grid::inside(bx + dx, j, bz + dz) || g.block[cell] != AIR ||
+                                    !g.inside(bx + dx, j, bz + dz) || g.block[cell] != AIR ||
                                     clear.blocks(bx + dx, j, bz + dz))
                                     break;
                                 g.plant[cell] = VINES;
@@ -331,11 +331,11 @@ void plantTrees(Grid &g, const Clearance &clear, const Extras &extras)
     // the giant spruces first, here and there in the spruce forest on level
     // ground (the four trunk columns on the same ground), so the smaller
     // spruces grow round them rather than leaving them no room
-    for (int bx = kMinBX + 4; bx < kMaxBX - 5; ++bx)
-        for (int bz = kMinBZ + 4; bz < kMaxBZ - 5; ++bz)
+    for (int bx = g.x0 + 4; bx < g.x1 - 5; ++bx)
+        for (int bz = g.z0 + 4; bz < g.z1 - 5; ++bz)
         {
             const unsigned int h = hash(bx, bz, 911u);
-            if (h % 53u != 0u || g.biome[Grid::column(bx, bz)] != ALPINE)
+            if (h % 53u != 0u || g.biome[g.column(bx, bz)] != ALPINE)
                 continue;
             const int top = g.top(bx, bz);
             const int ground = g.get(bx, top, bz);
@@ -347,18 +347,18 @@ void plantTrees(Grid &g, const Clearance &clear, const Extras &extras)
             megaSpruce(blocks, bx, top + 1, bz, 14 + static_cast<int>((h >> 8) % 8u));
             commit(g, clear, blocks);
         }
-    for (int bx = kMinBX + 1; bx < kMaxBX - 1; ++bx)
-        for (int bz = kMinBZ + 1; bz < kMaxBZ - 1; ++bz)
+    for (int bx = g.x0 + 1; bx < g.x1 - 1; ++bx)
+        for (int bz = g.z0 + 1; bz < g.z1 - 1; ++bz)
         {
             const int top = g.top(bx, bz);
-            if (top < kMinY || top + 12 > kMaxY)
+            if (top < g.y0 || top + 12 > g.y1)
                 continue;
             const int ground = g.get(bx, top, bz);
             const int base = top + 1;
-            if (g.get(bx, base, bz) != AIR || g.carved[Grid::index(bx, base, bz)])
+            if (g.get(bx, base, bz) != AIR || g.carved[g.index(bx, base, bz)])
                 continue;
             const float cx = centerOf(bx), cz = centerOf(bz);
-            const int biome = g.biome[Grid::column(bx, bz)];
+            const int biome = g.biome[g.column(bx, bz)];
             const unsigned int h = hash(bx, bz, 79u);
             const float wood = valueNoise(cx * 0.045f, cz * 0.045f, 83u);
             blocks.clear();
@@ -469,14 +469,14 @@ void plantTrees(Grid &g, const Clearance &clear, const Extras &extras)
 
 void plantFlowers(Grid &g, const Clearance &clear, const Extras &extras)
 {
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
-            for (int j = kMinY; j < kMaxY; ++j)
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
+            for (int j = g.y0; j < g.y1; ++j)
             {
                 const int ground = g.get(bx, j, bz);
                 if (ground != GRASS && ground != RED_SAND && ground != SNOWY_DIRT)
                     continue;
-                const size_t above = Grid::index(bx, j + 1, bz);
+                const size_t above = g.index(bx, j + 1, bz);
                 if (g.block[above] != AIR || g.plant[above] != NO_PLANT || g.carved[above] ||
                     g.sky[above] < 13 || clear.blocks(bx, j + 1, bz))
                     continue;
@@ -518,8 +518,8 @@ void plantFlowers(Grid &g, const Clearance &clear, const Extras &extras)
                     else if (h % 19u == 0)
                         plant = kinds[(h >> 8) % 4u];
                     else if (h % 3u == 1)
-                        plant = g.biome[Grid::column(bx, bz)] == ALPINE && h % 2u == 0 ? FERN
-                                                                                       : TALL_GRASS;
+                        plant =
+                            g.biome[g.column(bx, bz)] == ALPINE && h % 2u == 0 ? FERN : TALL_GRASS;
                 }
                 g.plant[above] = static_cast<unsigned char>(plant);
             }
@@ -545,7 +545,7 @@ void placeAnimals(const Grid &g, const Clearance &clear, Extras &extras)
             for (int dz = -3; dz <= 3 && fine; ++dz)
             {
                 const int there = g.top(bx + dx, bz + dz);
-                const size_t c = Grid::column(bx + dx, bz + dz);
+                const size_t c = g.column(bx + dx, bz + dz);
                 if (there > top + 1 || there < top - 1 || clear.nearHigh[c] > -1.0e8f)
                     fine = false;
             }
@@ -589,7 +589,7 @@ void placeForagers(const Grid &g, std::vector<Forager> &foragers)
             for (int i = bx - radius; i <= bx + radius; ++i)
                 for (int j = bz - radius; j <= bz + radius; ++j)
                 {
-                    if (!Grid::insideColumn(i, j))
+                    if (!g.insideColumn(i, j))
                         continue;
                     const int top = g.top(i, j);
                     const int floor = g.get(i, top, j);
@@ -605,12 +605,12 @@ void placeForagers(const Grid &g, std::vector<Forager> &foragers)
                     // top() skips tree growth. Reserve both body and head space,
                     // including the separate decoration grid (bamboo, fences, snow).
                     if (kind == Mobs::STRIDER &&
-                        (!Grid::inside(i, top + 3, j) || g.solid(i, top + 3, j) ||
-                         g.plant[Grid::index(i, top + 3, j)] != NO_PLANT))
+                        (!g.inside(i, top + 3, j) || g.solid(i, top + 3, j) ||
+                         g.plant[g.index(i, top + 3, j)] != NO_PLANT))
                         continue;
-                    if (!Grid::inside(i, top + 2, j) || g.solid(i, top + 1, j) ||
-                        g.solid(i, top + 2, j) || g.plant[Grid::index(i, top + 1, j)] != NO_PLANT ||
-                        g.plant[Grid::index(i, top + 2, j)] != NO_PLANT)
+                    if (!g.inside(i, top + 2, j) || g.solid(i, top + 1, j) ||
+                        g.solid(i, top + 2, j) || g.plant[g.index(i, top + 1, j)] != NO_PLANT ||
+                        g.plant[g.index(i, top + 2, j)] != NO_PLANT)
                         continue;
                     if (kind >= Mobs::PANDA && nearRail(kind, centerOf(i), centerOf(j)))
                         continue;

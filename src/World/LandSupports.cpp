@@ -18,7 +18,6 @@
 
 #include "LandScene.h"
 #include "BlockMesh.h"
-#include "Isles.h"
 #include "LandGrid.h"
 #include "LandMesh.h"
 #include "LandTextures.h"
@@ -32,41 +31,36 @@ using PixelArt::hash;
 // Where a post of a trestle stands: the ground under (x, z) below `from`
 // height. Water is gone through to its bed and lava stood in; off the island
 // the post goes down to the sea bed.
-float LandWorld::seaBed(float x, float z) const
-{
-    return m_isle == Isle::Home ? OceanWorld::seaFloor(x, z)
-                                : Isles::bed(static_cast<int>(m_isle), x, z);
-}
-
-// The biome at (x, z), or -1 out at sea.
-int LandWorld::biomeAt(float x, float z) const
-{
-    const int bx = blockOf(x), bz = blockOf(z);
-    return Grid::insideColumn(bx, bz) && onLand(bx, bz)
-               ? m_scenery->grid.biome[Grid::column(bx, bz)]
-               : -1;
-}
-
-bool LandWorld::onLand(int bx, int bz) const
-{
-    return Isles::inland(static_cast<int>(m_isle), centerOf(bx), centerOf(bz)) > 0.0f;
-}
-
 float LandWorld::postGround(float x, float z, float from) const
 {
+    if (m_footing.top)
+        return m_footing.top(x, z, from);
     const int bx = blockOf(x), bz = blockOf(z);
-    if (!Grid::insideColumn(bx, bz) || !onLand(bx, bz) || !m_scenery || !m_scenery->gridReady)
-        return seaBed(x, z);
+    if (WorldShape::inland(centerOf(bx), centerOf(bz)) <= 0.0f || !m_scenery ||
+        !m_scenery->gridReady || !m_scenery->grid.insideColumn(bx, bz))
+        return OceanWorld::seaFloor(x, z);
     const Grid &g = m_scenery->grid;
     int j = blockOf(from);
-    j = j > kMaxY ? kMaxY : j;
-    for (; j >= kMinY; --j)
+    j = j > g.y1 ? g.y1 : j;
+    for (; j >= g.y0; --j)
     {
         const int b = g.get(bx, j, bz);
         if (b != AIR && b != WATER && !isGrowth(b))
             return static_cast<float>(j + 1) * kBlock;
     }
-    return seaBed(x, z);
+    return OceanWorld::seaFloor(x, z);
+}
+
+// The biome at (x, z), or -1 out at sea.
+int LandWorld::biomeAt(float x, float z) const
+{
+    if (m_footing.biome)
+        return m_footing.biome(x, z);
+    const int bx = blockOf(x), bz = blockOf(z);
+    const Grid &g = m_scenery->grid;
+    return g.insideColumn(bx, bz) && WorldShape::inland(centerOf(bx), centerOf(bz)) > 0.0f
+               ? g.biome[g.column(bx, bz)]
+               : -1;
 }
 
 // Works out the trestles for a track: one every 13 to 19 units along it,
@@ -1211,7 +1205,7 @@ BlockMesh::Batches LandWorld::supportBatches() const
 bool LandWorld::supportsPacked(const std::vector<float> &path, PackedChunk &out,
                                const std::vector<float> &others)
 {
-    if (!m_scenery || !m_scenery->gridReady)
+    if (!m_footing.top && (!m_scenery || !m_scenery->gridReady))
         return false;
     m_supportOthers = others;
     planSupports(path);

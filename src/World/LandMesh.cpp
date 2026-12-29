@@ -88,7 +88,7 @@ void addBlockFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
         // not culled), so they do not flicker over each other
         if (isLeafBlock(b) && isLeafBlock(beside) && f.normal[0] + f.normal[1] + f.normal[2] < 0)
             continue;
-        if (oy < kMinY)
+        if (oy < g.y0)
             continue; // the underside of the island
         int axisA = 0, axisB = 0;
         if (f.normal[0] != 0)
@@ -286,16 +286,16 @@ namespace
 // How deep the snow in a cell lies, in blocks; 0 when there is none.
 float snowDepth(const Grid &g, int bx, int j, int bz)
 {
-    if (!Grid::inside(bx, j, bz))
+    if (!g.inside(bx, j, bz))
         return 0.0f;
-    const size_t i = Grid::index(bx, j, bz);
+    const size_t i = g.index(bx, j, bz);
     return g.plant[i] == SNOW_LAYER ? static_cast<float>(g.level[i]) / 8.0f : 0.0f;
 }
 } // namespace
 
 void addSnowLayer(const Grid &g, int bx, int j, int bz, Batches &batches)
 {
-    const size_t i = Grid::index(bx, j, bz);
+    const size_t i = g.index(bx, j, bz);
     const float depth = snowDepth(g, bx, j, bz);
     std::vector<Vertex> &out = batches[static_cast<size_t>(LandTextures::SNOW)];
     const float x0 = static_cast<float>(bx) * kBlock, x1 = x0 + kBlock;
@@ -359,7 +359,7 @@ namespace
 void addBox(const Grid &g, int bx, int j, int bz, const float lo[3], const float hi[3],
             Batches &batches, int texture)
 {
-    const size_t i = Grid::index(bx, j, bz);
+    const size_t i = g.index(bx, j, bz);
     const float sky = skyFactor(static_cast<float>(g.sky[i]));
     const float base[3] = {static_cast<float>(bx) * kBlock, static_cast<float>(j) * kBlock,
                            static_cast<float>(bz) * kBlock};
@@ -398,9 +398,9 @@ void addBox(const Grid &g, int bx, int j, int bz, const float lo[3], const float
 // Does a fence reach towards this cell: another fence, or a solid block?
 bool fenceJoins(const Grid &g, int bx, int j, int bz)
 {
-    if (!Grid::inside(bx, j, bz))
+    if (!g.inside(bx, j, bz))
         return false;
-    return g.plant[Grid::index(bx, j, bz)] == FENCE || g.opaque(bx, j, bz);
+    return g.plant[g.index(bx, j, bz)] == FENCE || g.opaque(bx, j, bz);
 }
 } // namespace
 
@@ -439,7 +439,7 @@ namespace
 void addPart(const Grid &g, int bx, int j, int bz, const float lo[3], const float hi[3],
              const float uv[6][4], float glow, Batches &batches, int texture)
 {
-    const size_t i = Grid::index(bx, j, bz);
+    const size_t i = g.index(bx, j, bz);
     const float sky = skyFactor(static_cast<float>(g.sky[i]));
     const float base[3] = {static_cast<float>(bx) * kBlock, static_cast<float>(j) * kBlock,
                            static_cast<float>(bz) * kBlock};
@@ -475,8 +475,8 @@ void addPart(const Grid &g, int bx, int j, int bz, const float lo[3], const floa
 
 void addLantern(const Grid &g, int bx, int j, int bz, Batches &batches)
 {
-    const bool standing = g.opaque(bx, j - 1, bz) || (Grid::inside(bx, j - 1, bz) &&
-                                                      g.plant[Grid::index(bx, j - 1, bz)] == FENCE);
+    const bool standing = g.opaque(bx, j - 1, bz) ||
+                          (g.inside(bx, j - 1, bz) && g.plant[g.index(bx, j - 1, bz)] == FENCE);
     const float u = kBlock / 16.0f;
     const float lift = standing ? 0.0f : 1.0f;
     // faces in kFaces order: +x, -x, +y, -y, +z, -z
@@ -501,7 +501,7 @@ void addLantern(const Grid &g, int bx, int j, int bz, Batches &batches)
 
 void addLilyPad(const Grid &g, int bx, int j, int bz, Batches &batches)
 {
-    const size_t i = Grid::index(bx, j, bz);
+    const size_t i = g.index(bx, j, bz);
     const unsigned int h = hash(bx, bz, 671u);
     std::vector<Vertex> &out = batches[static_cast<size_t>(LandTextures::LILY_PAD)];
     Vertex v;
@@ -539,7 +539,7 @@ namespace
 void addShapeBox(const Grid &g, int bx, int j, int bz, const float lo[3], const float hi[3],
                  Batches &batches, int texture)
 {
-    const size_t i = Grid::index(bx, j, bz);
+    const size_t i = g.index(bx, j, bz);
     const float sky = skyFactor(static_cast<float>(g.sky[i]));
     std::vector<Vertex> &out = batches[static_cast<size_t>(texture)];
     for (const Face &f : kFaces)
@@ -578,7 +578,7 @@ void addShapeBox(const Grid &g, int bx, int j, int bz, const float lo[3], const 
 
 void addShape(const Grid &g, int bx, int j, int bz, Batches &batches)
 {
-    const size_t i = Grid::index(bx, j, bz);
+    const size_t i = g.index(bx, j, bz);
     const int plant = g.plant[i], level = g.level[i];
     const int facing = level & 3;
     const bool high = (level & 4) != 0, corner = (level & 8) != 0;
@@ -689,7 +689,7 @@ void addDoor(const Grid &g, int bx, int j, int bz, Batches &batches)
 
 void addPlant(const Grid &g, int bx, int j, int bz, Batches &batches)
 {
-    const size_t i = Grid::index(bx, j, bz);
+    const size_t i = g.index(bx, j, bz);
     const int plant = g.plant[i];
     // bamboo and vines stack into columns: a whole cell tall, in the same
     // place in every cell of the column and still, so they join up
@@ -746,8 +746,8 @@ void addPlant(const Grid &g, int bx, int j, int bz, Batches &batches)
         // leaves spray out of the cane's upper cells too, so a thicket's
         // crowns join into a green canopy
         bool leafy = false;
-        for (int k = 1; k <= 3 && Grid::inside(bx, j + k, bz); ++k)
-            if (g.plant[Grid::index(bx, j + k, bz)] == BAMBOO_TOP)
+        for (int k = 1; k <= 3 && g.inside(bx, j + k, bz); ++k)
+            if (g.plant[g.index(bx, j + k, bz)] == BAMBOO_TOP)
                 leafy = k < 3 || (h >> 12) % 2u == 0;
         addBambooStalk(plant == BAMBOO_TOP, leafy, cx, y0, cz, h, v, out);
     }

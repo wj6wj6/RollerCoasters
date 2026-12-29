@@ -14,9 +14,10 @@
 #include <array>
 #include <filesystem>
 
-#include "Isles.h"
 #include "JourneyMap.h"
 #include "JourneySound.h"
+#include "Realm.h"
+#include "RealmRails.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
 #include "Ui/PixelFont.h"
@@ -29,18 +30,18 @@ namespace
 constexpr float kDegrees = 57.2957795f;
 constexpr float kFov = 70.0f;
 constexpr float kLookDown = -0.24f; // the driving camera's, radians
-constexpr float kBehind = 25.0f;
+constexpr float kBehind = 27.0f;
 constexpr float kMiddle = 6.0f; // of the train, behind its front
-constexpr float kFlySpeed = 55.0f;
+constexpr float kFlySpeed = 110.0f;
 
 constexpr const char *kCaptions[5] = {
-    "One by one, the islands went dark.", "A broken line needs someone to go first.",
+    "One by one, the islands went dark.", "Someone laid all this so that people could meet.",
     "And far out at sea, a light answered.", "Two can carry a light further than one.",
     "What a light has touched does not go dark again."};
 constexpr float kCaptionSeconds = 6.0f;
-constexpr float kSeesPlaces = 620.0f; // from how far off a place shows its mark
+constexpr float kSeesPlaces = 800.0f; // from how far off a place shows its mark
 constexpr float kBannerSeconds = 4.6f;
-constexpr const char *kFile = "data/archipelago.txt";
+constexpr const char *kFile = "data/expedition.txt";
 
 std::string readFile(const char *path)
 {
@@ -75,7 +76,7 @@ Pnt3f along(float heading, float pitch)
 // kMapCells of them along each side).
 float mapPlace(int cell)
 {
-    return ((static_cast<float>(cell) + 0.5f) / 150.0f - 0.5f) * JourneyWake::kSpan;
+    return ((static_cast<float>(cell) + 0.5f) / 200.0f - 0.5f) * JourneyWake::kSpan;
 }
 
 float smooth(float a, float b, float v)
@@ -143,7 +144,7 @@ void JourneyPlay::enter(bool again)
     land.ground = [this](float x, float z) {
         VulkanScene *const world = scene();
         const Archipelago *const isles = world ? world->archipelago() : nullptr;
-        return isles ? isles->ground(x, z) : Archipelago::seaBed(x, z);
+        return isles ? isles->ground(x, z) : Archipelago::bareGround(x, z);
     };
     land.builtUp = [this](float x, float y, float z) {
         VulkanScene *const world = scene();
@@ -167,7 +168,8 @@ void JourneyPlay::enter(bool again)
     m_points = false;
     m_spark.clear();
     m_plan = RailNetwork::Plan();
-    m_heading = JourneyMap::heading();
+    const Pnt3f way = m_game.front().forward;
+    m_heading = atan2f(way.z, way.x);
     m_turn = 0.0f;
     m_pitch = kLookDown;
     m_back = kBehind;
@@ -181,7 +183,7 @@ void JourneyPlay::enter(bool again)
         told = false;
     m_wasAwake = m_wasAboard = m_wasSeated = false;
     m_since = 0.0f;
-    m_time = m_nextMove = 0.0f;
+    m_time = 0.0f;
     m_wasPouring = false;
     m_wasLit = 0;
     m_follows = m_showsMap = false;
@@ -192,7 +194,9 @@ void JourneyPlay::enter(bool again)
     m_down = 0;
     m_preview = -1.0f;
     m_playsItself = false;
-    view.cameras.flyCam.setReach(2000.0f);
+    m_rider = JourneyMap::Rider();
+    m_station = -1;
+    view.cameras.flyCam.setReach(5000.0f);
     view.cameras.flyCam.setSpeed(kFlySpeed);
     moveCamera(0.0f);
     m_tw.damageMe();
@@ -250,7 +254,8 @@ void JourneyPlay::begin()
             const Pnt3f on = m_game.front().forward;
             m_heading = atan2f(on.z, on.x);
             if (m_game.startsOver())
-                announce("Your islands are still awake", "Rails are built in a new way now");
+                announce("What you lit still burns",
+                         "The old railway has changed: your own rails start over");
             else if (m_game.pieces() > 0)
                 announce("Welcome back", "The train waited for you.  [W]");
         }
@@ -448,7 +453,13 @@ void JourneyPlay::notice()
     if (const int isle = m_game.newIsle(); isle > 0)
     {
         JourneySound::ring(JourneySound::Bell::Isle);
-        announce(Isles::nameOf(isle - 1), "Asleep, until a light comes by");
+        announce(Realm::nameOf(isle - 1), "Asleep, until a light comes by");
+    }
+    if (const int station = JourneyMap::stationAt(m_game.front().at); station != m_station)
+    {
+        m_station = station;
+        if (station >= 0 && m_time > 3.0f)
+            say(RealmRails::stations()[static_cast<size_t>(station)].name, 4.0f);
     }
     if (const int which = m_game.newFind(); which >= 0)
     {
@@ -519,15 +530,13 @@ void JourneyPlay::look()
         for (int column = 0; column < kMapCells; ++column)
         {
             const float x = JourneyWake::kX + mapPlace(column), z = JourneyWake::kZ + mapPlace(row);
-            const int isle = Archipelago::isleAt(x, z);
             Cell &cell = m_shape[static_cast<size_t>(row * kMapCells + column)];
-            if (isle < 0)
+            cell.isle = static_cast<unsigned char>(JourneyMap::regionAt(x, z));
+            if (cell.isle == 0)
                 continue;
-            cell.isle = static_cast<unsigned char>(isle + 1);
-            const float high =
-                Isles::ground(isle, x - Archipelago::middleX(isle), z - Archipelago::middleZ(isle));
+            const float high = Archipelago::bareGround(x, z);
             cell.shade =
-                static_cast<unsigned char>((std::min)(15.0f, (std::max)(0.0f, high / 9.0f)));
+                static_cast<unsigned char>((std::min)(15.0f, (std::max)(0.0f, high / 30.0f)));
         }
 }
 
@@ -601,7 +610,7 @@ void JourneyPlay::moveCamera(float seconds)
         m_forward.normalize();
         if (tilt > 0.0f)
             m_forward = along(m_heading + m_turn, asinf(m_forward.y) + tilt);
-        const float fast = smooth(28.0f, 46.0f, fabsf(m_game.speed()));
+        const float fast = smooth(80.0f, 145.0f, fabsf(m_game.speed()));
         m_fov += (kFov + 14.0f * fast - m_fov) * eased(seconds, 2.5f);
     }
     // The lighthouse lights: a look at all of it, from above the train.
@@ -676,46 +685,13 @@ void JourneyPlay::demo(float seconds)
         m_playsItself = itself;
         return;
     }
-    if (!m_plan.middle.empty())
+    if (m_game.step() == JourneyGame::Step::Start)
     {
-        const Pnt3f to = m_plan.middle.back();
-        const float off =
-            remainderf(atan2f(to.z - m_eye.z, to.x - m_eye.x) - m_heading, 6.2831853f);
-        m_turn += ((std::min)(0.6f, (std::max)(-0.6f, off)) - m_turn) * eased(-seconds, 2.0f);
-    }
-    else
-        m_turn -= m_turn * eased(-seconds, 0.8f);
-    if (m_time < m_nextMove)
-        return;
-    using Step = JourneyGame::Step;
-    switch (m_game.step())
-    {
-    case Step::Start:
         if (m_time < 2.5f)
             return;
-        m_game.go();
         caption(0);
-        break;
-    case Step::Fork: // (to the one who waits)
-        if (!m_game.route().asks() || m_game.fork() > 45.0f)
-            return;
-        turn(-1);
-        break;
-    case Step::Go:
-        m_game.go();
-        break;
-    case Step::Broken:
-    case Step::Lay:
-        // (looks there, and then lays it)
-        if (!m_plan.ok())
-            m_plan = JourneyMap::nextPiece(m_game);
-        else
-            lay();
-        break;
-    default:
-        return;
     }
-    m_nextMove = m_time + 1.0f;
+    m_rider.play(m_game);
 }
 
 //************************************************************************
@@ -907,22 +883,14 @@ void glow(EditOverlay::Painter &painter, const Pnt3f &at, float size, float stre
 }
 } // namespace
 
-// The old line's own: where its rails begin, its fork, its halt.
+// The light over the one who waits.
 void JourneyPlay::paintHalt(EditOverlay::Painter &painter) const
 {
-    if (!m_game.hasOld())
+    if (!m_game.hasHalt())
         return;
     const float height = static_cast<float>(m_tw.trainView->h());
     const float beat = 0.5f + 0.5f * sinf(m_time * 3.0f);
-    if (const RailNetwork::Anchor *const first = m_game.net().anchor(m_game.oldBegins());
-        first && !m_game.joined())
-    {
-        const Pnt3f begins(first->at.x, first->at.y + 3.0f, first->at.z);
-        glow(painter, begins, (std::max)(height * 0.03f, sizeAt(begins, 9.0f + 4.0f * beat)),
-             0.55f + 0.4f * beat, 1.0f, 0.72f, 0.32f);
-    }
-    // the halt's lantern (Archipelago's boxes)
-    const Pnt3f lantern(m_game.halt().x + 3.25f, m_game.halt().y + 6.5f, m_game.halt().z - 3.25f);
+    const Pnt3f lantern(m_game.halt().x, m_game.halt().y + 9.0f, m_game.halt().z);
     const float awake = m_game.haltAwake();
     if (awake < 0.0f)
         glow(painter, lantern, (std::max)(height * 0.02f, sizeAt(lantern, 8.0f)),
@@ -1138,8 +1106,8 @@ std::string JourneyPlay::help() const
     {
     case Step::Start:
         return "The great lamps have gone dark.  [W]  Start the train";
-    case Step::Broken:
-        return "The bridge is gone.  Look at the old rails over there, and [Left click]";
+    case Step::Turn:
+        return "The end of the line.  [R]  Turn the train round";
     case Step::Go:
         return m_game.route().length() - m_game.distance() > 5.0f ? "[W]  Drive on"
                                                                   : "[R]  Turn the train round";
@@ -1259,9 +1227,9 @@ void JourneyPlay::layOutMap(ui::Gui &gui) const
              static_cast<int>(100.0f * m_game.map().share(-1)));
     gui.text(gui.width() / 2, y0 - 12, text, {255, 236, 190, 255}, ui::Align::Center);
     // the land, in its colours where it is awake
-    static constexpr unsigned char kLand[Isles::COUNT][3] = {{112, 176, 84},  {116, 150, 92},
-                                                             {214, 230, 242}, {150, 84, 66},
-                                                             {216, 138, 76},  {84, 142, 74}};
+    static constexpr unsigned char kLand[Realm::REGIONS][3] = {
+        {126, 184, 84},  {176, 170, 104}, {92, 140, 96},  {216, 128, 72},
+        {104, 176, 104}, {70, 128, 148},  {206, 222, 236}};
     for (int row = 0; row < kMapCells; ++row)
     {
         const float z = JourneyWake::kZ + mapPlace(row);
@@ -1334,6 +1302,15 @@ void JourneyPlay::layOutMap(ui::Gui &gui) const
                      there ? ui::Color{250, 214, 130, 255} : ui::Color{130, 136, 146, 255});
         }
     }
+    // the old era's stations
+    for (const RealmRails::Station &station : RealmRails::stations())
+    {
+        const RealmRails::Point p =
+            RealmRails::at(RealmRails::lines()[static_cast<size_t>(station.line)], station.point);
+        at(Pnt3f(p.x, p.y, p.z), x, y);
+        gui.fill({x - 1, y - 1, 3, 3}, {58, 40, 22, 255});
+        gui.fill({x, y, 1, 1}, {255, 250, 230, 255});
+    }
     for (const JourneyGame::Find &find : m_game.finds())
     {
         at(find.at, x, y);
@@ -1351,17 +1328,13 @@ void JourneyPlay::layOutMap(ui::Gui &gui) const
             gui.fill({x - 1, y - 1, 3, 3},
                      beacon.lit() ? ui::Color{255, 255, 255, 255} : ui::Color{120, 200, 255, 255});
     }
-    for (int isle = 0; isle < Isles::COUNT; ++isle)
+    for (int region = 0; region < Realm::REGIONS; ++region)
     {
-        // over its middle, in its own coordinates
-        at(Pnt3f(Isles::originX(isle) + Isles::kMiddleX, 0.0f,
-                 Isles::originZ(isle) + Isles::kMiddleZ),
-           x, y);
-        if (isle == Isles::HOME)
-            at(Pnt3f(0.0f, 0.0f, 0.0f), x, y);
-        const bool known = m_game.visited(isle + 1);
-        y = (std::min)(y + (isle == Isles::HOME ? 14 : 24) * unit, y0 + side - 9);
-        gui.text(x, y, known ? Isles::nameOf(isle) : "???",
+        Pnt3f middle;
+        Realm::middleOf(region, middle.x, middle.z);
+        at(middle, x, y);
+        const bool known = m_game.visited(region + 1);
+        gui.text(x, y, known ? Realm::nameOf(region) : "???",
                  known ? ui::kWhite : ui::Color{170, 176, 186, 255}, ui::Align::Center);
     }
     // the train

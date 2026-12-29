@@ -130,7 +130,7 @@
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| 遊戲目標：自由鋪軌探索五座大島，點亮五盞大燈、找到 26 個地方、接人上車（點亮群島，只有 Vulkan） | ✅ | 標題畫面 `Light the Archipelago`；`smoke -Only journey`；`JourneyGame.*`、`RailNetwork.*`、`RailRoute.*`、`Archipelago.*` |
+| 遊戲目標：沿著舊時代的鐵路與自己鋪的軌道探索七個區域，點亮七盞大燈、找到 38 個地方、接人上車（點亮群島，只有 Vulkan） | ✅ | 標題畫面 `Light the Archipelago`；`smoke -Only journey`；`JourneyGame.*`、`RailNetwork.*`、`RailRoute.*`、`Archipelago.*` |
 
 ## 評分表填寫建議
 
@@ -169,7 +169,7 @@
 | Artistic point 2 | Multi-biome island with landmarks (village, volcano, canyon, mangrove) |
 | Artistic point 3 | Night lanterns and warm light |
 | Artistic point 4 | Coral reef, undersea glass gallery and sea life |
-| Make it a game | Light the Archipelago: lay track wherever you look, explore five big islands and wake them with light |
+| Make it a game | Light the Archipelago: lay track wherever you look, explore seven regions along an old railway and wake them with light |
 
 ## 要自己錄的截圖與影片
 

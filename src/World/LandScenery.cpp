@@ -32,15 +32,15 @@ namespace
 void dressEdges(Grid &g, const Clearance &clear)
 {
     const int sides[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-    for (int bx = kMinBX + 1; bx < kMaxBX - 1; ++bx)
-        for (int bz = kMinBZ + 1; bz < kMaxBZ - 1; ++bz)
+    for (int bx = g.x0 + 1; bx < g.x1 - 1; ++bx)
+        for (int bz = g.z0 + 1; bz < g.z1 - 1; ++bz)
         {
             const unsigned int h = hash(bx, bz, 673u);
             const int top = g.top(bx, bz);
-            if (top < kMinY || top >= kMaxY - 3)
+            if (top < g.y0 || top >= g.y1 - 3)
                 continue;
             const int ground = g.get(bx, top, bz);
-            const int biome = g.biome[Grid::column(bx, bz)];
+            const int biome = g.biome[g.column(bx, bz)];
             const float cx = centerOf(bx), cz = centerOf(bz);
 
             // still water above the sea: a pad now and then, clay below
@@ -49,7 +49,7 @@ void dressEdges(Grid &g, const Clearance &clear)
             {
                 const int surface = top;
                 int bed = top;
-                while (bed > kMinY && g.get(bx, bed, bz) == WATER)
+                while (bed > g.y0 && g.get(bx, bed, bz) == WATER)
                     --bed;
                 const int floorBlock = g.get(bx, bed, bz);
                 if (surface <= kSeaLayer || g.get(bx, surface + 1, bz) != AIR)
@@ -58,7 +58,7 @@ void dressEdges(Grid &g, const Clearance &clear)
                      floorBlock == GRASS) &&
                     valueNoise(cx * 0.12f, cz * 0.12f, 679u) > 0.5f)
                     g.put(bx, bed, bz, CLAY); // in patches, as a lake bed has it
-                const size_t cell = Grid::index(bx, surface, bz);
+                const size_t cell = g.index(bx, surface, bz);
                 // only out on open water (not in a well or a ditch), and not
                 // on the hot spring
                 int open = 0;
@@ -71,7 +71,7 @@ void dressEdges(Grid &g, const Clearance &clear)
             }
 
             // a bank beside still water: sugar cane, one to three high
-            const size_t above = Grid::index(bx, top + 1, bz);
+            const size_t above = g.index(bx, top + 1, bz);
             if ((ground == GRASS || ground == SAND) && g.get(bx, top + 1, bz) == AIR &&
                 g.plant[above] == NO_PLANT && biome != ALPINE)
             {
@@ -80,7 +80,7 @@ void dressEdges(Grid &g, const Clearance &clear)
                 {
                     const int x = bx + d[0], z = bz + d[1];
                     if (g.get(x, top, z) == WATER && g.get(x, top + 1, z) == AIR &&
-                        top > kSeaLayer && g.level[Grid::index(x, top, z)] == 0)
+                        top > kSeaLayer && g.level[g.index(x, top, z)] == 0)
                         shore = true;
                 }
                 if (shore && h % 4u == 0u)
@@ -88,7 +88,7 @@ void dressEdges(Grid &g, const Clearance &clear)
                     const int height = 1 + static_cast<int>((h >> 8) % 3u);
                     for (int k = 1; k <= height; ++k)
                     {
-                        const size_t c = Grid::index(bx, top + k, bz);
+                        const size_t c = g.index(bx, top + k, bz);
                         if (g.get(bx, top + k, bz) != AIR || g.plant[c] != NO_PLANT ||
                             clear.blocks(bx, top + k, bz))
                             break;
@@ -113,9 +113,9 @@ void dressEdges(Grid &g, const Clearance &clear)
                 for (int dx = -4; dx <= 4; ++dx)
                     for (int dz = -4; dz <= 4; ++dz)
                     {
-                        if (!Grid::insideColumn(bx + dx, bz + dz))
+                        if (!g.insideColumn(bx + dx, bz + dz))
                             continue;
-                        const int other = g.biome[Grid::column(bx + dx, bz + dz)];
+                        const int other = g.biome[g.column(bx + dx, bz + dz)];
                         if (other == MESA || other == VOLCANO)
                         {
                             const int d = abs(dx) > abs(dz) ? abs(dx) : abs(dz);
@@ -136,13 +136,13 @@ void dressEdges(Grid &g, const Clearance &clear)
 // 0 elsewhere.
 std::vector<unsigned char> snowCover(const Grid &g)
 {
-    std::vector<unsigned char> cover(static_cast<size_t>(kSizeX) * kSizeZ, 0);
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
+    std::vector<unsigned char> cover(g.columns(), 0);
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
         {
             const int top = g.top(bx, bz);
             const int ground = g.get(bx, top, bz);
-            const int biome = g.biome[Grid::column(bx, bz)];
+            const int biome = g.biome[g.column(bx, bz)];
             const float topY = static_cast<float>(top + 1) * kBlock;
             unsigned char c = 0;
             if (ground == SNOW || ground == SNOWY_DIRT ||
@@ -150,7 +150,7 @@ std::vector<unsigned char> snowCover(const Grid &g)
                 c = 2;
             else if (biome == ALPINE && topY > 30.0f * kLift)
                 c = 1;
-            cover[Grid::column(bx, bz)] = c;
+            cover[g.column(bx, bz)] = c;
         }
     return cover;
 }
@@ -161,22 +161,22 @@ std::vector<unsigned char> snowCover(const Grid &g)
 // light, and never in the train's way.
 void snowfall(Grid &g, const Clearance &clear, const std::vector<unsigned char> &cover)
 {
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
         {
-            const int c = cover[Grid::column(bx, bz)];
+            const int c = cover[g.column(bx, bz)];
             if (c == 0)
                 continue;
-            int j = kMaxY;
-            while (j >= kMinY && g.get(bx, j, bz) == AIR)
+            int j = g.y1;
+            while (j >= g.y0 && g.get(bx, j, bz) == AIR)
                 --j;
-            if (j < kMinY || j >= kMaxY)
+            if (j < g.y0 || j >= g.y1)
                 continue;
             const int b = g.get(bx, j, bz);
             if (b == WATER || b == LAVA || b == ICE || b == SNOW || blockGlow(b) > 0.0f ||
                 (c == 1 && !isGrowth(b)))
                 continue;
-            const size_t cell = Grid::index(bx, j + 1, bz);
+            const size_t cell = g.index(bx, j + 1, bz);
             if (g.plant[cell] != NO_PLANT || g.carved[cell] || clear.blocks(bx, j + 1, bz))
                 continue;
             int depth = 1 + static_cast<int>(hash(bx, bz, 753u) % 2u);
@@ -199,13 +199,13 @@ void snowfall(Grid &g, const Clearance &clear, const std::vector<unsigned char> 
 // surface, and goes in last so nothing is set on it.
 void fillShoreGaps(Grid &g)
 {
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
         {
             if (onIsland(bx, bz) || !OceanWorld::leftToIsland(centerOf(bx), centerOf(bz)))
                 continue;
-            for (int j = kMinY; j <= kSeaLayer - 2; ++j)
-                if (g.get(bx, j, bz) == AIR && !g.carved[Grid::index(bx, j, bz)])
+            for (int j = g.y0; j <= kSeaLayer - 2; ++j)
+                if (g.get(bx, j, bz) == AIR && !g.carved[g.index(bx, j, bz)])
                     g.put(bx, j, bz, SAND);
         }
 }
@@ -302,8 +302,8 @@ const int kShowcaseZ = -30;
 void buildFlat(Grid &g)
 {
     const Clearance clear;
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
             if (onFlatIsland(bx, bz))
             {
                 g.put(bx, -2, bz, DIRT);
@@ -339,8 +339,8 @@ void buildFlat(Grid &g)
             g.put(bx, -1, bz, ICE);
     spreadSky(g);
     // grass and flowers outside the middle, where the track is edited
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
         {
             const float cx = centerOf(bx), cz = centerOf(bz);
             if (!onFlatIsland(bx, bz) || cx * cx + cz * cz < 68.0f * 68.0f ||
@@ -349,9 +349,9 @@ void buildFlat(Grid &g)
             const unsigned int h = hash(bx, bz, 89u);
             const int kinds[4] = {POPPY, DANDELION, CORNFLOWER, TULIP};
             if (h % 17u == 0)
-                g.plant[Grid::index(bx, 0, bz)] = static_cast<unsigned char>(kinds[(h >> 8) % 4u]);
+                g.plant[g.index(bx, 0, bz)] = static_cast<unsigned char>(kinds[(h >> 8) % 4u]);
             else if (h % 4u == 0)
-                g.plant[Grid::index(bx, 0, bz)] = TALL_GRASS;
+                g.plant[g.index(bx, 0, bz)] = TALL_GRASS;
         }
 }
 
@@ -366,7 +366,7 @@ std::string buildStamps()
     std::string all;
     for (const char *stamp :
          {gridStamp(), shapeStamp(), terrainStamp(), villageStamp(), buildingsStamp(), treesStamp(),
-          plantsStamp(), lightStamp(), sceneryStamp(), stormStamp(), islesStamp()})
+          plantsStamp(), lightStamp(), sceneryStamp()})
         all += (all.empty() ? "" : " | ") + std::string(stamp);
     return all;
 }
