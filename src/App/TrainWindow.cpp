@@ -675,19 +675,19 @@ void TrainWindow::layOutInterface()
             drawCaption(gui);
         // Let the last sparks disappear before the bay fades to the closing card.
         const float tail = static_cast<float>(showClock) - TourShow::arrival;
-        if (tail > 1.1f && settings.camera != CameraView::Fly)
+        if (tail > 1.75f && settings.camera != CameraView::Fly)
         {
-            const float dim = TourShow::fade(tail, 1.1f, 3.6f);
+            const float dim = TourShow::fade(tail, 1.75f, 3.75f);
             gui.fill({0, 0, gui.width(), gui.height()},
-                     {4, 7, 16, static_cast<unsigned char>(dim * 174)});
+                     {4, 7, 16, static_cast<unsigned char>(dim * 138)});
             const int x = gui.width() / 2, y = gui.height() / 2;
-            const auto alpha = static_cast<unsigned char>(255 * TourShow::fade(tail, 2.1f, 3.3f));
+            const auto alpha = static_cast<unsigned char>(255 * TourShow::fade(tail, 2.4f, 3.55f));
             const ui::Color gold{255, 214, 128, alpha};
             // Recall the five colours collected by the guide light.
             for (int i = 0; i < TourShow::kStoryColours; ++i)
             {
                 const auto &c = TourShow::storyColours[i];
-                const float at = 1.68f + 0.17f * static_cast<float>(i);
+                const float at = 1.8f + 0.17f * static_cast<float>(i);
                 const ui::Color tint{
                     static_cast<unsigned char>(c[0]), static_cast<unsigned char>(c[1]),
                     static_cast<unsigned char>(c[2]),

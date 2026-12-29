@@ -83,6 +83,7 @@ struct Timeline
            surface = TourShow::elapsedAt(104), lightOut = TourShow::elapsedAt(TourShow::lightOut),
            lightBack = TourShow::elapsedAt(TourShow::lightBack),
            rising = TourShow::elapsedAt(TourShow::lightRises),
+           arrival = TourShow::elapsedAt(TourShow::arrival),
            end = TourShow::elapsedAt(TourShow::duration);
     std::array<double, TourShow::giftCount> gifts{};
     std::array<double, TourShow::shellCount> bursts{};
@@ -339,6 +340,8 @@ void TourAudio::render(double seconds, std::int16_t *output)
         const double air = noise(t * 1150), deep = noise(t * 140), grit = noise(t * 8700);
         // A quiet, continuous rumble with slow variation. Sample by ride time
         // so seeking or resuming never restarts a wheel attack.
+        // Only the bay, score and shells continue once the train stops.
+        const double coast = ramp((cues.arrival - t) / 0.8);
         const double wheels = (0.012 + 0.003 * noise(t * 0.7 + 31)) * noise(t * 230 + 97);
         // Keep the melody audible over the underwater rumble. Ease back to
         // full volume as the guide relights, without a sudden change in gain.
@@ -346,8 +349,8 @@ void TourAudio::render(double seconds, std::int16_t *output)
             ramp((t - cues.lightOut + 0.7) / 0.9) * ramp((cues.lightBack - t) / 0.65);
         const double musicGain = 1 - 0.30 * dark * dark * (3 - 2 * dark);
         const double scoreGain = (1 + 0.22 * lift) * musicGain;
-        double centre =
-            music.mid[i] * scoreGain + 0.04 * deep + (1 - 0.9 * water) * (wheels + 0.018 * air);
+        double centre = music.mid[i] * scoreGain + 0.04 * deep +
+                        (1 - 0.9 * water) * coast * (wheels + 0.018 * air);
         double side = music.side[i] * scoreGain + 0.011 * noise(t * 280 + 75);
         const auto pan = [&](double sample, double balance) {
             centre += sample;
