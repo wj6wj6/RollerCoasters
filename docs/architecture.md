@@ -79,6 +79,12 @@ flowchart LR
     Menu -->|Light the Archipelago| Journey[JourneyPlay / 點亮群島的按鍵、鏡頭與畫面文字]
     Window -->|每幀 advance、按鍵與滑鼠先給它| Journey
     Journey --> JGame[JourneyGame / 車速、小光、大燈與找到的地方]
+    Journey --> Player[PlayerController / 走路、滑翔、游泳]
+    Journey --> Drone[DroneBuilder / 無人機訊號、帳本、叫車]
+    Drone --> JNet
+    Drone -->|叫車與上車時移動列車| JGame
+    JGame -->|遠征：旅人、藍圖、閘門、懷錶、票券| JPuzzles[ExpeditionPuzzles / 能鋪什麼、收集了什麼]
+    JGame -->|遠征：列車到站、橋修好| JEra[EraLayer / 七個區域的時代與五座舊橋]
     JGame --> JRoute[RailRoute / 列車在軌道網上走的路]
     JGame --> JNet[RailNetwork / 錨點與軌道段組成的網]
     JRoute --> JNet
@@ -326,16 +332,20 @@ flowchart LR
 | `src/Track/TourStory.h/.cpp` | Auto Ride 的故事：帶路的光、五種顏色與得到的時刻、字幕、黑龍的回程。光的位置依「沿軌道往前多遠」決定，所以快慢都在畫面同一處，離開軌道後沿海灣的曲線飛；全部由演出位置算出，跳轉不影響。顏色表也是煙火的顏色表，煙火的時刻與位置由 `tourShell()`（`TourSparks.cpp`）給，兩邊不會對不上。`TrainWindow::drawCaption()` 畫字幕，`TourScore.cpp` 用 elapsedAt 把場景樂句排入實際播放時間，按區塊合成琴聲、和聲和立體聲反射，並依同一份時刻加音，熄燈時配樂平滑降至七成並在復光時回到原音量。 |
 | `src/Track/RailNetwork.h/.cpp` | 點亮群島的軌道網：錨點（`Anchor`，最多四條軌道）與軌道段（`Edge`，一條不變的 B-spline `Rails` 的其中一截）。`plan()` 從任何錨點或軌道中段（`Spot`）算出到一個落點或另一處軌道的一段：平面上是「彎、直、彎」，彎由大到小試；高度貼地或離海面固定高度，守住坡度，跨過別的軌道時從上方過，擋到建築時說明原因與位置。`add()` 把中段切開成岔路，`removeEdge()`／`removeAnchor()` 拆除並把切開的接回去，舊鐵道拆不掉；`state()`／`restore()` 給復原與重做，`save()`／`load()` 寫成文字。地面由 `Land` 的兩個函式給，不認得地圖。`RailNetworkCheck` 測試。見 [ADR 0045](adr/0045-archipelago-in-pieces.md)。 |
 | `src/Track/RailRoute.h/.cpp` | 列車在軌道網上走的路：身後 110、前方 520 單位的軌道段排成一條，交給 `CTrack`。前方的岔路（`fork()`）用 `choose()` 選，沒選過就走最直的，記得上次選的；倒車退回岔口前可以重選；`turnRound()` 原地調頭；軌道改了以後找回列車原本的位置。 |
-| `src/Track/JourneyGame.h/.cpp` | 點亮群島的規則，不需視窗：鋪、拆、復原與重做（列車壓著的軌道不能動）；坡度決定車速，車速決定小光亮度，光照到海燈、流進附近的大燈（`Beacon`），經過有名字的地方就算找到（`Find`）；`save()`／`load()` 把整趟與軌道網寫成文字；油門分段（`faster()`／`slower()`）、滑行（`coast()`）、用蒸汽衝刺（`rush()`）與汽笛（`whistle()`）；第一次到老月台會停下讓旅人上車（`met()` 的秒數決定礦車與人的動作）；`step()` 說下一件該做的事，`wake()` 給畫面哪裡亮著，`hour()` 給天亮。`JourneyCheck` 測試。 |
+| `src/Track/JourneyGame.h/.cpp` | 點亮群島的規則，不需視窗：鋪、拆、復原與重做（列車壓著的軌道不能動）；坡度決定車速，車速決定小光亮度，光照到海燈、流進附近的大燈（`Beacon`），經過有名字的地方就算找到（`Find`）；`save()`／`load()` 把整趟與軌道網寫成文字；油門分段（`faster()`／`slower()`）、滑行（`coast()`）、用蒸汽衝刺（`rush()`）與汽笛（`whistle()`）；第一次到老月台會停下讓旅人上車（`met()` 的秒數決定礦車與人的動作）；`step()` 說下一件該做的事，`wake()` 給畫面哪裡亮著，`hour()` 給天亮；`place()` 只移動列車，其他都不變。`JourneyCheck` 測試。 |
+| `src/Track/ExpeditionPuzzles.h/.cpp` | 遠征的收集與謎題，不需視窗：五位旅人的藍圖（`Blueprints`）與加總後的能力（`abilities()`）、沙盒、兩座潮汐閘門（`TideGate`，吃 `WaterWaves::Drop`）、懷錶與限時景色、天氣、票券與剪貼簿；`Progress` 全部存讀。`JourneyGame::setExpedition()` 才會用到，`allowed()` 依它決定能鋪什麼。 |
+| `src/World/EraLayer.h/.cpp` | 遠征的三個時代，只有數字：每個區域的窗光、煙、機械速度與植被（`look()`），過去到荒廢在隧道最暗時換（`beginTunnelTransition()`、`takeFlip()`），列車到站後 7 秒甦醒，五座舊橋斷或修好。畫面還沒有讀它。 |
 | `src/Track/JourneyWake.h/.cpp` | 整張地圖醒了多少：1,024×1,024 的一張圖，列車的光一路塗上去，不會退掉。合成時由 `tonemap.frag` 讀，`M` 的地圖與「亮了多少」也用它。 |
-| `src/Track/JourneySound.h/.cpp` | 點亮群島的聲音，由 `TourAudio::Player` 播放：熄滅時稀疏、點亮後完整的一段旋律，車輪、風聲與鐘聲，全部即時合成。 |
-| `src/App/JourneyPlay.h/.cpp`、`JourneyBuild.cpp` | 點亮群島的前端：進出這個世界時保存與還原設定，開車與鋪軌的按鍵和鏡頭（`SceneCameras::hold()`），從列車上朝視線鋪軌與自動跟著鋪、光點與光束（`EditOverlay`）、`M` 的地圖、存檔，第一人稱（`switchView()`）與自由飛行（`fly()`），`Esc` 先退出地圖、飛行或鋪軌（`back()`），只把附近的軌道交給畫面（`shown()`），岔路的箭頭，老月台的旅人與上車的鏡頭（`TrainModel::person()`、`setVehicles()`），說明文字與橫幅，以及 `--journey` 的自動玩家。`JourneyBuild.cpp` 是鋪軌的部分：準星指到的錨點、軌道或落點，綠、黃、紅的預覽，左鍵鋪、右鍵拆，挖開與放回地形，錨點的燈。 |
-| `src/World/Archipelago.h/.cpp` | 點亮群島的地圖給畫面與規則的一面：`choose()` 用四元樹選現在畫哪幾塊（五級），自己的執行緒做 mesh，`take()` 交出做好的；`carve()`／`restore()` 為玩家的軌道挖開與放回；海燈的位置與模型、岸浪的範圍。 |
+| `src/Track/JourneySound.h/.cpp` | 點亮群島的聲音，由 `TourAudio::Player` 播放：熄滅時稀疏、點亮後完整的一段旋律，車輪、風聲與鐘聲，全部即時合成。遠征改播六層配樂，一位旅人一種樂器（`setAboard()`），各自淡入淡出。 |
+| `src/App/JourneyPlay.h/.cpp`、`JourneyBuild.cpp` | 點亮群島的前端：進出這個世界時保存與還原設定，按鍵、鏡頭（`SceneCameras::hold()`）、說明文字、橫幅、`M` 的地圖、光點與光束（`EditOverlay`）、岔路的箭頭、旅人與上車的鏡頭，以及 `--journey` 的自動玩家。一次只有一個 `Mode`：`Ride`（列車）、`Foot`（步行）、`Drone`（無人機）、`Look`（到處看）；後兩個結束時回到人所在的地方（`m_afoot`），`Esc` 先退出它們與地圖（`back()`）。存檔由另一條執行緒從遊戲的副本寫出。只把附近的軌道交給畫面（`shown()`）。`JourneyBuild.cpp` 是鋪軌：準星指到的錨點、軌道或落點，綠、黃、紅的預覽，鋪與拆，挖開與放回地形，錨點的燈。 |
+| `src/Edit/PlayerController.h/.cpp` | 點亮群島裡走路的人（純計算，不需視窗）：在方塊之間走、跑、跳、自動上一格、抓邊爬上一格；滑翔傘的下沉、俯衝、減速、轉向與熱氣流（`Thermal`）；浮在水面游泳並用 callback 攪動水面；跳車時帶著列車的速度。世界只透過 `World` 的函式得知。`PlayerControllerCheck` 測試。 |
+| `src/Edit/DroneBuilder.h/.cpp` | 工程無人機（純計算）：訊號範圍是人與每個連通錨點周圍的圓（半徑 160，升級到 280）的聯集，靠近邊緣時平順減速；範圍輪廓、預覽的綠黃紅、超出訊號的原因。`RailLedger` 記鋪了與退回多少軌道（全額退回）；`TrainCall` 把列車叫到最近的錨點或放到指定的軌道上。`DroneBuilderCheck` 測試。 |
+| `src/World/Archipelago.h/.cpp` | 點亮群島的地圖給畫面與規則的一面：`choose()` 用四元樹選現在畫哪幾塊（五級），自己的執行緒做 mesh，`take()` 交出做好的；`carve()`／`restore()` 為玩家的軌道挖開與放回；海燈的位置與模型、岸浪的範圍；`lighting` 是七個區域的燈光增益與窗戶的自發光，每幀可改，不重建網格。 |
 | `src/World/Realm.h`、`RealmShape.cpp` | 地圖本身：`shape(x, z)` 由座標算出地面高度、土質與河，七個區域的形狀，45 個有名字的地方（`Realm::site()`，7 個是大燈）。 |
-| `src/World/RealmRails.h/.cpp` | 舊時代的鐵路：四條線的控制點、哪裡是橋、木架或玻璃隧道、彼此在哪裡相接、12 個車站。 |
+| `src/World/RealmRails.h/.cpp` | 舊時代的鐵路：四條線的控制點、哪裡是橋、木架或玻璃隧道、彼此在哪裡相接、12 個車站；`WEATHERED` 是遠征時剩下的部分：五個斷口（`crossings()`）與被淹沒的路段（`overgrown()`），`gapAt()` 給地形判斷哪座橋已經不在。 |
 | `src/World/RealmLand.h/.cpp`、`RealmSites.cpp` | 把一小塊地圖變成方塊：地面、河、舊鐵路的橋與隧道、樹；`RealmSites.cpp` 是城鎮、燈塔、礦場、天文台與車站等建築。 |
 | `src/World/RealmFar.h/.cpp` | 遠處的地：2 到 16 格併成一格的四級，第一次算好後存成 `data/saves/realm.world`。 |
-| `src/World/JourneyMap.h/.cpp` | 把上面的地圖交給規則：整條舊鐵路變成軌道網、大燈與地方、在海上車站等人的旅人，還有會把整條鐵路騎過一遍的自動玩家（`Rider`）。 |
+| `src/World/JourneyMap.h/.cpp` | 把上面的地圖交給規則：整條舊鐵路變成軌道網、大燈與地方、在海上車站等人的旅人，還有會把整條鐵路騎過一遍的自動玩家（`Rider`）。`begin()` 可選完整的或遠征的鐵路，`change()` 在列車行進中換過去。 |
 | `src/Track/TourGallery.cpp`（海底觀景廊） | OpenGL 與 Vulkan 共用拓寬的洞廳。展示列車接近洞穴時一併載入整段觀景廊和晶簇，離開後才移除。洞口框架、柱腳與晶座使用建置海床時快取的地形高度。碎礦以撞擊後實際秒數計算水阻、翻滾與沉降，抵達洞底回收。兩群熱帶魚沿閉合路線游動，魚頭朝路徑切線，水母隨縮傘上浮，巨型魷魚從廊頂通過。生物貼圖後依序放置 TNT 六面展開圖、礦車車身、玻璃與演出圖集。TNT 共用 WorldShape::kLandBlock 邊長，車斗沿用 TrainModel 的面板與材質。 |
 | `src/World/CaveLayout.h/.cpp` | 量出挖通後的洞底、洞口與岩壁（`surveyCave()`，由 `findReef()` 呼叫），觀景廊、晶座與碎礦依此落腳。 |
 | `src/Track/TourDragon.cpp`、`TourAtlas.cpp`（飛行動畫與演出圖集） | 演出圖集存放鱗片、石紋、皮膚、頭部與上顎共用的斜金眼及鼻孔貼圖。256×128 圖集的前 64 欄保留原有展開圖，右側加入透明翼膜、薄片牙齒、頭、腹甲及後足。黑龍和落葉用實際行車秒數相對撞拱時間驅動，石拱碎片沿用演出座標。出林時沿飛行方向以固定步長積分，爬升與俯衝共用每秒 43.74 單位的速度，撞拱後銜接等速轉彎，朝向在轉彎兩端漸變，俯衝後維持平飛，雙翼每秒拍動約 1.47 次，上拍時屈肘收翼，下拍加快並展翼。肩部起伏由頸部反向補償，撞拱後頭、頸、尾依序回彈。髖關節固定在骨盆兩側，撞拱後屈膝、伸踝，三趾朝尾端收攏，胸口維持平飛，頭頸先抬、嘴巴張大，腰部和尾尖依序跟上。轉彎時外側肩關節抬升，翼腕帶動整片翼膜，翼指和凹形後緣由貼圖決定。上下顎夾角的一半決定顎根短段內壁的方向與高度，齒列之間保持鏤空。胸與腰分開轉動，三節頸部及五節尾巴共用腹甲貼圖，頸部截面與尾根前三節逐節等大。軀幹長 8.5，尾長 21.25。圖集排在材質包圖像之後，優先保留材質包提供的生物貼圖。所有演出物件沿用既有渲染流程，共用深度與倒影。 |

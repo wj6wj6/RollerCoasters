@@ -184,9 +184,8 @@ class RailLedger
     int m_done = 0, m_undone = 0;
 };
 
-// The train, called by someone on foot. JourneyGame has one place for it at a
-// time; this puts it on other rails (by its own save and load of only that)
-// and lets it roll in to an anchor.
+// The train, called by someone on foot: put on other rails
+// (JourneyGame::place()), from where it rolls in to an anchor.
 class TrainCall
 {
   public:

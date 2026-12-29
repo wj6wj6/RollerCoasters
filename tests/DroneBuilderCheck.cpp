@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 namespace
@@ -324,6 +325,51 @@ void ledger()
            "in the end everything has come back");
 }
 
+// Whoever boards elsewhere or calls the train keeps all that was lit and found.
+void keeps()
+{
+    JourneyGame game;
+    line(game);
+    JourneyGame::Beacon lamp;
+    lamp.lamp = Pnt3f(200.0f, 30.0f, 60.0f);
+    lamp.name = "Lit";
+    lamp.full = 1.0f;
+    game.setBeacons({lamp});
+    JourneyGame::Find place;
+    place.at = place.mark = Pnt3f(120.0f, 7.0f, 20.0f);
+    place.name = "Found";
+    place.friendly = true;
+    game.setFinds({place});
+    game.setSeaLamps({Pnt3f(360.0f, 0.0f, 10.0f)}); // (it takes some speed)
+    game.go();
+    for (float t = 0.0f; t < 6.0f; t += kFrame)
+        game.advance(kFrame);
+    expect(game.found() == 1 && game.friends() == 1 && game.beaconsLit() == 1 &&
+               game.seaLampsLit() == 1,
+           "something is lit and found on the way");
+    game.rush();
+    for (float t = 0.0f; t < 1.0f; t += kFrame)
+        game.advance(kFrame);
+    const float steam = game.steam(), light = game.light();
+    expect(steam < 1.0f, "and steam used");
+    const std::string before = game.save();
+    // (all of a save but where the train is)
+    const auto rest = [](const std::string &text) {
+        const size_t from = text.find("\ntrain "), to = text.find('\n', from + 1);
+        return text.substr(0, from) + text.substr(to);
+    };
+    const TrainCall::Stop stop =
+        TrainCall::nearestRails(game.net(), Pnt3f(520.0f, 5.0f, 8.0f), 16.0f);
+    expect(TrainCall::put(game, stop, Pnt3f(1.0f, 0.0f, 0.0f)) && game.standing(),
+           "a train under way stands there at once");
+    expect(rest(game.save()) == rest(before) && game.friends() == 1, "all of the journey is kept");
+    expect(game.steam() == steam && game.light() == light, "its steam and its light too");
+    TrainCall call;
+    expect(call.start(game, game.net().anchors()[2].id) && rest(game.save()) == rest(before) &&
+               game.steam() == steam,
+           "and when it is called");
+}
+
 void calls()
 {
     JourneyGame game;
@@ -388,6 +434,7 @@ int main()
     crosses();
     rails();
     ledger();
+    keeps();
     calls();
     if (failures == 0)
         std::printf("DroneBuilder: all right\n");

@@ -162,6 +162,29 @@ const Way kStrait[] = {
     {2005, 185, 43, TIMBER}, {2066, 112, 45, TIMBER},
 };
 
+// What is gone of it, by control points: first the five crossings, then what
+// is overgrown (but for the platforms at a station in between).
+struct Lost
+{
+    const char *name;
+    int region, line, from, to;
+    int piers[3]; // 0: none
+};
+constexpr Lost kLost[] = {
+    {"The Glimmer Brook Bridge", Realm::GLIMMER, RING, 36, 45, {}},
+    {"The Half-Sunken Bridge", Realm::HARBOUR, RING, 123, 173, {148}},
+    {"The Waterfall Arch", Realm::RIDGE, RING, 402, 422, {}},
+    {"The Red Canyon Trestle", Realm::CANYON, RING, 1176, 1201, {}},
+    {"The Long Bridge", Realm::TEA, STRAIT, 58, 142, {79, 100, 121}},
+
+    {"The North-East Coast", Realm::TEA, RING, 646, 790, {}},
+    {"The South-East Coast", Realm::CANYON, RING, 955, 1125, {}},
+    {"The Climb", Realm::PEAK, SUMMIT, 80, 383, {}},
+    {"The Snow Bridge", Realm::PEAK, SUMMIT, 399, 446, {}},
+    {"The Harbour Tunnel", Realm::SUNKEN, SUNKEN, 30, 159, {}},
+    {"The Glass Gallery", Realm::SUNKEN, SUNKEN, 175, 255, {}},
+};
+
 struct Knot
 {
     Point p;
@@ -251,6 +274,7 @@ struct Built
 {
     std::vector<Line> lines;
     std::vector<Station> stations;
+    std::vector<Gap> crossings, overgrown;
     Join joins[LINES][2];
     std::vector<Sample> samples;
     std::vector<std::vector<int>> buckets;
@@ -263,6 +287,18 @@ void addStation(Built &built, int stop, int line, int point)
 {
     const Stop &s = kStops[stop - 1];
     built.stations.push_back({s.name, line, point, s.alongX, s.region});
+}
+
+// Of its rails from one control point to another.
+float lengthOf(const Line &line, int from, int to)
+{
+    float length = 0.0f;
+    for (int i = from; i < to; ++i)
+    {
+        const Point a = at(line, i), b = at(line, i + 1);
+        length += std::hypot(apart(a, b), a.y - b.y);
+    }
+    return length;
 }
 
 // The point of `line` nearest to (x, z).
@@ -555,6 +591,7 @@ Built build()
         const Line &line = built.lines[static_cast<size_t>(l)];
         float along = 0.0f, since = kSample;
         Point before = at(line, 1);
+        std::vector<float> reached(line.points.size(), 0.0f); // each control point
         for (size_t i = 1; i + 2 < line.points.size(); ++i)
             for (int k = 0; k < 10; ++k)
             {
@@ -570,6 +607,8 @@ Built build()
                 const float step = apart(before, here);
                 along += step;
                 since += step;
+                if (k == 0)
+                    reached[i] = along;
                 if (since < kSample)
                 {
                     before = here;
@@ -604,6 +643,19 @@ Built build()
                                              static_cast<size_t>(built.across) +
                                          static_cast<size_t>(bz)]
                                 .push_back(number);
+            }
+        for (const Lost &lost : kLost)
+            if (lost.line == l)
+            {
+                Gap gap{lost.name, lost.region, l, lost.from, lost.to, {}, 0.0f, 0.0f, 0.0f};
+                for (int pier : lost.piers)
+                    if (pier > 0)
+                        gap.piers.push_back(pier);
+                gap.length = lengthOf(line, lost.from, lost.to);
+                gap.begins = reached[static_cast<size_t>(lost.from)];
+                gap.ends = reached[static_cast<size_t>(lost.to)];
+                (&lost - kLost < CROSSINGS ? built.crossings : built.overgrown)
+                    .push_back(std::move(gap));
             }
     }
     return built;
@@ -666,6 +718,71 @@ void samplesNear(float x, float z, float side, std::vector<int> &out)
 const std::vector<Station> &stations()
 {
     return all().stations;
+}
+
+const std::vector<Gap> &crossings()
+{
+    return all().crossings;
+}
+
+const std::vector<Gap> &overgrown()
+{
+    return all().overgrown;
+}
+
+int gapAt(const Sample &sample)
+{
+    int number = 0;
+    for (const std::vector<Gap> *gaps : {&crossings(), &overgrown()})
+        for (const Gap &gap : *gaps)
+        {
+            if (gap.line == sample.line && sample.along > gap.begins && sample.along < gap.ends)
+                return number;
+            ++number;
+        }
+    return -1;
+}
+
+std::vector<int> anchorsOf(int line, Network network)
+{
+    std::vector<int> anchors = lines()[static_cast<size_t>(line)].anchors;
+    if (network == INTACT)
+        return anchors;
+    for (const std::vector<Gap> *gaps : {&crossings(), &overgrown()})
+        for (const Gap &gap : *gaps)
+            if (gap.line == line)
+            {
+                anchors.erase(
+                    std::remove_if(anchors.begin(), anchors.end(),
+                                   [&gap](int i) { return i >= gap.from && i <= gap.to; }),
+                    anchors.end());
+                anchors.insert(anchors.end(), {gap.from, gap.to});
+            }
+    std::sort(anchors.begin(), anchors.end());
+    return anchors;
+}
+
+bool railsBetween(int line, int from, int to, Network network)
+{
+    if (network == INTACT)
+        return true;
+    for (const std::vector<Gap> *gaps : {&crossings(), &overgrown()})
+        for (const Gap &gap : *gaps)
+            if (gap.line == line && from < gap.to && to > gap.from)
+                return false;
+    return true;
+}
+
+float share(Network network)
+{
+    float whole = 0.0f, gone = 0.0f;
+    for (const Line &line : lines())
+        whole += lengthOf(line, 1, static_cast<int>(line.points.size()) - 2);
+    if (network == WEATHERED)
+        for (const std::vector<Gap> *gaps : {&crossings(), &overgrown()})
+            for (const Gap &gap : *gaps)
+                gone += gap.length;
+    return 1.0f - gone / whole;
 }
 
 const char *buildStamp()

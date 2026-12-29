@@ -1,11 +1,13 @@
 # Light the Archipelago（點亮群島）
 
-標題畫面的黃色按鈕，只有 Vulkan。程式：`JourneyPlay.*`（按鍵、鏡頭、畫面文字）、`JourneyGame.*`（規則）、`JourneyBuild.cpp`（鋪軌的操作與預覽）、`RailNetwork.*`（軌道網）、`RailRoute.*`（列車走的路）、`JourneySound.*`、`JourneyMap.*`（地圖交給規則的部分與自動玩家）、`JourneyWake.*`（醒了的地方）、`Archipelago.*`、`Realm.*`、`RealmShape.cpp`、`RealmRails.*`、`RealmLand.*`、`RealmSites.cpp`、`RealmFar.*`（地圖）。設計見 [ADR 0045](../../../../../docs/adr/0045-archipelago-in-pieces.md)。
+標題畫面的黃色按鈕，只有 Vulkan。程式：`JourneyPlay.*`（按鍵、鏡頭、畫面文字）、`PlayerController.*`（走路、滑翔、游泳）、`DroneBuilder.*`（無人機的訊號、叫車）、`JourneyGame.*`（規則）、`JourneyBuild.cpp`（鋪軌的操作與預覽）、`RailNetwork.*`（軌道網）、`RailRoute.*`（列車走的路）、`JourneySound.*`、`JourneyMap.*`（地圖交給規則的部分與自動玩家）、`JourneyWake.*`（醒了的地方）、`EraLayer.*`、`ExpeditionPuzzles.*`（遠征，還沒有接到畫面）、`Archipelago.*`、`Realm.*`、`RealmShape.cpp`、`RealmRails.*`、`RealmLand.*`、`RealmSites.cpp`、`RealmFar.*`（地圖）。設計見 [ADR 0045](../../../../../docs/adr/0045-archipelago-in-pieces.md)。
 
 ## 自動
 
 - `RailNetworkCheck`：鋪、接、岔路、環、拆、復原、存檔，和列車在網上開很遠，不需視窗。
-- `JourneyCheck`：規則與地圖，不需視窗。印出舊鐵路多長、有沒有懸空或被擋，自動玩家騎完要幾秒、點亮幾盞，與亂走的人有沒有走死。
+- `JourneyCheck`：規則與地圖，不需視窗。印出舊鐵路多長、有沒有懸空或被擋，自動玩家騎完要幾秒、點亮幾盞，與亂走的人有沒有走死；也測遠征的斷橋、旅人、換軌道與存檔（遠征還沒有接到畫面，`JourneyPlay` 仍用完整的舊鐵路）。
+- `PlayerControllerCheck`、`DroneBuilderCheck`：走路、滑翔與游泳，無人機的訊號、退回與叫車，不需視窗。
+- `EraLayerCheck`、`ExpeditionPuzzlesCheck`：遠征的時代與謎題，不需視窗，也還沒有接到畫面。
 - `smoke -Only journey`：自動玩家玩到指定的秒數再拍。`--journey <秒>` 不能和 `--camera`、`--track`、`--time`、`--tour-at` 或 `--renderer opengl` 一起用。
 - `--benchmark <檔> --journey 0`：自動玩時量幀數，用來找鋪軌、載入小塊時的停頓。
 
@@ -23,14 +25,19 @@
 8. 大燈：光流過去，藍色條填滿後鏡頭拉遠，光圈擴散出去，巡航速度變快。最後一盞（多半是要自己鋪過去的 The Harbour Light）亮了之後整個世界醒過來。燈、光束、海燈和蒸汽都要被前面的屋頂、柱子和山擋住：站在 Glimmer Central 的屋簷下往鐘樓看，看不到光透過來。
 9. `M`：走過的地方有顏色，其他是灰的；去過的區域才有名字、高低與 `?`；紅點是列車，黃線是軌道，橘線是接下來要走的路，橘點是岔路，白點是舊時代的車站。
 10. 開過的地方回頭看仍有顏色。
-11. `B` 鋪軌模式：鏡頭在軌道盡頭上方。左鍵選起點、鋪到準星；滾輪往外轉是抬高。預覽綠、黃、紅都看一次，紅的要有圈和原因。從軌道中段開一個岔路，接回自己後面成一個環，再指著舊軌道接上。右鍵拆掉選取的，`Ctrl+Z`、`Ctrl+Y` 來回。再按 `B` 回列車，開過每一個岔路。
+11. `Tab`（列車上 `B` 也行）無人機：從列車上方或肩膀後上方起飛，不能在自己的頭裡。飛到藍色邊線前慢慢停下，寫 `The signal ends here`。左鍵選起點、鋪到準星；滾輪往外轉是抬高。預覽綠、黃、紅都看一次，紅的要有圈和原因，鋪到訊號外或中途穿過沒有訊號的地方也要是紅的。從軌道中段開一個岔路，接回自己後面成一個環，再指著舊軌道接上。右鍵拆掉選取的，`Ctrl+Z`、`Ctrl+Y` 來回。`Tab` 或 `Esc` 回到人所在的地方，開過每一個岔路。
     `R`：行進中按會停下、轉過去、再開。
-    油門 `W`／`S` 五段、`Space` 急煞、`C` 滑行、`E` 衝刺、`H` 汽笛各按一次：右下的段數與蒸汽條跟著變。停在上坡時按 `W` 要能加速到巡航。
-    `V` 第一人稱、`G` 自由飛行；在地圖、飛行、鋪軌裡按 `Esc` 是退出它，再按一次才是選單。左上角的字在 `Esc  Back` 與 `Esc  Menu` 之間變。
-    從 `0` 按 `W` 先到 `1`。飛到 Cloud Peak 的天文台上方不會被往下壓。
-12. Esc → `Quit to Title` 後再進來：軌道、列車位置、亮的地方都在，橫幅寫 `Welcome back`。`Start Again` 全部重來。
-13. 回標題後開 `Play` 的 Grand Tour，軌道、鏡頭、時間、按鍵與列車的六節車都和平常一樣。
-14. Renderer 選 OpenGL 重開：按鈕是灰的，寫 `(Vulkan only)`。
+    油門 `W`／`S` 五段、`X` 急煞、`C` 滑行、`Shift` 衝刺、`H` 汽笛各按一次：右下的段數與蒸汽條跟著變。停在上坡時按 `W` 要能加速到巡航。
+    `V` 第一人稱、`G` 到處看；在地圖、到處看、無人機裡按 `Esc` 是退出它，再按一次才是選單。左上角的字在 `Esc  Back` 與 `Esc  Menu` 之間變。
+    從 `0` 按 `W` 先到 `1`。飛到 Cloud Peak 的天文台上方（高度 750）不會被往下壓，周圍的山坡仍是方塊。
+12. 下車：列車停著按 `E`，人站在車旁，不在方塊或車廂裡。走、`Shift` 跑、上一格、跳上一格高的牆；`V` 從背後看自己。
+13. 跳車：行進中按 `Space`，再按一次開傘。保留列車速度，`W` 俯衝、`S` 減速、`A` `D` 轉；列車自己停下。從 Misty Springs 上方飛過會被抬高。
+14. 走進海裡：浮在水面、有水波；按住 `R` 回到最近的軌道。`B` 丟石頭。
+15. 走到別處的軌道旁按 `E`：列車到那裡、人在車上。離軌道遠時按住 `R`：列車開到最近的錨點。兩種之後，地圖上亮過的燈、找到的地方與後面的車廂都還在，`Ctrl+Z` 仍能復原。
+16. 按住 `F`：錨點或軌道的預覽，不能放時是紅色並寫原因；放開才設，右鍵取消。
+17. Esc → `Quit to Title` 後再進來：軌道、列車位置、亮的地方都在，橫幅寫 `Welcome back`；人在列車上、車後視角，沒有按鍵還按著。`Start Again` 全部重來。
+18. 回標題後開 `Play` 的 Grand Tour，軌道、鏡頭、時間、按鍵與列車的六節車都和平常一樣。
+19. Renderer 選 OpenGL 重開：按鈕是灰的，寫 `(Vulkan only)`。
 
 畫面大小 640×480（介面最小的情況）與 1920×1080 都看一次，說明文字不能超出畫面或蓋住準星。
 

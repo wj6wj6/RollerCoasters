@@ -3,7 +3,9 @@
 // and leaves the train its room; who rides all of it lights every great lamp
 // and passes nearly every place; the player's own rails can leave it anywhere;
 // the slopes make the train's speed and the speed its light; the pieces of the
-// map are made round the camera and let go of again.
+// map are made round the camera and let go of again. And its expedition: what the
+// years left of the railway, the five who wait along it, what each lets the
+// player lay, what was saved before there was one, and the layers of its music.
 #include "Archipelago.h"
 #include "JourneyGame.h"
 #include "JourneyMap.h"
@@ -32,7 +34,7 @@
 
 namespace
 {
-int failures = 0;
+std::atomic<int> failures{0}; // (some of the checks run beside each other)
 
 void expect(bool ok, const char *what)
 {
@@ -995,6 +997,489 @@ void checkSound()
     JourneySound::set({1.0e6f, 1.0f, true, 1.0f, 1.0f});
     expect(loudest(3.0) < 32700, "no speed is too much for it");
 }
+// The expedition's rails (RealmRails::WEATHERED): what is left of the old
+// railway, and that each of its five crossings can be mended with what one has
+// from the first.
+int mend(JourneyGame &game, int crossing)
+{
+    const int from = JourneyMap::crossingEnd(game.net(), crossing, false),
+              to = JourneyMap::crossingEnd(game.net(), crossing, true);
+    const RailNetwork::Plan plan = game.allowed(game.net().plan(on(from), on(to)));
+    const RealmRails::Gap &gap = RealmRails::crossings()[static_cast<size_t>(crossing)];
+    std::printf("%s: %.0f units, %d pieces, slope %.2f%s%s\n", gap.name, plan.length, plan.spans,
+                plan.steepest, plan.why ? ": " : "", plan.why ? plan.why : "");
+    expect(plan.ok(), "each crossing can be mended with the first blueprint");
+    if (!plan.ok())
+        return 0;
+    expect(plan.length / static_cast<float>(plan.spans) < 103.0f, "in pieces it has the span for");
+    expect(game.lay(plan) >= 0, "laid");
+    return plan.spans;
+}
+
+void checkWeathered()
+{
+    using namespace RealmRails;
+    JourneyGame whole, game;
+    JourneyMap::begin(whole, over(world()));
+    JourneyMap::begin(game, over(world()), WEATHERED);
+    expect(!whole.expedition() && whole.net().edges().size() == 137, "the old days: all of it");
+    expect(game.expedition() && game.beacons().size() == whole.beacons().size() &&
+               game.finds().size() == whole.finds().size() && !game.hasHalt(),
+           "the expedition: the same map, others who wait");
+    float left = 0.0f, all = 0.0f;
+    for (const RailNetwork::Edge &edge : whole.net().edges())
+        all += edge.length();
+    for (const RailNetwork::Edge &edge : game.net().edges())
+        left += edge.length();
+    std::printf("what is left: %.0f of %.0f units, %.1f%% (%.1f%% by the table)\n", left, all,
+                100.0f * left / all, 100.0f * share(WEATHERED));
+    expect(left > 0.55f * all && left < 0.60f * all, "nearly three fifths of it is left");
+    expect(share(INTACT) == 1.0f && std::fabs(share(WEATHERED) - left / all) < 0.01f,
+           "as the table has it");
+    for (size_t i = 0; i < stations().size(); ++i)
+    {
+        const int anchor = JourneyMap::stationAnchor(game.net(), static_cast<int>(i));
+        expect(anchor >= 0 && !game.net().ports(anchor).empty(), "every station still has rails");
+    }
+    expect(crossings().size() == static_cast<size_t>(CROSSINGS), "five crossings");
+    for (int i = 0; i < CROSSINGS; ++i)
+    {
+        const Gap &gap = crossings()[static_cast<size_t>(i)];
+        const int from = JourneyMap::crossingEnd(game.net(), i, false),
+                  to = JourneyMap::crossingEnd(game.net(), i, true);
+        expect(from >= 0 && to >= 0 && from != to, "with an anchor on each side");
+        expect(game.era().broken(i) && !whole.era().broken(i), "broken, and whole before");
+        for (const RailNetwork::Edge &edge : game.net().edges())
+            expect(!((edge.a == from && edge.b == to) || (edge.a == to && edge.b == from)),
+                   "and no rails between them");
+        const Line &line = lines()[static_cast<size_t>(gap.line)];
+        for (int pier : gap.piers)
+        {
+            const Point p = at(line, pier);
+            expect(std::any_of(game.net().anchors().begin(), game.net().anchors().end(),
+                               [&p](const RailNetwork::Anchor &anchor) {
+                                   return flat(anchor.at, Pnt3f(p.x, p.y, p.z)) < 0.5f;
+                               }),
+                   "the piers between them stand");
+        }
+    }
+    int samples[CROSSINGS] = {}, none = 0;
+    for (const Sample &sample : RealmRails::samples())
+        if (const int gap = gapAt(sample); gap >= 0 && gap < CROSSINGS)
+            ++samples[gap];
+        else
+            none += gap < 0 ? 1 : 0;
+    expect(*std::min_element(samples, samples + CROSSINGS) > 5 && none > 1000,
+           "and the land can tell which of its bridges are gone");
+    for (size_t i = 0; i < game.stations().size(); ++i)
+        expect(!game.joined(static_cast<int>(i)), "nobody can be reached yet");
+
+    // one after another they open the map
+    int anchors = 0;
+    for (int i = 0; i < CROSSINGS; ++i)
+    {
+        const int spans = mend(game, i);
+        anchors += spans - 1;
+        expect(game.newCrossing() == i && game.newCrossing() < 0, "it says so, once");
+        expect(!game.era().broken(i), "whole again");
+    }
+    expect(game.anchorsUsed() == anchors && anchors <= game.abilities().anchors,
+           "with fewer anchors than there are");
+    int reached = 0;
+    for (size_t i = 0; i < game.stations().size(); ++i)
+        reached += game.stations()[i].traveler >= 0 && game.joined(static_cast<int>(i)) ? 1 : 0;
+    expect(reached == Expedition::TRAVELERS, "now a train can go to every traveler");
+    while (game.net().edges().back().rails->old == false)
+        expect(game.undo() == nullptr, "taken back");
+    expect(game.anchorsUsed() == 0 && game.era().broken(BROOK_BRIDGE) &&
+               game.era().broken(STRAIT_BRIDGE),
+           "every anchor is there again, and the crossings are broken");
+}
+
+// All of the story: mended, ridden, everyone aboard.
+void checkExpedition()
+{
+    JourneyGame game;
+    JourneyMap::begin(game, over(world()), RealmRails::WEATHERED);
+    expect(game.cars() == 1 && game.awake() == 0.0f && game.weather().rain > 0.5f &&
+               game.hour() == game.progress().watch.hour(),
+           "alone in the rain");
+    for (int i = 0; i < RealmRails::CROSSINGS; ++i)
+        mend(game, i);
+    JourneyMap::Rider rider;
+    std::vector<int> order;
+    std::string half;
+    const float each = 0.05f;
+    float seconds = 0.0f, slowest = 1.0e9f;
+    bool wakes = true, grows = true;
+    for (; seconds < 1200.0f && order.size() < 5; seconds += each)
+    {
+        rider.play(game);
+        game.advance(each);
+        slowest = game.reuniting() >= 0 ? (std::min)(slowest, std::fabs(game.speed())) : slowest;
+        if (const int traveler = game.newTraveler(); traveler >= 0)
+        {
+            order.push_back(traveler);
+            grows = grows && game.cars() == 1 + static_cast<int>(order.size());
+            wakes = wakes &&
+                    game.era().era(Expedition::blueprint(traveler).region) == RegionEra::Revived;
+            std::printf("%s after %.0f s: span %.0f\n", Expedition::blueprint(traveler).who,
+                        seconds, game.abilities().span);
+            if (order.size() == 2)
+                half = game.save();
+        }
+    }
+    expect(order.size() == 5 && slowest == 0.0f, "the train stops for each of the five");
+    expect(grows && wakes && game.cars() == 6, "a car more each time, and their towns wake");
+    pass(game, 45.0f);
+    expect(game.abilities().span == 260.0f && game.awake() > 4.9f && game.weather().rain == 0.0f,
+           "all their blueprints, and the sky clears");
+
+    // kept half way
+    expect(JourneyMap::networkOf(half) == RealmRails::WEATHERED, "it knows what it is");
+    JourneyGame again;
+    JourneyMap::begin(again, over(world()), JourneyMap::networkOf(half));
+    expect(again.load(half) && !again.startsOver() && again.cars() == 3 && again.standing(),
+           "kept: two aboard");
+    expect(again.progress().blueprints.aboard(order[0]) &&
+               again.progress().blueprints.aboard(order[1]) && again.awake() >= 2.0f &&
+               again.abilities().span < 260.0f && !again.era().broken(RealmRails::STRAIT_BRIDGE) &&
+               again.newCrossing() < 0 && again.newTraveler() < 0,
+           "whom, and what is mended; none of it told again");
+    expect(game.load(half) && game.save() == again.save(),
+           "over another journey it is the same as over none");
+    JourneyGame intact;
+    JourneyMap::begin(intact, over(world()));
+    const std::string before = intact.save();
+    if (intact.load(half))
+        expect(!intact.expedition() && intact.cars() == 1, "and not one of the old days");
+    else
+        expect(intact.save() == before, "or refused");
+}
+
+// What was saved before there was an expedition (as PR #242 wrote it: no line
+// of it knows of one).
+void checkSavedBefore()
+{
+    JourneyGame game;
+    JourneyMap::begin(game, over(world()));
+    JourneyMap::Rider rider;
+    for (int i = 0; i < 20 * 70; ++i)
+    {
+        rider.play(game);
+        game.advance(0.05f);
+    }
+    const std::string text = game.save();
+    for (const char *word : {"expedition", "era", "travelers", "gate", "watch", "ticket"})
+        expect(text.find(std::string("\n") + word + " ") == std::string::npos,
+               "nothing new in what the old game saves");
+    expect(JourneyMap::networkOf(text) == RealmRails::INTACT, "so it goes on on the whole railway");
+    JourneyGame again;
+    JourneyMap::begin(again, over(world()));
+    expect(again.load(text) && !again.expedition() && again.beaconsLit() == game.beaconsLit() &&
+               again.found() == game.found() && again.cars() == game.cars() &&
+               flat(again.front().at, game.front().at) < 0.05f && !again.era().broken(0),
+           "and nothing of it is lost");
+    expect(again.save() == text, "written again it is the same");
+    // over a journey that went further: nothing of that one is left
+    for (int i = 0; i < 20 * 60; ++i)
+    {
+        rider.play(game);
+        game.advance(0.05f);
+    }
+    expect(game.save() != text && game.load(text) && game.save() == text,
+           "loaded, it takes the place of the other");
+    expect(game.undo() != nullptr, "and there is nothing of the other to undo");
+    // into an expedition: the travelers all wait, whatever else it takes over
+    JourneyGame later;
+    JourneyMap::begin(later, over(world()), RealmRails::WEATHERED);
+    later.progress().blueprints.reunite(Expedition::TEA_TRAVELER);
+    if (later.load(text))
+        expect(later.expedition() && later.cars() == 1 && later.stations().size() == 7,
+               "a new expedition");
+    else
+        expect(later.cars() == 2, "or none, and this one is as it was");
+}
+
+// The opening ride: the rails change under the train while it is dark.
+void checkTunnel()
+{
+    JourneyGame game;
+    JourneyMap::begin(game, over(world()));
+    expect(game.era().intactOldBridges(), "the old days");
+    game.go();
+    float seconds = 0.0f;
+    // (on to where there are rails under it later too)
+    for (; seconds < 200.0f && !(seconds > 36.0f && game.speed() > 60.0f); seconds += 0.05f)
+        game.advance(0.05f);
+    expect(game.era().beginTunnelTransition(), "into the tunnel");
+    bool flipped = false;
+    for (float t = 0.0f; t < 6.0f; t += 0.05f)
+    {
+        // (JourneyPlay turns the ages itself on that ride)
+        game.era().advance(0.05f);
+        if (game.era().takeFlip())
+        {
+            flipped = true;
+            const Pnt3f at = game.front().at, way = game.front().forward;
+            const float speed = game.speed();
+            expect(game.era().look().shade == 1.0f, "it is dark");
+            expect(JourneyMap::change(game, RealmRails::WEATHERED), "other rails");
+            expect(flat(game.front().at, at) < 0.3f && game.speed() == speed &&
+                       way.x * game.front().forward.x + way.z * game.front().forward.z > 0.99f,
+                   "and the train does not feel it");
+            expect(game.expedition() && !game.era().intactOldBridges() &&
+                       game.era().tunnel() == EraLayer::Tunnel::Dark,
+                   "years later, and still in the dark");
+        }
+        game.advance(0.05f);
+    }
+    expect(flipped && game.era().look().shade == 0.0f && game.speed() > 30.0f, "out again");
+    pass(game, 60.0f);
+    expect(game.standing() && game.step() == JourneyGame::Step::Lay,
+           "until the rails end: something to lay");
+    // where the old bridge was there is nothing to go on on
+    JourneyGame high;
+    JourneyMap::begin(high, over(world()));
+    high.go();
+    const RealmRails::Gap &brook = RealmRails::crossings()[RealmRails::BROOK_BRIDGE];
+    const RealmRails::Point p =
+        RealmRails::at(RealmRails::lines()[RealmRails::RING], (brook.from + brook.to) / 2);
+    float nearest = 1.0e9f;
+    for (float t = 0.0f; t < 400.0f && nearest > 5.0f; t += 0.05f)
+    {
+        high.advance(0.05f);
+        nearest = (std::min)(nearest, flat(high.front().at, Pnt3f(p.x, p.y, p.z)));
+    }
+    expect(nearest <= 5.0f && !JourneyMap::change(high, RealmRails::WEATHERED) &&
+               !high.expedition() && high.net().edges().size() == 137,
+           "on the bridge itself it is refused, and nothing has changed");
+}
+
+// What may be laid with whose blueprint.
+void checkAllowed()
+{
+    RailNetwork::Land land = overSea();
+    land.ground = [](float x, float) { return x < 1000.0f ? -40.0f : 60.0f; };
+    JourneyGame game;
+    game.start(land, layShort);
+    game.setExpedition({}, {});
+    const auto way = [](const Pnt3f &from, const Pnt3f &to) {
+        RailNetwork::Plan plan;
+        plan.from = plan.to = on(1);
+        plan.at = to;
+        for (int i = -1; i <= 21; ++i)
+        {
+            const float t = static_cast<float>(i) / 20.0f;
+            plan.points.emplace_back(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t,
+                                     from.z + (to.z - from.z) * t);
+            if (i >= 0 && i <= 20)
+                plan.middle.push_back(plan.points.back());
+        }
+        plan.length = 200.0f;
+        return plan;
+    };
+    const RailNetwork::Plan bridge = way(Pnt3f(300, 7, 0), Pnt3f(500, 7, 0)),
+                            sunken = way(Pnt3f(300, -20, 0), Pnt3f(500, -20, 0)),
+                            tunnel = way(Pnt3f(1100, 20, 0), Pnt3f(1300, 20, 0)),
+                            clouds = way(Pnt3f(300, 600, 0), Pnt3f(500, 600, 0));
+    expect(game.allowed(bridge).ok() && game.allowed(bridge).spans == 2, "a bridge from the first");
+    expect(!game.allowed(sunken).ok() && !game.allowed(tunnel).ok() && !game.allowed(clouds).ok(),
+           "nothing under the sea, through rock or over the clouds");
+    expect(game.lay(sunken) < 0 && game.pieces() == 0, "lay() goes by it");
+    Expedition::Blueprints &blueprints = game.progress().blueprints;
+    blueprints.reunite(Expedition::LIGHTHOUSE_KEEPER);
+    expect(game.allowed(sunken).ok() && !game.allowed(tunnel).ok() && !game.allowed(clouds).ok(),
+           "with the keeper under the sea");
+    blueprints.reunite(Expedition::DEPOT_MECHANIC);
+    expect(game.allowed(tunnel).ok() && game.allowed(tunnel).spans == 1 &&
+               !game.allowed(clouds).ok(),
+           "with the mechanic through rock, and further at once");
+    blueprints.reunite(Expedition::TEA_TRAVELER);
+    expect(game.allowed(clouds).ok(), "and with the traveler over the clouds");
+    // the gates
+    const Expedition::GatePlace &gate = Expedition::gatePlace(Expedition::HARBOUR_GATE);
+    const RailNetwork::Plan under =
+        way(Pnt3f(gate.x - 100, -20, gate.z), Pnt3f(gate.x + 100, -20, gate.z));
+    expect(!game.allowed(under).ok(), "but not through a shut gate");
+    for (int i = 0; i < 8; ++i)
+    {
+        game.progress().splash(WaterWaves::stone(gate.x + 12.0f, gate.z));
+        pass(game, 1.5f);
+    }
+    pass(game, 8.0f);
+    expect(game.progress().gateOpen(Expedition::HARBOUR_GATE) && game.allowed(under).ok(),
+           "some stones in the water beside it, and it is open");
+    // anchors
+    int flags = 0;
+    while (game.flag(Pnt3f(-2000.0f + 40.0f * static_cast<float>(flags), 7, 900)) >= 0 &&
+           flags < 200)
+        ++flags;
+    expect(flags == game.abilities().anchors && flags == game.anchorsUsed(), "so many anchors");
+    RailNetwork::Plan more = bridge;
+    more.to = RailNetwork::Spot();
+    expect(!game.allowed(more).ok(), "and then no more");
+    expect(game.removeAnchor(game.net().anchors().back().id) == nullptr &&
+               game.anchorsUsed() == flags - 1 && game.allowed(more).ok(),
+           "one taken away is one to be had again");
+    blueprints.setSandbox(true);
+    expect(game.flag(Pnt3f(0, 7, -900)) >= 0 && game.flag(Pnt3f(90, 7, -900)) >= 0,
+           "in the sandbox there is no end to them");
+}
+
+// Too steep for its furnace: back it rolls, and nothing is lost. A run-up or
+// more in the furnace takes it over.
+void checkSlips()
+{
+    enum
+    {
+        Slowly,
+        WithRunUp,
+        Stronger,
+        Ways
+    };
+    for (int how = 0; how < Ways; ++how)
+    {
+        JourneyGame game;
+        game.start(overSea(), layShort);
+        game.setExpedition({}, {});
+        if (how == Stronger)
+        {
+            game.progress().blueprints.reunite(Expedition::MOUNTAIN_CARPENTER);
+            game.progress().blueprints.reunite(Expedition::TEA_TRAVELER);
+        }
+        game.go();
+        pass(game, 20.0f);
+        int end = game.railsEnd();
+        for (const Pnt3f &to : {Pnt3f(320, 7, 0), Pnt3f(555, 123, 0), Pnt3f(700, 123, 0)})
+        {
+            const RailNetwork::Plan plan = game.net().plan(on(end), to);
+            expect(plan.ok(), "a steep way up");
+            end = game.lay(plan);
+        }
+        game.go();
+        if (how != WithRunUp)
+            game.slower();
+        expect(game.lever() == (how == WithRunUp ? JourneyGame::Cruise : JourneyGame::Slow),
+               "slowly, or not");
+        bool slips = false, down = false;
+        for (float t = 0.0f; t < 60.0f && !down; t += 0.05f)
+        {
+            game.advance(0.05f);
+            slips = slips || game.slipping();
+            down = game.newSlip();
+        }
+        std::printf("up a slope: %s, at %.0f, %.0f high\n", slips ? "it slips" : "over it",
+                    game.front().at.x, game.front().at.y);
+        if (how != Slowly)
+        {
+            expect(!slips && game.front().at.x > 680.0f, "over it goes");
+            continue;
+        }
+        expect(slips && down && game.standing() && !game.slipping(), "it rolls back");
+        expect(std::fabs(game.front().at.x - 320.0f) < 5.0f, "to the anchor before the hill");
+        game.go();
+        game.advance(0.05f);
+        expect(game.going() && !game.slipping(), "and can be driven on again");
+    }
+}
+
+// The layers of the expedition's music.
+void checkLayers()
+{
+    using namespace JourneySound;
+    std::vector<std::int16_t> block(static_cast<size_t>(TourAudio::frames) * 2);
+    const double each = static_cast<double>(TourAudio::frames) / TourAudio::rate;
+    double at = 100.0;
+    struct Heard
+    {
+        int most = 0, jump = 0;
+        double power = 0.0;
+    };
+    const auto hear = [&](double seconds) {
+        Heard heard;
+        double sum = 0.0;
+        int count = 0, before = 0;
+        bool first = true;
+        for (const double end = at + seconds; at < end; at += each)
+        {
+            JourneySound::render(at, block.data());
+            for (size_t i = 0; i < block.size(); i += 2)
+            {
+                const int v = block[i];
+                heard.most = (std::max)(heard.most, std::abs(v));
+                if (!first)
+                    heard.jump = (std::max)(heard.jump, std::abs(v - before));
+                first = false;
+                before = v;
+                sum += static_cast<double>(v) * v;
+                ++count;
+            }
+        }
+        heard.power = std::sqrt(sum / count);
+        return heard;
+    };
+    start();
+    set({});
+    hear(0.5);
+    expect(stems() == std::array<float, STEMS>{}, "no layers but on an expedition");
+    setAboard(0, 0.0f);
+    const Heard alone = hear(8.0);
+    expect(stems()[PIANO] == 1.0f && stems()[GUITAR] == 0.0f && alone.power > 20.0,
+           "alone: the rain, and a piano");
+    setAboard(1u << (CELLO - 1), 4.0f);
+    hear(2.0);
+    const float half = stems()[CELLO];
+    expect(half > 0.2f && half < 0.8f, "an instrument comes in slowly");
+    hear(2.5);
+    expect(stems()[CELLO] == 1.0f && stems()[GUITAR] == 0.0f && stems()[BRASS] == 0.0f,
+           "that of the one who got on, and no other");
+    setAboard(kEverybody, 1.0f);
+    const Heard together = hear(10.0);
+    std::printf("the music: %.0f alone, %.0f together (at most %d, from one sample to the next "
+                "%d)\n",
+                alone.power, together.power, together.most, together.jump);
+    expect(together.power > 1.3 * alone.power && together.most < 32700, "fuller with all of them");
+    expect(together.jump < 6000, "and nothing cracks");
+    // the opening ride: one after another falls silent
+    bool falls = true;
+    std::array<float, STEMS> last = stems();
+    setAboard(0, 3.0f);
+    for (int i = 0; i < 8; ++i)
+    {
+        hear(0.5);
+        const std::array<float, STEMS> now = stems();
+        for (int k = GUITAR; k < STEMS; ++k)
+            falls = falls && now[static_cast<size_t>(k)] <= last[static_cast<size_t>(k)];
+        last = now;
+    }
+    expect(falls && last[ENSEMBLE] == 0.0f && last[GUITAR] == 0.0f && last[PIANO] == 1.0f,
+           "they fade, and the piano is left");
+    setStem(FLUTE, 0.4f, 0.0f);
+    hear(0.1);
+    expect(std::fabs(stems()[FLUTE] - 0.4f) < 0.01f, "one by itself");
+    // set from other threads while it plays
+    std::atomic<bool> done{false};
+    std::vector<std::thread> threads;
+    for (unsigned int i = 0; i < 2; ++i)
+        threads.emplace_back([&done, i] {
+            for (unsigned int k = 0; !done; ++k)
+                setAboard((k * 7u + i) & kEverybody, 0.1f * static_cast<float>(k % 4));
+        });
+    const Heard crowd = hear(3.0);
+    done = true;
+    for (std::thread &thread : threads)
+        thread.join();
+    bool within = crowd.most < 32700;
+    for (const float weight : stems())
+        within = within && weight >= 0.0f && weight <= 1.0f;
+    expect(within, "whoever sets it, and whenever");
+    endLayers();
+    hear(0.1);
+    start();
+    hear(0.1);
+    expect(stems() == std::array<float, STEMS>{}, "a new journey starts without them");
+}
 } // namespace
 
 int main()
@@ -1014,8 +1499,19 @@ int main()
     checkLater();
     checkDriving();
     checkRiders();
+    {
+        // (each has journeys of its own and only reads the map)
+        std::vector<std::thread> threads;
+        for (void (*check)() : {checkWeathered, checkExpedition, checkSavedBefore, checkTunnel})
+            threads.emplace_back(check);
+        for (std::thread &thread : threads)
+            thread.join();
+    }
+    checkAllowed();
+    checkSlips();
+    checkLayers();
     if (failures)
-        std::printf("%d failures\n", failures);
+        std::printf("%d failures\n", failures.load());
     else
         std::printf("JourneyCheck passed\n");
     return failures ? 1 : 0;

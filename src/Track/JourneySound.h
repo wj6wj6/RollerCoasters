@@ -7,9 +7,15 @@
                   of them the brighter the train's light burns, and all of it
                   once the lighthouse is lit. TourAudio::Player plays it.
 
+                  The expedition's music has six layers instead: rain and a
+                  lone piano, and an instrument for each traveler on the train
+                  (setAboard()). Each comes and goes slowly, one by one: the
+                  opening ride empties the train, the journey fills it again.
+
 *************************************************************************/
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 namespace JourneySound
@@ -40,9 +46,36 @@ enum class Bell
     Whistle,
     Kinds
 };
-void start(); // a journey from its beginning: nothing rung yet
+// Any thread may call these; the one that plays takes what is there at the
+// next block (render()), without waiting for anyone.
+void start(); // a journey from its beginning: nothing rung yet, and no layers
 void set(const State &state);
 void ring(Bell bell);
+
+// The layers. Each but the first belongs to one of Expedition::Traveler, in
+// that order.
+enum Stem
+{
+    PIANO, // and the rain, which the others drown out
+    GUITAR,
+    FLUTE, // and a breeze from the sea
+    CELLO,
+    BRASS,
+    ENSEMBLE, // all of the strings, and voices
+    STEMS
+};
+// Which travelers are on the train (a bit for each: Blueprints::mask()): their
+// layers come in, the others go, in so many seconds. From the first call on
+// the layers play, not the tune of the great lamps.
+constexpr unsigned int kEverybody = (1u << (STEMS - 1)) - 1u;
+void setAboard(unsigned int travelers, float seconds = 6.0f);
+// One by itself, `weight` from 0 to 1.
+void setStem(Stem stem, float weight, float seconds);
+// Back to the tune of the great lamps.
+void endLayers();
+// How loud each is by now, as last played.
+std::array<float, STEMS> stems();
+
 // TourAudio::frames stereo samples.
 void render(double seconds, std::int16_t *output);
 } // namespace JourneySound

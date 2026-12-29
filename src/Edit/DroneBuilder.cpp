@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <set>
-#include <sstream>
 
 namespace
 {
@@ -370,21 +369,7 @@ bool TrainCall::put(JourneyGame &game, const Stop &stop, const Pnt3f &faces)
     const float at = (std::min)(length - inside, (std::max)(inside, stop.distance));
     const Pnt3f on = edge->along(at).forward;
     const bool forward = on.x * faces.x + on.z * faces.z >= 0.0f;
-    const RailNetwork::Rails &rails = *edge->rails;
-    const float u = rails.parameterAt(rails.distanceAt(edge->from) + at) + rails.shift;
-    // Only the rails and the train of what a save has: what else there is stays
-    // as it is.
-    const std::string all = game.save();
-    std::ostringstream text;
-    text.precision(9);
-    text << all.substr(0, all.find('\n') + 1) << game.net().save() << "train " << rails.source
-         << ' ' << u << ' ' << (forward ? 1 : 0) << ' ' << game.seconds() << ' '
-         << (game.begun() ? 1 : 0) << '\n'
-         << game.route().told();
-    if (!game.load(text.str()) || game.startsOver())
-        return false;
-    game.brake();
-    return true;
+    return game.place(stop.edge, at, forward);
 }
 
 bool TrainCall::start(JourneyGame &game, int anchor)
