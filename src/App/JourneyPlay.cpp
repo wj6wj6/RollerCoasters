@@ -33,7 +33,7 @@ constexpr float kLookDown = -0.24f; // the driving camera's, radians
 constexpr float kBehind = 27.0f;
 constexpr float kMiddle = 6.0f; // of the train, behind its front
 constexpr float kFlySpeed = 110.0f, kLookSpeed = 220.0f, kFastest = 1200.0f;
-constexpr float kSeat = 9.5f, kEyes = 7.2f; // seen from the train: behind its front, over the rails
+constexpr float kSeat = 4.6f, kEyes = 6.4f; // seen from the train: behind its front, over the rails
 
 constexpr const char *kCaptions[5] = {
     "One by one, the islands went dark.", "Someone laid all this so that people could meet.",
