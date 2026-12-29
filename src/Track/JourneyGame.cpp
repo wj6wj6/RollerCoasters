@@ -48,11 +48,15 @@ float towards(float v, float target, float step)
 } // namespace
 
 void JourneyGame::start(const RailNetwork::Land &land,
-                        const std::function<Begin(RailNetwork &)> &lay)
+                        const std::function<Begin(RailNetwork &)> &lay,
+                        std::function<void(RailNetwork &)> later)
 {
     *this = JourneyGame();
     m_net.start(land);
     const Begin begin = lay(m_net);
+    m_later = std::move(later);
+    if (m_later)
+        m_later(m_net);
     const RailNetwork::Edge *const edge = m_net.edge(begin.edge);
     if (!edge)
         return;
@@ -692,30 +696,35 @@ constexpr float kLongAgo = 1.0e3f; // seconds: what began then is long over
 namespace
 {
 // Are the rails that always were there the same ones in both?
+// (by what they are: those laid later() have other numbers in a net that was
+// saved before)
 bool sameOld(const RailNetwork &a, const RailNetwork &b)
 {
-    std::map<int, const RailNetwork::Rails *> old;
-    const std::vector<std::shared_ptr<const RailNetwork::Rails>> before = a.rails();
-    for (const auto &rails : before)
-        if (rails->old)
-            old[rails->id] = rails.get();
-    const std::vector<std::shared_ptr<const RailNetwork::Rails>> after = b.rails();
-    for (const auto &rails : after)
+    const auto olds = [](const RailNetwork &net) {
+        std::vector<std::shared_ptr<const RailNetwork::Rails>> rails = net.rails();
+        rails.erase(
+            std::remove_if(rails.begin(), rails.end(), [](const auto &each) { return !each->old; }),
+            rails.end());
+        return rails;
+    };
+    const auto same = [](const RailNetwork::Rails &one, const RailNetwork::Rails &other) {
+        return one.points.size() == other.points.size() &&
+               std::equal(one.points.begin(), one.points.end(), other.points.begin(),
+                          [](const Pnt3f &p, const Pnt3f &q) {
+                              return fabsf(p.x - q.x) + fabsf(p.y - q.y) + fabsf(p.z - q.z) <=
+                                     0.05f;
+                          });
+    };
+    auto left = olds(a);
+    for (const auto &rails : olds(b))
     {
-        const auto it = old.find(rails->id);
-        if (!rails->old)
-            continue;
-        if (it == old.end() || it->second->points.size() != rails->points.size())
+        const auto it = std::find_if(left.begin(), left.end(),
+                                     [&](const auto &each) { return same(*each, *rails); });
+        if (it == left.end())
             return false;
-        for (size_t i = 0; i < rails->points.size(); ++i)
-        {
-            const Pnt3f &p = rails->points[i], &q = it->second->points[i];
-            if (fabsf(p.x - q.x) + fabsf(p.y - q.y) + fabsf(p.z - q.z) > 0.05f)
-                return false;
-        }
-        old.erase(it);
+        left.erase(it);
     }
-    return old.empty();
+    return left.empty();
 }
 } // namespace
 
@@ -786,6 +795,8 @@ bool JourneyGame::load(const std::string &text)
         const RailNetwork before = m_net;
         if (!train || !m_net.load(rails))
             return false;
+        if (m_later)
+            m_later(m_net);
         if (!sameOld(before, m_net))
         {
             m_net = before;

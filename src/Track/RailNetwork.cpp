@@ -872,6 +872,40 @@ int RailNetwork::addOld(int a, int b, const std::vector<Pnt3f> &points)
     return m_edges.back().id;
 }
 
+int RailNetwork::anchorOnOld(const Pnt3f &at)
+{
+    constexpr float kOn = 0.5f;
+    const auto off = [&at](const Pnt3f &p) {
+        return sqrtf((p.x - at.x) * (p.x - at.x) + (p.y - at.y) * (p.y - at.y) +
+                     (p.z - at.z) * (p.z - at.z));
+    };
+    for (const Anchor &anchor : m_anchors)
+        if (anchor.old && off(anchor.at) < kOn)
+            return anchor.id;
+    Spot spot;
+    float least = kOn;
+    for (const Edge &edge : m_edges)
+    {
+        const Rails &rails = *edge.rails;
+        if (!rails.old || at.x < rails.low[0] - kOn || at.x > rails.high[0] + kOn ||
+            at.z < rails.low[1] - kOn || at.z > rails.high[1] + kOn)
+            continue;
+        for (float u = edge.from; u <= edge.to; u += 1.0f)
+            if (const float d = off(rails.position(u)); d < least)
+            {
+                least = d;
+                spot.source = rails.source;
+                spot.u = u + rails.shift;
+            }
+    }
+    if (spot.none())
+        return -1;
+    const int id = anchorFor(spot);
+    find(id)->old = true;
+    ++m_version;
+    return id;
+}
+
 int RailNetwork::anchorFor(const Spot &spot)
 {
     if (spot.anchor >= 0)

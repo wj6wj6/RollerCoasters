@@ -163,8 +163,8 @@ void FlyCam::setSpeed(float unitsPerSecond)
 {
     if (unitsPerSecond < minSpeed)
         unitsPerSecond = minSpeed;
-    if (unitsPerSecond > maxSpeed)
-        unitsPerSecond = maxSpeed;
+    if (unitsPerSecond > fastest)
+        unitsPerSecond = fastest;
     moveSpeed = unitsPerSecond;
 }
 

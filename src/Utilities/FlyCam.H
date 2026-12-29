@@ -136,10 +136,12 @@ class FlyCam
     {
         groundY = y;
     }
-    // How far from the middle it may go (|x| and |z|).
-    void setReach(float distance)
+    // How far from the middle it may go (|x| and |z|), and how fast.
+    void setReach(float distance, float speed = maxSpeed)
     {
         reach = distance;
+        fastest = speed;
+        setSpeed(moveSpeed);
     }
     float ground() const
     {
@@ -204,6 +206,7 @@ class FlyCam
     void move(float forwardDistance, float rightDistance, float upDistance, bool level = false);
     void redraw() const;
     float reach = maxDistance;
+    float fastest = maxSpeed;
 
     bool held[KeyCount];
     int keys[CommandCount][2]; // setKeys()

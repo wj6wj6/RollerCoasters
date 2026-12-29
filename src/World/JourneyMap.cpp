@@ -39,7 +39,7 @@ JourneyGame::Begin layOld(RailNetwork &net)
     std::vector<std::map<int, int>> anchors(all.size()); // by control point
     JourneyGame::Begin begin;
     const Station &first = stations().front();
-    for (size_t which = 0; which < all.size(); ++which)
+    for (size_t which = 0; which < LEGS; ++which)
     {
         const Line &line = all[which];
         const auto anchorAt = [&](size_t k) {
@@ -73,6 +73,39 @@ JourneyGame::Begin layOld(RailNetwork &net)
         }
     }
     return begin;
+}
+
+// The curves that make a triangle of each fork, where they are not there yet.
+void layLegs(RailNetwork &net)
+{
+    using namespace RealmRails;
+    const auto close = [](const Pnt3f &p, const Point &q) {
+        return fabsf(p.x - q.x) + fabsf(p.y - q.y) + fabsf(p.z - q.z) < 0.05f;
+    };
+    for (int which = LEGS; which < LINES; ++which)
+    {
+        const Line &line = lines()[static_cast<size_t>(which)];
+        const std::vector<std::shared_ptr<const RailNetwork::Rails>> there = net.rails();
+        if (std::any_of(there.begin(), there.end(), [&](const auto &rails) {
+                const std::vector<Pnt3f> &p = rails->points;
+                return rails->old && close(p[0], line.points[0]) && close(p[3], line.points[3]);
+            }))
+            continue;
+        const int a = net.anchorOnOld(point(at(line, line.anchors.front())));
+        const int b = net.anchorOnOld(point(at(line, line.anchors.back())));
+        int before = a;
+        for (size_t k = 1; a >= 0 && b >= 0 && k < line.anchors.size(); ++k)
+        {
+            const int from = line.anchors[k - 1], to = line.anchors[k];
+            std::vector<Pnt3f> points;
+            for (int i = from - 1; i <= to + 1; ++i)
+                points.push_back(point(line.points[static_cast<size_t>(i)]));
+            const int here =
+                k + 1 == line.anchors.size() ? b : net.addOld(point(at(line, to)), wayAt(line, to));
+            net.addOld(before, here, points);
+            before = here;
+        }
+    }
 }
 } // namespace
 
@@ -113,7 +146,7 @@ int JourneyMap::stationAt(const Pnt3f &at)
 
 void JourneyMap::begin(JourneyGame &game, const RailNetwork::Land &land)
 {
-    game.start(land, layOld);
+    game.start(land, layOld, layLegs);
     std::vector<JourneyGame::Beacon> beacons;
     std::vector<JourneyGame::Find> finds;
     for (int i = 0; i < Realm::SITES; ++i)

@@ -339,6 +339,8 @@ RailNetwork::Spot JourneyPlay::pointedAt(float seen) const
 
 void JourneyPlay::aim()
 {
+    if (m_flying)
+        return;
     const RailNetwork &net = m_game.net();
     Pnt3f at;
     const float seen = sight(at);
@@ -608,7 +610,7 @@ void JourneyPlay::paintNet(EditOverlay::Painter &painter) const
 {
     const RailNetwork &net = m_game.net();
     const std::vector<bool> connected = net.connected();
-    const float sees = m_laying ? kSight : 420.0f;
+    const float sees = m_laying || m_flying ? kSight : 420.0f;
     for (size_t i = 0; i < net.anchors().size(); ++i)
     {
         const RailNetwork::Anchor &anchor = net.anchors()[i];
@@ -749,7 +751,7 @@ void JourneyPlay::paintGhost(EditOverlay::Painter &painter) const
 // Before a fork an arrow over each way: the one it goes is bright.
 void JourneyPlay::paintFork(EditOverlay::Painter &painter) const
 {
-    if (m_game.fork() < 0.0f || m_laying)
+    if (m_game.fork() < 0.0f || m_laying || m_flying)
         return;
     const RailRoute::Fork &fork = m_game.route().fork();
     const float beat = 0.5f + 0.5f * sinf(m_time * 3.0f);

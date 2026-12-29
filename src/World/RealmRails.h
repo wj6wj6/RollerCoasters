@@ -50,7 +50,10 @@ enum Lines
     STRAIT,
     SUMMIT,
     SUNKEN,
-    LINES
+    // The third side of the triangle at each place where one of those leaves
+    // the ring, so a train may go either way whichever it comes from.
+    LEGS,
+    LINES = LEGS + 5
 };
 const std::vector<Line> &lines();
 
@@ -60,6 +63,7 @@ struct Join
 {
     int line = -1, point = -1; // that line's control point
 };
+// (A leg's ends are not among the anchors of the lines it joins.)
 Join joinOf(int line, bool end);
 
 // The curve at control point `i` (where an anchor can be).

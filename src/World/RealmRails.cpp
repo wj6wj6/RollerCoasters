@@ -357,6 +357,65 @@ void branch(Built &built, int number, const char *name, const Leave &from, const
     built.lines.push_back(std::move(line));
 }
 
+// The third side of a triangle: from the ring, `along` control points beyond
+// where a line leaves it, back against the ring and round to that line `out`
+// points from there; `pull` makes it rounder.
+struct Leg
+{
+    const char *name;
+    int line;
+    bool end; // that line's
+    int along, out;
+    float pull;
+};
+constexpr Leg kLegs[LINES - LEGS] = {
+    {"The Strait Line, west curve", STRAIT, false, 12, 12, 1.2f},
+    {"The Strait Line, east curve", STRAIT, true, 30, 22, 1.2f},
+    {"The Summit Line, east curve", SUMMIT, false, 74, 68, 1.0f},
+    {"The Sunken Line, harbour curve", SUNKEN, false, 14, 14, 1.2f},
+    {"The Sunken Line, canyon curve", SUNKEN, true, 28, 24, 1.2f},
+};
+
+void layLeg(Built &built, int number, const Leg &leg)
+{
+    const Line &line = built.lines[static_cast<size_t>(leg.line)];
+    const Line &ring = built.lines[RING];
+    const int around = static_cast<int>(ring.points.size()) - 3;
+    const int first = built.joins[leg.line][leg.end ? 1 : 0].point;
+    const int last = static_cast<int>(line.points.size()) - 2;
+    const auto onRing = [&](int i) { return (i - 1 + around) % around + 1; };
+    const auto onLine = [&](int k) { return leg.end ? last - k : 1 + k; };
+    // which way round the line leaves the ring
+    const Point a0 = at(ring, onRing(first)), a1 = at(ring, onRing(first + 2));
+    const Point b0 = at(line, onLine(0)), b1 = at(line, onLine(2));
+    const bool with = (b1.x - b0.x) * (a1.x - a0.x) + (b1.z - b0.z) * (a1.z - a0.z) > 0.0f;
+    const int way = with ? 1 : -1;
+    const int from = onRing(first + way * leg.along), to = onLine(leg.out);
+    const Point a = at(ring, from), b = at(line, to);
+    const Point aOn = at(ring, onRing(from - way)), bOn = at(line, onLine(leg.out + 1));
+    const float pull = apart(a, b) * leg.pull;
+    const float pullA = pull / apart(a, aOn), pullB = pull / apart(b, bOn);
+    const int carrier = line.carriers[static_cast<size_t>(to)];
+    std::vector<Way> middle;
+    const int parts = (std::max)(4, static_cast<int>(apart(a, b) / 30.0f));
+    for (int i = 1; i < parts; ++i)
+    {
+        const float t = static_cast<float>(i) / static_cast<float>(parts);
+        const float t2 = t * t, t3 = t2 * t;
+        const float h0 = 2 * t3 - 3 * t2 + 1, h1 = (t3 - 2 * t2 + t) * pullA, h2 = 3 * t2 - 2 * t3,
+                    h3 = (t3 - t2) * pullB;
+        const auto mix = [&](float Point::*k) {
+            return h0 * a.*k + h1 * (aOn.*k - a.*k) + h2 * b.*k + h3 * (bOn.*k - b.*k);
+        };
+        middle.push_back({mix(&Point::x), mix(&Point::z), mix(&Point::y), carrier});
+    }
+    const Leave leaves = leave(ring, a.x, a.z, aOn.x - a.x, aOn.z - a.z);
+    const Leave joins = leave(line, b.x, b.z, b.x - bOn.x, b.z - bOn.z);
+    branch(built, number, leg.name, leaves, &joins, middle);
+    built.joins[number][0] = {RING, leaves.point};
+    built.joins[number][1] = {leg.line, joins.point};
+}
+
 // Up the great mountain: round it, a little over twice, always climbing.
 std::vector<Way> spiral()
 {
@@ -468,6 +527,8 @@ Built build()
         branch(built, SUNKEN, "The Sunken Line", from, &to, way);
         joined(SUNKEN, from, &to);
     }
+    for (int i = LEGS; i < LINES; ++i)
+        layLeg(built, i, kLegs[i - LEGS]);
     for (Line &line : built.lines)
     {
         // anchors no further apart than rails may reach

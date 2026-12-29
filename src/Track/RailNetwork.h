@@ -141,6 +141,9 @@ class RailNetwork
     // `points`, whose first and last only say which way it goes there.
     int addOld(const Pnt3f &at, const Pnt3f &way, bool free = false);
     int addOld(int a, int b, const std::vector<Pnt3f> &points);
+    // The anchor on the old rails there, at one of their control points: made
+    // there if it is in the middle of an edge (-1: no such place).
+    int anchorOnOld(const Pnt3f &at);
     // The first anchor: what has rails to it is part of the net (connected()).
     void setMain(int anchor)
     {

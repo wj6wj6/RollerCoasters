@@ -118,6 +118,42 @@ void checkOldRailway()
             }
     }
     expect(seen.size() == net.anchors().size(), "one can ride from anywhere to anywhere");
+    {
+        // ... and any way round, without the train being turned: but for the
+        // end of the line on the summit
+        std::set<std::pair<int, bool>> been;
+        std::vector<std::pair<int, bool>> open{{net.edges().front().id, true}};
+        while (!open.empty())
+        {
+            const std::pair<int, bool> now = open.back();
+            open.pop_back();
+            if (!been.insert(now).second)
+                continue;
+            const RailNetwork::Edge &edge = *net.edge(now.first);
+            const float side = now.second ? edge.sideB : edge.sideA;
+            for (const RailNetwork::Port &port : net.ports(now.second ? edge.b : edge.a))
+                if (port.side * side < 0.0f)
+                    open.emplace_back(port.edge, !port.atB);
+        }
+        int ring = 0, both = 0;
+        for (const RailNetwork::Edge &edge : net.edges())
+        {
+            both += been.count({edge.id, true}) + been.count({edge.id, false}) == 2 ? 1 : 0;
+            ++ring;
+        }
+        std::printf("%d of %d stretches can be ridden both ways without turning round\n", both,
+                    ring);
+        expect(both > ring * 3 / 5, "the forks lead both ways");
+        for (const RealmRails::Station &station : RealmRails::stations())
+            if (station.line != RealmRails::SUMMIT)
+            {
+                const int at = JourneyMap::stationAnchor(
+                    net, static_cast<int>(&station - RealmRails::stations().data()));
+                for (const RailNetwork::Port &port : net.ports(at))
+                    expect(been.count({port.edge, true}) + been.count({port.edge, false}) == 2,
+                           "each station from either side");
+            }
+    }
     int ends = 0, forks = 0;
     for (const RailNetwork::Anchor &anchor : net.anchors())
     {
@@ -198,7 +234,7 @@ void checkOldRailway()
                 "blocked\n",
                 all, static_cast<int>(net.edges().size()), forks, ends, gap, steepest, 1.0f / bend,
                 places, hanging, blocked);
-    expect(all > 24000.0f && forks >= 3, "it is all there");
+    expect(all > 24000.0f && forks >= 15, "it is all there");
     expect(gap < 0.05f, "with no gap");
     expect(steepest < 0.40f && 1.0f / bend > 25.0f, "and nothing a train cannot take");
     expect(hanging == 0, "it stands on something everywhere");
@@ -291,6 +327,43 @@ void checkRide()
            "and lights the great lamps beside it");
     expect(fastest > 130.0f && fastest < 200.0f, "fast where it goes down");
     expect(kept && game.aboard(), "and nobody is left waiting");
+}
+
+// Rails of the old line that are newer than what was saved.
+void checkLater()
+{
+    const Pnt3f way(1, 0, 0);
+    const auto first = [&way](RailNetwork &net) {
+        std::vector<Pnt3f> points;
+        for (int i = -1; i <= 61; ++i)
+            points.emplace_back(10.0f * static_cast<float>(i), RailNetwork::kSea, 0.0f);
+        const int a = net.addOld(points[1], way), b = net.addOld(points[61], way);
+        JourneyGame::Begin begin;
+        begin.edge = net.addOld(a, b, points);
+        begin.front = 100.0f;
+        net.setMain(a);
+        return begin;
+    };
+    const auto later = [&way](RailNetwork &net) {
+        if (net.edges().size() > 1)
+            return;
+        const int from = net.anchorOnOld(Pnt3f(300.0f, RailNetwork::kSea, 0.0f));
+        std::vector<Pnt3f> points;
+        for (int i = -1; i <= 21; ++i)
+            points.emplace_back(300.0f + 10.0f * static_cast<float>(i), RailNetwork::kSea,
+                                i < 2 ? 0.0f : 3.0f * static_cast<float>(i - 1));
+        net.addOld(from, net.addOld(points[21], way), points);
+    };
+    JourneyGame before, now, again;
+    before.start(overSea(), first);
+    now.start(overSea(), first, later);
+    expect(before.net().edges().size() == 1 && now.net().edges().size() == 3, "a fork more");
+    const Pnt3f at = before.front().at;
+    expect(now.load(before.save()) && !now.startsOver(), "what was kept before goes on");
+    expect(now.net().edges().size() == 3 && flat(now.front().at, at) < 0.05f, "with the new rails");
+    again.start(overSea(), first, later);
+    expect(again.load(now.save()) && !again.startsOver() && again.net().edges().size() == 3,
+           "once only");
 }
 
 // Rails of the player's own, over the sea from a short piece of old ones.
@@ -883,6 +956,7 @@ int main()
     checkWanderer();
     checkPieces();
     checkSound();
+    checkLater();
     checkDriving();
     checkRiders();
     if (failures)

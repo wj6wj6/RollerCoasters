@@ -351,6 +351,9 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
             // a move, tilt or new point in progress: Esc cancels that first
             if (tw.trainView->editor.editing())
                 return false;
+            // off the journey's map, or back on its train
+            if (tw.journey.active() && tw.journey.back())
+                return true;
             show(tw, Screen::Pause);
             return true;
         }
@@ -652,7 +655,7 @@ void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)
         if (perfShown)
             drawPerf(tw, gui);
         else
-            gui.text(2, 2, "Esc  Menu", {255, 255, 255, 170});
+            gui.text(2, 2, tw.journey.deeper() ? "Esc  Back" : "Esc  Menu", {255, 255, 255, 170});
         if (s.frozen)
             gui.text(gui.width() / 2, gui.height() / 2 - 20,
                      "Time is frozen (" + tw.keys.keyText(KeyBinds::Action::FreezeTime) +

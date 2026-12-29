@@ -43,7 +43,10 @@ class JourneyGame
         bool on = true;     // from its a to its b
         float front = 0.0f; // from its a
     };
-    void start(const RailNetwork::Land &land, const std::function<Begin(RailNetwork &)> &lay);
+    // `later`: old rails the first saves had not; laid where they are missing,
+    // now and in what is loaded.
+    void start(const RailNetwork::Land &land, const std::function<Begin(RailNetwork &)> &lay,
+               std::function<void(RailNetwork &)> later = {});
     // The great lamps, each on its island (as
     // setIsles() numbers them); and the places to find. After start().
     struct Beacon
@@ -383,6 +386,7 @@ class JourneyGame
     Pnt3f m_halt, m_haltRails;
     int m_haltAnchor = -1;
     bool m_startsOver = false;
+    std::function<void(RailNetwork &)> m_later;
     float m_haltAwake = -1.0f, m_met = 0.0f;
     bool m_goOn = false; // (once the one who gets on sits)
     float m_light = 0.0f, m_seconds = 0.0f;

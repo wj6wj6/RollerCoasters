@@ -87,6 +87,13 @@ class JourneyPlay
     // True when used.
     bool key(const InputEvent &e);
     bool mouse(const InputEvent &e);
+    // Esc: out of the map, off building or flying. False: none of them is on,
+    // so it is the menu's.
+    bool back();
+    bool deeper() const // is one of them?
+    {
+        return m_begun && (m_showsMap || m_laying || m_flying);
+    }
 
     // Over the scene, and over that.
     void paint(EditOverlay::Painter &painter) const;
@@ -118,7 +125,11 @@ class JourneyPlay
     VulkanScene *scene() const;
     void begin();
     void turn(int side); // the fork
-    void switchMode();
+    void switchMode();   // building
+    void fly();          // looking round by itself
+    void leaveTrain();   // the camera, for one of them
+    void sitBack();      // the driving camera as it begins
+    void switchView();   // from behind the train, from its front
     void say(const char *text, float seconds = 3.0f);
     void caption(int which);
     void demo(float seconds);
@@ -189,6 +200,9 @@ class JourneyPlay
     std::vector<int> m_near; // the rails in it
 
     bool m_laying = false;
+    bool m_flying = false;            // only looking: the train goes on by itself
+    bool m_inside = false;            // seen from the train's front
+    float m_seat = 0.0f;              // ... 1: all of it
     bool m_follows = false;           // the rails go where it looks, without a click
     int m_byHand = 0;                 // pieces laid with a click
     RailNetwork::Spot m_from, m_over; // chosen; and pointed at
