@@ -33,6 +33,18 @@ float into(const RailNetwork::Edge &edge, bool atB)
 {
     return edge.rails->shift + (atB ? edge.to - 0.5f : edge.from + 0.5f);
 }
+
+// How far to the right a way on from an anchor leads, as a slope, a little
+// further on.
+float aside(const RailNetwork &net, int anchor, const RailNetwork::Port &port)
+{
+    const RailNetwork::Anchor &at = *net.anchor(anchor);
+    const RailNetwork::Edge &edge = *net.edge(port.edge);
+    const float side = port.side > 0.0f ? 1.0f : -1.0f;
+    const float reach = (std::min)(60.0f, edge.length());
+    const Pnt3f to = minus(edge.along(port.atB ? edge.length() - reach : reach).at, at.at);
+    return side * (at.way.x * to.z - at.way.z * to.x) / reach;
+}
 } // namespace
 
 //************************************************************************
@@ -111,33 +123,27 @@ std::vector<RailNetwork::Port> RailRoute::ways(const RailNetwork &net, const Leg
     if (on.size() < 2)
         return on;
     // the leftmost first, by where they are a little further on
-    const RailNetwork::Anchor &anchor = *net.anchor(here);
-    const float fx = -side * anchor.way.x, fz = -side * anchor.way.z;
-    const auto right = [&](const RailNetwork::Port &port) {
-        const RailNetwork::Edge &edge = *net.edge(port.edge);
-        const float reach = (std::min)(60.0f, edge.length());
-        const Pnt3f to = minus(edge.along(port.atB ? edge.length() - reach : reach).at, anchor.at);
-        return (fx * to.z - fz * to.x) / reach;
-    };
-    std::sort(on.begin(), on.end(),
-              [&right](const RailNetwork::Port &a, const RailNetwork::Port &b) {
-                  return right(a) < right(b);
-              });
+    std::sort(on.begin(), on.end(), [&](const RailNetwork::Port &a, const RailNetwork::Port &b) {
+        return aside(net, here, a) < aside(net, here, b);
+    });
     return on;
 }
 
-// Which of the ways on it was told the last time; -1: none.
-int RailRoute::toldAt(const RailNetwork &net, const Leg &leg,
-                      const std::vector<RailNetwork::Port> &ways) const
+int RailRoute::wayAt(const RailNetwork &net, const Leg &leg,
+                     const std::vector<RailNetwork::Port> &ways) const
 {
-    const auto known = m_told.find({leg.after(), ways[0].side > 0.0f});
-    if (known == m_told.end())
-        return -1;
-    const RailNetwork::Edge *const edge = net.edgeAt(known->second.source, known->second.u);
-    for (size_t i = 0; edge && i < ways.size(); ++i)
-        if (ways[i].edge == edge->id)
-            return static_cast<int>(i);
-    return -1;
+    if (const auto known = m_told.find({leg.after(), ways[0].side > 0.0f}); known != m_told.end())
+    {
+        const RailNetwork::Edge *const edge = net.edgeAt(known->second.source, known->second.u);
+        for (size_t i = 0; edge && i < ways.size(); ++i)
+            if (ways[i].edge == edge->id)
+                return static_cast<int>(i);
+    }
+    size_t best = 0;
+    for (size_t i = 1; i < ways.size(); ++i)
+        if (fabsf(aside(net, leg.after(), ways[i])) < fabsf(aside(net, leg.after(), ways[best])))
+            best = i;
+    return static_cast<int>(best);
 }
 
 void RailRoute::lay(const RailNetwork &net, Leg leg, float gone, const std::vector<int> &came)
@@ -184,7 +190,7 @@ void RailRoute::lay(const RailNetwork &net, Leg leg, float gone, const std::vect
         behind.push_back(last);
     }
     m_legs.assign(behind.rbegin(), behind.rend());
-    const size_t front = m_legs.size();
+    const size_t front = m_frontLeg = m_legs.size();
     m_legs.push_back(leg);
     m_fork = Fork();
     m_more = false;
@@ -196,7 +202,7 @@ void RailRoute::lay(const RailNetwork &net, Leg leg, float gone, const std::vect
         int which = 0;
         if (after.size() > 1)
         {
-            which = toldAt(net, m_legs.back(), after);
+            which = wayAt(net, m_legs.back(), after);
             if (!m_fork.there())
             {
                 m_fork.anchor = m_legs.back().after();
@@ -204,8 +210,6 @@ void RailRoute::lay(const RailNetwork &net, Leg leg, float gone, const std::vect
                 m_fork.chosen = which;
                 m_forkLeg = m_legs.size() - 1;
             }
-            if (which < 0)
-                break;
         }
         if (length > kAhead)
         {
@@ -289,11 +293,12 @@ void RailRoute::start(const RailNetwork &net, int edge, bool on, float distance,
 
 void RailRoute::follow(const RailNetwork &net)
 {
-    if (m_legs.empty() ||
-        (m_version == net.version() && !(m_fork.there() && m_front >= m_fork.at) &&
-         !(m_more && length() - m_front < 0.7f * kAhead) &&
-         !(m_moreBehind && m_front < m_train + 0.6f * kBehind) &&
-         !(m_front - m_legs.front().ends > m_train + 2.0f * kBehind)))
+    // (back over a fork it has another before it again: that one)
+    if (m_legs.empty() || (m_version == net.version() && legAt(m_front) >= m_frontLeg &&
+                           !(m_fork.there() && m_front >= m_fork.at) &&
+                           !(m_more && length() - m_front < 0.7f * kAhead) &&
+                           !(m_moreBehind && m_front < m_train + 0.6f * kBehind) &&
+                           !(m_front - m_legs.front().ends > m_train + 2.0f * kBehind)))
         return;
     const size_t front = legAt(m_front);
     std::vector<int> came;

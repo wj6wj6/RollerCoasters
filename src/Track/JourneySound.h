@@ -2,7 +2,7 @@
      File:        JourneySound.h
 
      Comment:     What Light the Archipelago sounds like, worked out as it
-                  plays: the wheels and the wind by the train's speed, a tune
+                  plays: the wheels, the wind and the engine by the train's speed, a tune
                   of which only single notes are left while it is dark, more
                   of them the brighter the train's light burns, and all of it
                   once the lighthouse is lit. TourAudio::Player plays it.
@@ -19,6 +19,8 @@ struct State
     float speed = 0.0f; // units a second
     float light = 0.0f; // the train's, 0 to 1
     bool lit = false;
+    float steam = 0.0f;  // how hard the engine works, 0 to 1
+    float grinds = 0.0f; // the wheels, 0 to 1
 };
 enum class Bell
 {
@@ -33,6 +35,9 @@ enum class Bell
     Aboard, // someone gets on
     Found,  // a place with a name
     Isle,   // another island's shore
+    Lever,  // moved a notch
+    Rush,   // steam let go
+    Whistle,
     Kinds
 };
 void start(); // a journey from its beginning: nothing rung yet

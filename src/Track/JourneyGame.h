@@ -3,8 +3,9 @@
 
      Comment:     Light the Archipelago without a window: the train on the
                   player's own rails (RailNetwork, RailRoute), what it carries
-                  and what that wakes. Started, the train goes by itself; the slopes
-                  make it fast or slow. How fast it goes is how bright the
+                  and what that wakes. The train has a lever (back, stop, slow,
+                  cruise, full), can roll freely as a coaster does, and burns
+                  steam it saved for a rush; the slopes make it fast or slow. How fast it goes is how bright the
                   small light on it burns, and how wide a way of the grey map
                   it wakes for good (JourneyWake). Near one of the great lamps
                   the light goes over into it, and it keeps what it got; places
@@ -24,10 +25,12 @@
 class JourneyGame
 {
   public:
-    static constexpr float kCruise = 72.0f; // on the level, units a second
-    static constexpr float kFaster = 6.0f;  // ... more with each great lamp that burns
-    static constexpr float kCreep = 30.0f;  // the slowest up a slope
-    static constexpr float kBack = 30.0f;   // reversing
+    static constexpr float kCruise = 72.0f;             // on the level, units a second
+    static constexpr float kFaster = 6.0f;              // ... more with each great lamp that burns
+    static constexpr float kCreep = 30.0f;              // the slowest up a slope, under steam
+    static constexpr float kSlow = 0.5f, kFull = 1.25f; // of the cruise
+    static constexpr float kRush = 45.0f;               // over that, burning steam
+    static constexpr float kBack = 30.0f;               // reversing
     static constexpr float kGravity = 40.0f;
     static constexpr float kTrain = 34.0f; // the train's length, and a little
     static constexpr float kPour = 210.0f; // how near the tower light goes over
@@ -126,9 +129,53 @@ class JourneyGame
     {
         return m_begun;
     }
-    // W; S: brakes, and once it stands, back
-    void go();
-    void brake();
+    // The lever, a notch at a time: W and S.
+    enum Lever
+    {
+        Back = -1,
+        Stop,
+        Slow,
+        Cruise,
+        Full
+    };
+    int lever() const
+    {
+        return m_drive > 0 ? m_notch : m_drive;
+    }
+    void faster(); // from a stop straight to the cruise
+    void slower(); // stopping: harder; standing: back
+    void go();     // on, at the cruise if it stood
+    void brake();  // as hard as it can, to a stop
+    // Off the lever, rolling as the slopes have it, down and back again; and
+    // on it again. From a stand it lets go of the brakes.
+    void coast();
+    bool coasts() const
+    {
+        return m_coasts;
+    }
+    // A rush of steam, or an end to it. False: too little is left.
+    bool rush();
+    bool rushes() const
+    {
+        return m_rushes;
+    }
+    float steam() const // 0 to 1: the full lever and a rush use it up
+    {
+        return m_steam;
+    }
+    // How hard the wheels grind, in a bend taken too fast or braking: 0 to 1.
+    float grinds() const
+    {
+        return m_grinds;
+    }
+    // Heard all around: what sleeps nearby stirs, and the great lamps show
+    // where they are for a while. False: it has only just been.
+    static constexpr float kEcho = 8.0f;
+    bool whistle();
+    float sinceWhistle() const // seconds
+    {
+        return m_whistled;
+    }
 
     const RailNetwork &net() const
     {
@@ -138,13 +185,12 @@ class JourneyGame
     {
         return m_route;
     }
-    // A or D (-1, 1) at the next fork: the leftmost or the rightmost way,
-    // then one further to that side. The first time the train waits there
-    // until it is told; after that it goes the way it was told last. False
-    // when there is no fork ahead.
+    // A or D (-1, 1) at the next fork: one further to that side. Until it is
+    // told it takes the straightest way, after that the one it was told last.
+    // False when there is no fork in sight.
     bool turn(int side);
-    // How far ahead the fork is while it is about to come, a few seconds
-    // before it; negative: not now.
+    // How far ahead the fork is while it is in sight, some seconds before it,
+    // standing or rolling back before it too; negative: not now.
     float fork() const;
     // The other way round, where it stands; one that moves stops first, turns
     // and drives on. False while someone gets on.
@@ -328,13 +374,17 @@ class JourneyGame
     bool m_ranOut = false; // it stands where the rails ended
     std::vector<SeaLamp> m_seaLamps;
     float m_speed = 0.0f;
-    int m_drive = 0;        // 1 on, -1 back, 0 brakes
-    bool m_turning = false; // round, once it stands
+    int m_drive = 0;                                         // 1 on, -1 back, 0 brakes
+    int m_notch = Cruise;                                    // on: how fast
+    bool m_turning = false;                                  // round, once it stands
+    bool m_coasts = false, m_rushes = false, m_hard = false; // (hard: the brakes)
+    float m_steam = 1.0f, m_grinds = 0.0f, m_whistled = 1.0e3f;
+    float m_rests = 0.0f; // seconds it has hardly rolled
     Pnt3f m_halt, m_haltRails;
     int m_haltAnchor = -1;
     bool m_startsOver = false;
     float m_haltAwake = -1.0f, m_met = 0.0f;
-    bool m_goOn = false; // (W while someone gets on)
-    float m_light = 0.0f, m_seconds = 0.0f, m_time = 0.0f;
+    bool m_goOn = false; // (once the one who gets on sits)
+    float m_light = 0.0f, m_seconds = 0.0f;
     bool m_pouring = false, m_begun = false;
 };

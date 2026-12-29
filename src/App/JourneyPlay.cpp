@@ -188,6 +188,7 @@ void JourneyPlay::enter(bool again)
     m_wasLit = 0;
     m_follows = m_showsMap = false;
     m_byHand = 0;
+    m_driven = 0.0f;
     m_looked = m_aimedAt = m_keptAt = 0.0f;
     m_titleAt = -100.0f;
     m_waiting.clear();
@@ -268,11 +269,8 @@ void JourneyPlay::begin()
 // The fork: -1 left, 1 right.
 void JourneyPlay::turn(int side)
 {
-    if (!m_game.turn(side))
-        return;
-    JourneySound::ring(JourneySound::Bell::Points);
-    if (m_game.fork() < 0.0f)
-        say("The next fork is set");
+    if (m_game.turn(side))
+        JourneySound::ring(JourneySound::Bell::Points);
 }
 
 void JourneyPlay::switchMode()
@@ -360,6 +358,13 @@ void JourneyPlay::sync(bool muted)
     state.speed = fabsf(m_game.speed());
     state.light = m_game.light();
     state.lit = m_game.lit();
+    state.grinds = m_game.grinds();
+    const int lever = m_game.lever();
+    state.steam = m_game.coasts() || lever == JourneyGame::Stop ? 0.0f
+                  : m_game.rushes()                             ? 1.0f
+                  : lever == JourneyGame::Full                  ? 0.62f
+                  : lever == JourneyGame::Cruise                ? 0.42f
+                                                                : 0.28f;
     JourneySound::set(state);
     m_sound.update(playing && !muted ? static_cast<double>(m_time) : -1.0);
 }
@@ -377,6 +382,8 @@ void JourneyPlay::advance(float seconds)
     seconds = (std::min)(seconds, 0.1f);
     m_time += seconds;
     m_saidLeft -= seconds;
+    m_driven += m_game.standing() ? 0.0f : seconds;
+    m_puffed += seconds / 1.1f;
     if (m_playsItself && seconds > 0.0f)
         demo(-seconds);
     if (!m_waiting.empty() && m_time - m_titleAt > kBannerSeconds - 1.4f)
@@ -582,7 +589,7 @@ void JourneyPlay::moveCamera(float seconds)
                     back = (std::max)(4.0f, d - 2.5f);
                     break;
                 }
-        m_back = back < m_back ? back : m_back + (back - m_back) * eased(seconds, 2.0f);
+        m_back += (back - m_back) * eased(seconds, back < m_back ? 14.0f : 2.0f);
         m_eye = Pnt3f(over.x - to.x * m_back, over.y - to.y * m_back, over.z - to.z * m_back);
         // At the foot of a hill the rails behind come down through there: over
         // them, and looking down at the train.
@@ -739,18 +746,9 @@ bool JourneyPlay::key(const InputEvent &e)
     }
     if (again)
         return true;
-    if (key == 'w' || key == Key::Up)
-    {
-        m_game.go();
-        caption(0);
-    }
-    else if (key == 's' || key == Key::Down)
-        m_game.brake();
-    else if (key == 'a' || key == Key::Left)
-        turn(-1);
-    else if (key == 'd' || key == Key::Right)
-        turn(1);
-    else if (key == 'f')
+    if (drive(key))
+        return true;
+    if (key == 'f')
     {
         m_follows = !m_follows;
         m_aimed = -1;
@@ -774,6 +772,59 @@ bool JourneyPlay::key(const InputEvent &e)
     }
     else
         return key == 'v'; // (the sea stays as it is; F11 and the like go on)
+    return true;
+}
+
+bool JourneyPlay::drive(int key)
+{
+    using Bell = JourneySound::Bell;
+    const int before = m_game.lever();
+    const bool coasted = m_game.coasts();
+    switch (key)
+    {
+    case 'w':
+    case Key::Up:
+        m_game.faster();
+        caption(0);
+        break;
+    case 's':
+    case Key::Down:
+        m_game.slower();
+        break;
+    case ' ':
+        m_game.brake();
+        break;
+    case 'c':
+        m_game.coast();
+        if (m_game.coasts())
+            say("Rolling free: the slopes decide.  [C] or [W]  Engine on");
+        break;
+    case 'e':
+        if (!m_game.rush())
+        {
+            JourneySound::ring(Bell::Refused);
+            say("Not enough steam: roll with [C], or drive slower");
+        }
+        else if (m_game.rushes())
+            JourneySound::ring(Bell::Rush);
+        return true;
+    case 'h':
+        if (m_game.whistle())
+            JourneySound::ring(Bell::Whistle);
+        return true;
+    case 'a':
+    case Key::Left:
+        turn(-1);
+        return true;
+    case 'd':
+    case Key::Right:
+        turn(1);
+        return true;
+    default:
+        return false;
+    }
+    if (m_game.lever() != before || m_game.coasts() != coasted)
+        JourneySound::ring(Bell::Lever);
     return true;
 }
 
@@ -983,6 +1034,7 @@ void JourneyPlay::paint(EditOverlay::Painter &painter) const
         glow(painter, lampOnTrain(), sizeAt(lampOnTrain(), 6.0f + 16.0f * burn),
              0.45f + 0.55f * burn, 1.0f, 0.68f, 0.30f);
 
+    paintSteam(painter);
     // The sea lamps: hardly there while they are dark.
     for (const JourneyGame::SeaLamp &small : m_game.seaLamps())
     {
@@ -1031,6 +1083,55 @@ void JourneyPlay::paint(EditOverlay::Painter &painter) const
              strength * (0.55f + 0.35f * beat), 1.0f, 0.86f, 0.55f);
     }
     paintGhost(painter);
+}
+
+// What the engine lets go, left behind over the rails; and sparks at the
+// wheels when they grind.
+void JourneyPlay::paintSteam(EditOverlay::Painter &painter) const
+{
+    if (m_laying)
+        return;
+    const RailRoute &route = m_game.route();
+    const float speed = m_game.speed();
+    const int lever = m_game.lever();
+    const bool works = !m_game.coasts() && lever != JourneyGame::Stop;
+    const float power = m_game.rushes() ? 1.0f : lever == JourneyGame::Full ? 0.55f : 0.32f;
+    constexpr int kPuffs = 48;     // small ones, many: a few big ones are bubbles
+    constexpr float kLasts = 1.1f; // seconds
+    for (int i = 0; works && i < kPuffs; ++i)
+    {
+        const float turn = m_puffed + static_cast<float>(i) / kPuffs;
+        const float age = turn - floorf(turn);
+        const float seed = 12.9f * floorf(turn) + 7.7f * static_cast<float>(i);
+        const float a = sinf(seed), b = sinf(1.9f * seed + 1.0f), c = sinf(2.7f * seed + 3.0f);
+        const Pnt3f at = route.place(m_game.distance() - speed * age * kLasts).at;
+        const float wide = 0.3f + 2.6f * age;
+        const Pnt3f puff(at.x + wide * a, at.y + 5.4f + 9.0f * age + wide * 0.6f * b,
+                         at.z + wide * c);
+        const float p[3] = {puff.x, puff.y, puff.z};
+        const float clear =
+            smooth(5.0f, 13.0f, std::hypot(puff.x - m_eye.x, puff.y - m_eye.y, puff.z - m_eye.z));
+        const float strength = power * clear * smooth(0.0f, 0.06f, age) * (1.0f - age);
+        const float grey = 0.74f + 0.14f * b; // (square, as Minecraft's smoke is)
+        painter.dot(p, sizeAt(puff, 0.3f + 0.5f * age),
+                    EditOverlay::colour(grey, grey + 0.03f, grey + 0.07f, 0.8f * strength), false);
+    }
+    const float grinds = m_game.grinds();
+    for (int i = 0; grinds > 0.05f && i < 22; ++i)
+    {
+        // (each somewhere else every time it comes)
+        const float turn = m_time * 3.1f + static_cast<float>(i) * 0.37f;
+        const float age = turn - floorf(turn);
+        const float seed = 43.7f * floorf(turn) + 17.3f * static_cast<float>(i);
+        const float a = sinf(seed), b = sinf(1.7f * seed + 2.0f), c = sinf(2.3f * seed + 4.0f);
+        const RailRoute::Place wheel =
+            route.place(m_game.distance() - 14.0f * (0.5f + 0.5f * a) - speed * 0.12f * age);
+        const float side = b > 0.0f ? 1.3f : -1.3f;
+        const Pnt3f at(wheel.at.x - wheel.forward.z * (side + 2.4f * b * age),
+                       wheel.at.y + 0.5f + (3.0f + 2.0f * c) * age - 6.0f * age * age,
+                       wheel.at.z + wheel.forward.x * (side + 2.4f * b * age));
+        glow(painter, at, sizeAt(at, 1.1f), grinds * (1.0f - age), 1.0f, 0.62f, 0.22f);
+    }
 }
 
 // It blinks until it is lit, then its beam goes round.
@@ -1113,7 +1214,7 @@ std::string JourneyPlay::help() const
         return m_game.route().length() - m_game.distance() > 5.0f ? "[W]  Drive on"
                                                                   : "[R]  Turn the train round";
     case Step::Fork:
-        return "[A]  Left      [D]  Right";
+        return "A fork:  [A]  Left      [D]  Right";
     case Step::Meet:
         return std::string();
     case Step::Lay:
@@ -1154,7 +1255,13 @@ void JourneyPlay::layOutBanner(ui::Gui &gui) const
     gui.text(cx, y + 14, m_under, {220, 226, 235, alpha(strength)}, ui::Align::Center);
 }
 
-// How far each great lamp is, and what may be found nearby.
+bool JourneyPlay::measures() const
+{
+    return m_tw.automated || m_tw.menu.perfShown;
+}
+
+// Where the great lamps are, and what may be found nearby: for a while after
+// the train has whistled. How far off, only for tests and with F3.
 void JourneyPlay::layOutMarks(ui::Gui &gui) const
 {
     const TransformGizmo::Camera *const camera = m_tw.trainView->cameras.lastCamera();
@@ -1179,9 +1286,19 @@ void JourneyPlay::layOutMarks(ui::Gui &gui) const
                  y < banner + 64);
     };
     int x = 0, y = 0;
+    const float whistled = m_game.sinceWhistle();
+    const bool measured = measures();
+    const float seen =
+        measured || m_laying
+            ? 1.0f
+            : smooth(0.3f, 0.9f, whistled) *
+                  (1.0f - smooth(JourneyGame::kEcho - 1.5f, JourneyGame::kEcho, whistled));
+    const ui::Color blue{190, 228, 255, alpha(0.9f * seen)};
     char text[96];
     for (const JourneyGame::Beacon &beacon : m_game.beacons())
     {
+        if (seen <= 0.0f)
+            break;
         const Pnt3f &lamp = beacon.lamp;
         const bool next = &beacon == &m_game.beacon();
         const float away = hypotf(lamp.x - m_eye.x, lamp.z - m_eye.z);
@@ -1190,20 +1307,23 @@ void JourneyPlay::layOutMarks(ui::Gui &gui) const
         snprintf(text, sizeof(text), "%d m", static_cast<int>(away));
         if (place(lamp, x, y))
         {
-            if (m_game.visited(beacon.isle) || next)
-                gui.text(x, y - 30, m_game.visited(beacon.isle) ? beacon.name : "?",
-                         {190, 228, 255, 230}, ui::Align::Center);
-            gui.text(x, y - 20, text, {190, 228, 255, 230}, ui::Align::Center);
+            if (m_game.visited(beacon.isle) || next || !measured)
+                gui.text(x, y - 30, m_game.visited(beacon.isle) ? beacon.name : "?", blue,
+                         ui::Align::Center);
+            if (measured)
+                gui.text(x, y - 20, text, blue, ui::Align::Center);
         }
         else if (next && (m_laying || away > 220.0f)) // (nearer it is only too high)
         {
             // left or right of where it looks
             const float side = (lamp.z - m_eye.z) * m_forward.x - (lamp.x - m_eye.x) * m_forward.z;
+            const std::string what = measured                      ? text
+                                     : m_game.visited(beacon.isle) ? beacon.name
+                                                                   : "?";
             if (side < 0.0f)
-                gui.text(6, gui.height() / 2, std::string("< ") + text, {190, 228, 255, 230});
+                gui.text(6, gui.height() / 2, "< " + what, blue);
             else
-                gui.text(gui.width() - 6, gui.height() / 2, std::string(text) + " >",
-                         {190, 228, 255, 230}, ui::Align::Right);
+                gui.text(gui.width() - 6, gui.height() / 2, what + " >", blue, ui::Align::Right);
         }
     }
     for (const JourneyGame::Find &find : m_game.finds())
@@ -1364,17 +1484,26 @@ void JourneyPlay::layOutParts(ui::Gui &gui) const
             gui.text(cx, bottom / 2 + 12, m_plan.why, {255, 130, 110, 255}, ui::Align::Center);
         else if (m_plan.ok() && !tooFar())
         {
-            snprintf(text, sizeof(text), "%d m%s%s", static_cast<int>(lroundf(m_plan.length)),
-                     m_plan.steep() ? "   steep" : "", !m_plan.to.none() ? "   joins" : "");
+            // (how long only while building, where it matters)
+            snprintf(text, sizeof(text), "%s%s", m_plan.steep() ? "steep   " : "",
+                     !m_plan.to.none() ? "joins" : "");
+            if (m_laying || measures())
+                snprintf(text, sizeof(text), "%d m%s%s", static_cast<int>(lroundf(m_plan.length)),
+                         m_plan.steep() ? "   steep" : "", !m_plan.to.none() ? "   joins" : "");
             gui.text(cx, bottom / 2 + 12, text,
                      m_plan.steep() ? ui::Color{255, 214, 90, 255} : ui::Color{150, 255, 170, 255},
                      ui::Align::Center);
         }
-        snprintf(text, sizeof(text), "Height +%d", static_cast<int>(m_raise));
-        gui.text(gui.width() - 6, bottom - 23, text,
-                 m_raise > 0.0f ? ui::Color{255, 214, 120, 255} : ui::Color{200, 206, 214, 200},
-                 ui::Align::Right);
-        gui.text(gui.width() - 6, bottom - 12, "[Wheel]", {200, 206, 214, 160}, ui::Align::Right);
+        // (above the lever, and only where it is of use)
+        const int low = m_laying ? bottom : bottom - 42;
+        if (m_laying || m_raise > 0.0f || m_game.step() == JourneyGame::Step::Lay)
+        {
+            snprintf(text, sizeof(text), "Height +%d", static_cast<int>(m_raise));
+            gui.text(gui.width() - 6, low - 23, text,
+                     m_raise > 0.0f ? ui::Color{255, 214, 120, 255} : ui::Color{200, 206, 214, 200},
+                     ui::Align::Right);
+            gui.text(gui.width() - 6, low - 12, "[Wheel]", {200, 206, 214, 160}, ui::Align::Right);
+        }
     }
     if (m_laying)
         gui.text(cx, bottom - 47,
@@ -1382,9 +1511,48 @@ void JourneyPlay::layOutParts(ui::Gui &gui) const
                                : "Left: lay    Right: let go, or take away    Ctrl+Z: undo    "
                                  "B: train",
                  {220, 220, 220, 220}, ui::Align::Center);
+    else if (m_driven < 40.0f)
+        gui.text(cx, bottom - 47,
+                 "W S: speed   Space: brake   C: roll   E: steam   H: whistle   R: turn",
+                 {220, 220, 220, 210}, ui::Align::Center);
     else if (m_byHand > 0 && m_byHand < 7)
         gui.text(cx, bottom - 47, "Right: undo    R: turn round    F: follow    M: map    B: build",
                  {220, 220, 220, 200}, ui::Align::Center);
+}
+
+// The lever, and the steam there is, beside the train's light.
+void JourneyPlay::layOutLever(ui::Gui &gui) const
+{
+    constexpr const char *kNames[] = {"R", "0", "1", "2", "3"};
+    constexpr int kWide = 14;
+    const int x0 = gui.width() / 2 + 88, y = gui.height() - 28;
+    const bool rolls = m_game.coasts();
+    for (int i = 0; i < 5; ++i)
+    {
+        const int x = x0 + i * (kWide + 2);
+        const bool here = m_game.lever() == i - 1;
+        const ui::Color dark{0, 0, 0, 130};
+        const ui::Color on = i == 0   ? ui::Color{120, 170, 255, 235}
+                             : i == 1 ? ui::Color{235, 96, 80, 235}
+                                      : ui::Color{255, 190, 80, 235};
+        gui.fill({x, y, kWide, 12}, here && !rolls ? on : dark);
+        if (!rolls)
+            gui.text(x + kWide / 2, y + 2, kNames[i],
+                     here ? ui::kWhite : ui::Color{200, 206, 214, 170}, ui::Align::Center);
+    }
+    const int wide = 5 * kWide + 8;
+    if (rolls)
+    {
+        gui.fill({x0, y, wide, 12}, {60, 150, 110, 235});
+        gui.text(x0 + wide / 2, y + 2, "rolling", ui::kWhite, ui::Align::Center);
+    }
+    const float steam = m_game.steam();
+    const bool rushes = m_game.rushes();
+    gui.fill({x0 - 1, y + 14, wide + 2, 7}, {0, 0, 0, 150});
+    gui.fill({x0, y + 15, static_cast<int>(static_cast<float>(wide) * steam), 5},
+             rushes          ? ui::Color{255, 255, 255, 255}
+             : steam < 0.15f ? ui::Color{235, 96, 80, 255}
+                             : ui::Color{186, 214, 226, 255});
 }
 
 void JourneyPlay::layOut(ui::Gui &gui) const
@@ -1462,6 +1630,7 @@ void JourneyPlay::layOut(ui::Gui &gui) const
         snprintf(text, sizeof(text), "Light    speed %d",
                  static_cast<int>(lroundf(fabsf(m_game.speed()))));
         gui.text(cx, y - 11, text, {255, 220, 150, 255}, ui::Align::Center);
+        layOutLever(gui);
     }
     // The great lamp's, once it has some.
     if (m_game.landmark() > 0.0f && !m_game.lit())

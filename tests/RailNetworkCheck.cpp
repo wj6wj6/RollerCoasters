@@ -344,12 +344,48 @@ void checkRoute()
     const RailNetwork::Edge first = *net.edge(net.ports(b)[0].edge);
     net.add(net.plan(net.spotOn(first, 0.5f * first.length()), Pnt3f(430, 7, -130)));
     route.follow(net);
-    expect(route.fork().there() && route.fork().ways.size() == 2 && route.asks(),
-           "it does not know which way at the fork");
-    const float ends = route.length();
-    expect(std::fabs(route.fork().at - ends) < 0.01f, "and ends there");
+    expect(route.fork().there() && route.fork().ways.size() == 2, "a fork ahead");
+    expect(route.length() > route.fork().at + 50.0f, "it goes on there without being told");
+    {
+        // the straightest, whichever it is
+        const RailRoute::Fork &fork = route.fork();
+        const Pnt3f way = route.place(fork.at - 1.0f).forward;
+        const auto off = [&](const RailNetwork::Port &port) {
+            const RailNetwork::Edge &edge = *net.edge(port.edge);
+            const Pnt3f to = edge.along(port.atB ? edge.length() - 40.0f : 40.0f).at;
+            const Pnt3f from = net.anchor(fork.anchor)->at;
+            return std::fabs(way.x * (to.z - from.z) - way.z * (to.x - from.x));
+        };
+        const auto chosen = static_cast<size_t>(fork.chosen);
+        expect(off(fork.ways[chosen]) <= off(fork.ways[1 - chosen]), "the straightest");
+    }
+    {
+        // past the fork, back again, and the other way after all
+        RailRoute there = route;
+        const int fork = there.fork().anchor, was = there.fork().chosen;
+        const auto roll = [&](float by) {
+            for (int i = 0; i < 100; ++i)
+            {
+                there.setFront(there.front() + by);
+                there.follow(net);
+            }
+        };
+        there.setFront(there.fork().at - 20.0f);
+        roll(0.6f);
+        expect(there.fork().anchor != fork, "past it");
+        const int laid = there.laid();
+        roll(-0.6f);
+        expect(there.laid() > laid && there.fork().anchor == fork &&
+                   std::fabs(there.fork().at - there.front() - 20.0f) < 0.3f,
+               "rolled back it is ahead again");
+        const Pnt3f before = there.place(there.fork().at + 40.0f).at;
+        expect(there.choose(net, 1 - was) && there.fork().chosen == 1 - was &&
+                   off(there.place(there.fork().at + 40.0f).at, before) > 3.0f,
+               "and can be told another way");
+    }
     expect(!route.choose(net, 2) && route.choose(net, 1), "right");
-    expect(route.fork().chosen == 1 && route.length() > ends + 300.0f, "and round the loop");
+    expect(route.fork().chosen == 1 && route.length() > route.fork().at + 300.0f,
+           "and round the loop");
     // the rails and the track the train is drawn on are the same
     float worst = 0.0f;
     for (float s = 0.0f; s < route.length(); s += 1.7f)
@@ -381,15 +417,10 @@ void checkRoute()
         }
         if (route.front() + 0.8f > route.length())
         {
-            if (route.asks())
-                route.choose(net, 0);
-            else
-            {
-                route.turnRound(net);
-                ++turns;
-                last = route.place(route.front()).at;
-                way = route.place(route.front()).forward;
-            }
+            route.turnRound(net);
+            ++turns;
+            last = route.place(route.front()).at;
+            way = route.place(route.front()).forward;
         }
         route.setFront((std::min)(route.length(), route.front() + 0.8f));
         route.follow(net);

@@ -8,6 +8,7 @@
 #include "JourneyGame.h"
 #include "JourneyMap.h"
 #include "JourneySound.h"
+#include "TrainModel.h"
 #include "LandGrid.h"
 #include "Realm.h"
 #include "RealmRails.h"
@@ -399,6 +400,244 @@ void checkTrain()
            "from before the old railway changed: new rails");
 }
 
+// The lever, rolling freely, steam: on a long level line with one hill.
+JourneyGame onLine(float hill)
+{
+    JourneyGame game;
+    game.start(overSea(), [hill](RailNetwork &net) {
+        std::vector<Pnt3f> points;
+        for (int i = -1; i <= 601; ++i)
+        {
+            const float x = 10.0f * static_cast<float>(i);
+            const float up =
+                std::fmin(1.0f, std::fmax(0.0f, 1.0f - std::fabs(x - 900.0f) / 300.0f));
+            points.emplace_back(x, RailNetwork::kSea + hill * up * up * (3.0f - 2.0f * up), 0.0f);
+        }
+        const Pnt3f way(1, 0, 0);
+        const int a = net.addOld(points[1], way), b = net.addOld(points[points.size() - 2], way);
+        JourneyGame::Begin begin;
+        begin.edge = net.addOld(a, b, points);
+        begin.front = 200.0f;
+        net.setMain(a);
+        return begin;
+    });
+    JourneyGame::Beacon beacon;
+    beacon.lamp = Pnt3f(90000, 100, 60);
+    game.setBeacons({beacon});
+    return game;
+}
+
+void checkDriving()
+{
+    using Lever = JourneyGame::Lever;
+    {
+        JourneyGame game = onLine(0.0f);
+        game.faster();
+        expect(game.lever() == Lever::Cruise, "one press and it goes");
+        pass(game, 8.0f);
+        const float cruise = game.speed();
+        game.faster();
+        pass(game, 8.0f);
+        const float full = game.speed(), left = game.steam();
+        game.slower();
+        game.slower();
+        expect(game.lever() == Lever::Slow, "two notches down");
+        pass(game, 8.0f);
+        const float slow = game.speed();
+        std::printf("the lever: slow %.0f, cruise %.0f, full %.0f; steam %.2f after full\n", slow,
+                    cruise, full, left);
+        expect(slow < 0.65f * cruise && full > 1.15f * cruise && left < 0.95f, "three speeds");
+        game.slower();
+        expect(game.lever() == Lever::Stop, "and none");
+        pass(game, 4.0f);
+        expect(game.standing(), "it stands");
+        game.slower();
+        pass(game, 1.0f);
+        expect(game.lever() == Lever::Back && game.speed() < -10.0f, "back");
+        game.faster();
+        pass(game, 4.0f);
+        expect(game.speed() > 40.0f, "and on");
+    }
+    {
+        // brakes: the soft and the hard
+        float took[2] = {};
+        for (const bool hard : {false, true})
+        {
+            JourneyGame game = onLine(0.0f);
+            game.go();
+            pass(game, 8.0f);
+            const Pnt3f at = game.front().at;
+            if (hard)
+                game.brake();
+            else
+            {
+                game.slower();
+                game.slower();
+            }
+            for (int i = 0; i < 1000 && !game.standing(); ++i)
+                game.advance(0.02f);
+            took[hard ? 1 : 0] = flat(game.front().at, at);
+        }
+        std::printf("it stops in %.0f units, in %.0f as hard as it can\n", took[0], took[1]);
+        expect(took[1] < 0.6f * took[0], "harder stops sooner");
+    }
+    {
+        // a rush, until the steam is gone; rolling gathers it again
+        JourneyGame game = onLine(0.0f);
+        game.go();
+        pass(game, 6.0f);
+        expect(game.rush() && game.rushes(), "there is steam");
+        float fastest = 0.0f, lasted = 0.0f;
+        for (; lasted < 20.0f && game.rushes(); lasted += 0.05f)
+        {
+            game.advance(0.05f);
+            fastest = std::fmax(fastest, game.speed());
+        }
+        expect(!game.rush(), "none is left");
+        expect(fastest > 115.0f && lasted > 3.0f && lasted < 6.0f && game.light() > 0.9f,
+               "fast and bright, but not for long");
+        game.coast();
+        pass(game, 5.0f);
+        std::printf("a rush: %.0f units/s, %.1f s; %.2f of the steam after rolling 5 s, still "
+                    "%.0f units/s\n",
+                    fastest, lasted, game.steam(), game.speed());
+        expect(game.steam() > 0.6f && game.speed() > 60.0f, "it rolls on, and gathers steam");
+    }
+    for (const int notch : {1, 2, 3, 4})
+    {
+        // from rest on a slope: the engine pulls away from its slowest
+        JourneyGame game = onLine(100.0f);
+        game.go();
+        float t = 0.0f;
+        for (; t < 30.0f && game.front().at.x < 660.0f; t += 0.02f)
+            game.advance(0.02f);
+        game.brake();
+        pass(game, 3.0f);
+        const float x = game.front().at.x;
+        game.go();
+        if (notch == 1)
+            game.slower();
+        else if (notch == 3)
+            game.faster();
+        else if (notch == 4)
+            game.rush();
+        pass(game, 3.0f);
+        std::printf("%s from rest up a slope of %.2f at %.0f: %.0f units/s after 3 s\n",
+                    notch == 4   ? "a rush"
+                    : notch == 3 ? "full"
+                    : notch == 2 ? "cruise"
+                                 : "slow",
+                    game.front().forward.y, x, game.speed());
+        expect(game.speed() > (notch == 1 ? 25.0f : 34.0f), "it gets under way");
+    }
+    {
+        // rolling at a hill that is too high for it: back again, and to rest
+        JourneyGame game = onLine(150.0f);
+        game.go();
+        pass(game, 4.0f);
+        game.coast();
+        expect(game.coasts(), "rolling");
+        float back = 0.0f, highest = 0.0f;
+        for (int i = 0; i < 8000 && !game.standing(); ++i)
+        {
+            game.advance(0.05f);
+            back = std::fmin(back, game.speed());
+            highest = std::fmax(highest, game.front().at.y);
+        }
+        std::printf("rolling at a hill: %.0f up, back at %.0f units/s\n", highest, back);
+        expect(back < -15.0f && highest < 150.0f, "it rolls back");
+        expect(game.standing() && !game.coasts(), "and comes to rest");
+        game.faster();
+        float slowest = 1.0e9f;
+        for (int i = 0; i < 400; ++i)
+        {
+            game.advance(0.05f);
+            if (i > 60)
+                slowest = std::fmin(slowest, game.speed());
+        }
+        expect(slowest > 20.0f, "the engine takes it over");
+    }
+    {
+        // as far in each frame as in the next, however long they are
+        JourneyGame game = onLine(0.0f);
+        game.go();
+        pass(game, 12.0f);
+        float worst = 0.0f;
+        for (const float frame : {1.0f / 144.0f, 1.0f / 60.0f, 1.0f / 47.0f})
+            for (int i = 0; i < 100; ++i)
+            {
+                const Pnt3f was = game.front().at;
+                game.advance(frame);
+                worst =
+                    std::fmax(worst, std::fabs(flat(game.front().at, was) / frame - game.speed()));
+            }
+        std::printf("a frame's way is %.2f units/s off its speed at most\n", worst);
+        expect(worst < 1.5f, "it glides");
+    }
+    {
+        JourneyGame game;
+        JourneyMap::begin(game, overSea());
+        game.go();
+        pass(game, 3.0f);
+        const int lit = game.seaLampsLit();
+        expect(game.sinceWhistle() > 100.0f && game.whistle() && !game.whistle(),
+               "it whistles, and not twice at once");
+        pass(game, 1.0f);
+        expect(game.seaLampsLit() >= lit && game.sinceWhistle() < 1.5f, "heard");
+    }
+}
+
+// Those on the train sit still, far from the middle of the map too: how they
+// lean and hold their arms comes from the way of the track under them.
+void checkRiders()
+{
+    JourneyGame game;
+    JourneyMap::begin(game, overSea());
+    JourneyMap::Rider rider;
+    TrainModel::PlacementCache cache;
+    CTrack track;
+    int laid = -1, frames = 0;
+    float lean[3] = {}, way[3] = {}, worst = 0.0f, turns = 0.0f, farthest = 0.0f;
+    double shakes = 0.0;
+    for (int frame = 0; frame < 60 * 120; ++frame)
+    {
+        rider.play(game);
+        game.advance(1.0f / 60.0f);
+        if (game.route().laid() != laid)
+        {
+            laid = game.route().laid();
+            track = game.route().track();
+        }
+        track.trainU = game.front().u;
+        cache.update(track, TRACK_SPLINE_BSPLINE);
+        const TrainModel::CarPlacement &car = cache.cars[3];
+        for (int i = 2; i > 0; --i)
+        {
+            lean[i] = lean[i - 1];
+            way[i] = way[i - 1];
+        }
+        lean[0] = 200.0f * car.turn;
+        way[0] = 57.3f * std::atan2(car.frame[8], car.frame[10]);
+        farthest = std::fmax(farthest, std::hypot(car.frame[12], car.frame[14]));
+        // (not where the train turns round)
+        const float turned = std::fabs(std::remainder(way[0] - way[1], 360.0f)) +
+                             std::fabs(std::remainder(way[1] - way[2], 360.0f));
+        if (frame < 3 || turned > 20.0f)
+            continue;
+        const float shake = std::fabs(lean[0] - 2.0f * lean[1] + lean[2]);
+        shakes += static_cast<double>(shake);
+        worst = std::fmax(worst, shake);
+        turns = std::fmax(turns, std::fabs(std::remainder(way[0] - way[1], 360.0f) -
+                                           std::remainder(way[1] - way[2], 360.0f)));
+        ++frames;
+    }
+    std::printf("the riders shake by %.4f degrees a frame, %.2f at most, their cart by %.3f; up to "
+                "%.0f units out\n",
+                shakes / frames, worst, turns, farthest);
+    expect(farthest > 1500.0f && shakes / frames < 0.02 && worst < 1.0f && turns < 0.3f,
+           "they sit still");
+}
+
 // A way through a hill, and it put back.
 void checkCarve()
 {
@@ -625,7 +864,7 @@ void checkSound()
     JourneySound::ring(JourneySound::Bell::Lit);
     at += 5.0; // (muted meanwhile)
     expect(loudest(1.0) < bells - 1000, "nor does what rang while it was muted");
-    JourneySound::set({1.0e6f, 1.0f, true});
+    JourneySound::set({1.0e6f, 1.0f, true, 1.0f, 1.0f});
     expect(loudest(3.0) < 32700, "no speed is too much for it");
 }
 } // namespace
@@ -644,6 +883,8 @@ int main()
     checkWanderer();
     checkPieces();
     checkSound();
+    checkDriving();
+    checkRiders();
     if (failures)
         std::printf("%d failures\n", failures);
     else

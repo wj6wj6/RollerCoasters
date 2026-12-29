@@ -229,9 +229,7 @@ void JourneyMap::Rider::play(JourneyGame &game)
                 best = static_cast<int>(i);
             }
         }
-        if (fork.chosen < 0)
-            game.turn(best == 0 ? -1 : 1);
-        else if (fork.chosen != best)
+        if (fork.chosen != best)
             game.turn(best < fork.chosen ? -1 : 1);
     }
     if (!game.standing())

@@ -21,7 +21,7 @@ constexpr double kLongest = 12.0; // seconds the longest bell can be heard
 constexpr int kBells = static_cast<int>(JourneySound::Bell::Kinds);
 
 // said by the game, read by the sound's thread
-std::atomic<float> gSpeed{0.0f}, gLight{0.0f};
+std::atomic<float> gSpeed{0.0f}, gLight{0.0f}, gSteam{0.0f}, gGrinds{0.0f};
 std::atomic<bool> gLit{false};
 std::array<std::atomic<int>, kBells> gRung = {};
 std::atomic<int> gStarts{0}; // journeys begun
@@ -30,6 +30,7 @@ std::atomic<int> gStarts{0}; // journeys begun
 struct Voice
 {
     double speed = 0.0, light = 0.0, whole = 0.0, rush = 0.0, wind = 0.0, joint = 0.0;
+    double steam = 0.0, chuff = 0.0, breath = 0.0, grinds = 0.0, squeal = 0.0;
     double song = 0.0; // seconds into the tune
     int starts = -1;   // (none yet: the first block makes all silent)
     double at = 0.0;   // where the last block ended
@@ -182,6 +183,30 @@ double bell(JourneySound::Bell which, double age)
             out += chime(kStep[i], age - kWhen[i], 1.8);
         return 0.12 * out;
     }
+    case JourneySound::Bell::Lever: // a latch
+        return 0.20 * (struck(age, 0.012) * wave(420.0 * age) +
+                       struck(age - 0.045, 0.02) * wave(260.0 * age));
+    case JourneySound::Bell::Rush: // (its hiss is the engine's)
+        for (int i = 0; i < 4; ++i)
+            out += chime(50 + 12 * (i / 2) + 7 * (i % 2), age - 0.05 * i, 0.5);
+        return 0.13 * out + 0.35 * struck(age, 0.25) * wave(52.0 * age);
+    case JourneySound::Bell::Whistle: {
+        // three pipes, short and then long, a little lower as they start
+        const auto blow = [](double t, double length) {
+            if (t < 0.0 || t > length + 0.5)
+                return 0.0;
+            const double loud =
+                std::min(1.0, t / 0.06) * (t > length ? std::exp(-(t - length) / 0.12) : 1.0);
+            const double bend = t + 0.02 * std::exp(-t / 0.08);
+            double all = 0.0;
+            for (const double pipe : {440.0, 554.4, 659.3})
+                all += wave(pipe * bend) + 0.35 * wave(2.0 * pipe * bend) +
+                       0.12 * wave(3.0 * pipe * bend);
+            return loud * all * (1.0 + 0.08 * wave(5.5 * t));
+        };
+        const auto twice = [&blow](double t) { return blow(t, 0.16) + blow(t - 0.30, 0.75); };
+        return 0.085 * (twice(age) + 0.28 * twice(age - 0.55) + 0.12 * twice(age - 1.15));
+    }
     default:
         return 0.0;
     }
@@ -193,6 +218,8 @@ void JourneySound::set(const State &state)
     gSpeed = state.speed;
     gLight = state.light;
     gLit = state.lit;
+    gSteam = state.steam;
+    gGrinds = state.grinds;
 }
 
 void JourneySound::ring(Bell which)
@@ -232,6 +259,7 @@ void JourneySound::render(double seconds, std::int16_t *output)
     if (lit && v.whole < 0.001)
         v.song = kSong - 1.6; // (from its beginning, after the bells)
     const double speed = static_cast<double>(gSpeed), light = static_cast<double>(gLight);
+    const double steam = static_cast<double>(gSteam), grinds = static_cast<double>(gGrinds);
     for (int i = 0; i < TourAudio::frames; ++i)
     {
         v.speed += (speed - v.speed) * 6.0 * kEach;
@@ -252,6 +280,19 @@ void JourneySound::render(double seconds, std::int16_t *output)
         out += std::min(1.0, v.speed / 12.0) * 0.10 *
                (struck(first, 0.018) + 0.8 * struck(second, 0.018)) *
                (hiss * 0.5 + wave(190.0 * (first > 0.0 ? first : 0.0)));
+        // the engine: puffs, closer together the faster it goes, until they
+        // run into one
+        v.steam += (steam - v.steam) * 5.0 * kEach;
+        v.breath += (hiss - v.breath) * 0.12;
+        v.chuff += std::min(11.0, 1.2 + v.speed / 11.0) * kEach;
+        v.chuff -= std::floor(v.chuff);
+        const double puff = std::exp(-5.0 * v.chuff) * std::min(1.0, 40.0 * v.chuff);
+        out += v.steam * v.breath * (0.42 * puff + 0.20 * v.steam * v.steam);
+        // iron on iron
+        v.grinds += (grinds - v.grinds) * 12.0 * kEach;
+        v.squeal += (1450.0 + 260.0 * wave(3.1 * v.song) + 500.0 * v.breath) * kEach;
+        v.squeal -= std::floor(v.squeal);
+        out += v.grinds * (0.045 * wave(v.squeal) + 0.10 * v.breath);
         v.song += kEach;
         if (v.song >= kSong)
             v.song -= kSong;

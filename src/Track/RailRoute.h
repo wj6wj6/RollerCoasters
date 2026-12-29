@@ -8,8 +8,8 @@
 
                   At an anchor with several ways on (a fork) it takes the one
                   it was told, and remembers it for the next time it comes by;
-                  where it has not been told, the route ends there. Where the
-                  rails end it ends as well.
+                  where it has not been told, the straightest. Where the rails
+                  end it ends as well.
 
                   It is also a track (CTrack) that the train is drawn on.
 
@@ -69,7 +69,7 @@ class RailRoute
         int anchor = -1;
         float at = 0.0f; // along the route
         std::vector<RailNetwork::Port> ways;
-        int chosen = -1;
+        int chosen = 0;
         bool there() const
         {
             return anchor >= 0;
@@ -84,11 +84,6 @@ class RailRoute
     // What it was told, as text (a line for each fork).
     std::string told() const;
     void tell(const std::string &line);
-    // Does it end because there is a fork and nobody said where to?
-    bool asks() const
-    {
-        return m_fork.there() && m_fork.chosen < 0;
-    }
     // The anchor it ends at.
     int end() const
     {
@@ -144,8 +139,10 @@ class RailRoute
     // The route again from its leg with the front, `gone` along that; `came`:
     // the sources of the curves behind it, the nearest first.
     void lay(const RailNetwork &net, Leg leg, float gone, const std::vector<int> &came);
-    int toldAt(const RailNetwork &net, const Leg &leg,
-               const std::vector<RailNetwork::Port> &ways) const;
+    // Which of them it takes: what it was told the last time, else the
+    // straightest.
+    int wayAt(const RailNetwork &net, const Leg &leg,
+              const std::vector<RailNetwork::Port> &ways) const;
     void build();
     size_t legAt(float distance) const;
     float along(const Leg &leg, float distance) const; // that leg, as it is ridden
@@ -164,7 +161,8 @@ class RailRoute
     CTrack m_track;
     std::vector<Sample> m_samples;
     Fork m_fork;
-    size_t m_forkLeg = 0; // the one that ends there
+    size_t m_forkLeg = 0;  // the one that ends there
+    size_t m_frontLeg = 0; // the one the train's front was on when it was laid
     int m_end = -1, m_version = -1, m_laid = 0;
     bool m_more = false, m_moreBehind = false; // than is in it
     float m_front = 0.0f, m_train = 0.0f;

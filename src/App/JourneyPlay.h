@@ -131,6 +131,10 @@ class JourneyPlay
     void layOutMarks(ui::Gui &gui) const;
     void layOutMap(ui::Gui &gui) const;
     void layOutParts(ui::Gui &gui) const;
+    void layOutLever(ui::Gui &gui) const;
+    bool drive(int key); // the train's own keys
+    void paintSteam(EditOverlay::Painter &painter) const;
+    bool measures() const; // are distances shown: for tests
     void moveCamera(float seconds);
     Pnt3f lampOnTrain() const;
     std::string help() const;
@@ -227,7 +231,9 @@ class JourneyPlay
     std::vector<Cell> m_shape;
     bool m_kept = false; // there is a journey to go on with
     float m_keptAt = 0.0f;
-    int m_down = 0; // the key held
+    int m_down = 0;        // the key held
+    float m_driven = 0.0f; // seconds under way, since it was entered
+    float m_puffed = 0.0f; // the engine's strokes, in puffs of steam
     bool m_wasPouring = false;
     int m_wasLit = 0;
     bool m_wasAwake = false, m_wasAboard = false, m_wasSeated = false;

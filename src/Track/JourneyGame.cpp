@@ -16,13 +16,18 @@
 
 namespace
 {
-constexpr float kTick = 1.0f / 120.0f;
+constexpr float kLongest = 1.0f / 120.0f; // step, seconds
 constexpr float kEngine = 16.0f, kBrakes = 36.0f, kDrag = 0.16f;
 constexpr float kGentle = 18.0f;               // brakes, to a stop nobody asked for
 constexpr float kSideways = 130.0f;            // as hard as it takes a bend: slower before it
 constexpr float kFades = 0.11f, kKept = 0.05f; // a second; with someone minding it
-constexpr float kForkSight = 3.6f;             // seconds
-constexpr float kForkStop = 7.0f;              // before the ways part
+constexpr float kForkSight = 5.0f;             // seconds
+constexpr float kHardBrakes = 78.0f;
+constexpr float kRolls = 1.2f, kAir = 4.0e-4f; // what slows it rolling freely
+// Steam, of all there is, a second; and the least a rush starts with.
+constexpr float kRushTakes = 0.24f, kFullTakes = 0.035f, kGathers = 0.05f, kSaves = 0.13f;
+constexpr float kLeast = 0.15f;
+constexpr float kHeard = 280.0f; // how far its whistle wakes what sleeps
 constexpr float kHaltSight = 150.0f;
 constexpr float kDim = 50.0f, kBright = 104.0f; // the speeds its light is out and full at
 constexpr float kAhead = 45.0f;                 // of its front, where its light is brightest
@@ -149,25 +154,17 @@ float JourneyGame::fork() const
     if (!m_route.fork().there())
         return -1.0f;
     const float left = m_route.fork().at - distance();
-    const float seen = (std::max)(75.0f, kForkSight * m_speed);
-    return left > 0.5f && left < seen && m_drive >= 0 && m_speed >= 0.0f ? left : -1.0f;
+    const float seen = (std::max)(120.0f, kForkSight * m_speed);
+    return left > 0.5f && left < seen ? left : -1.0f;
 }
 
 bool JourneyGame::turn(int side)
 {
     const RailRoute::Fork &fork = m_route.fork();
-    if (!fork.there())
+    if (JourneyGame::fork() < 0.0f)
         return false;
-    // (waiting for this answer, not just standing somewhere before it)
-    const bool waits = fork.chosen < 0 && standing() && fork.at - distance() < 2.0f * kForkStop;
     const int last = static_cast<int>(fork.ways.size()) - 1;
-    const int way = fork.chosen < 0 ? (side < 0 ? 0 : last)
-                                    : (std::min)(last, (std::max)(0, fork.chosen + side));
-    if (!m_route.choose(m_net, way))
-        return false;
-    if (waits)
-        go();
-    return true;
+    return m_route.choose(m_net, (std::min)(last, (std::max)(0, fork.chosen + side)));
 }
 
 bool JourneyGame::turnRound()
@@ -178,6 +175,7 @@ bool JourneyGame::turnRound()
     {
         m_turning = true;
         m_drive = 0;
+        m_coasts = m_rushes = m_hard = false;
         return true;
     }
     m_route.turnRound(m_net);
@@ -220,6 +218,7 @@ void JourneyGame::find(float seconds)
         {
             find.since = 0.0f;
             m_newFind = static_cast<int>(i);
+            m_steam = (std::min)(1.0f, m_steam + 0.3f);
             if (find.friendly)
             {
                 ++m_friends;
@@ -251,6 +250,8 @@ void JourneyGame::wakeMap()
     const Pnt3f at = m_route.place(distance() - kTrain * 0.4f).at;
     if (m_begun)
         m_map.paint(at.x, at.z, reach(), 14.0f + 26.0f * m_light);
+    if (m_whistled < 1.6f)
+        m_map.paint(at.x, at.z, kHeard * smooth(0.0f, 1.5f, m_whistled), 60.0f);
     for (const Beacon &beacon : m_beacons)
         if (beacon.full > 0.0f && beacon.since < 15.0f)
         {
@@ -276,45 +277,87 @@ void JourneyGame::go()
         m_goOn = true;
         return;
     }
-    if (m_route.asks() && standing() && fork() >= 0.0f && fork() < 2.0f * kForkStop)
-    {
-        // straight on
-        const RailRoute::Fork &fork = m_route.fork();
-        const RailNetwork::Anchor &at = *m_net.anchor(fork.anchor);
-        size_t best = 0;
-        float least = 1.0e9f;
-        for (size_t i = 0; i < fork.ways.size(); ++i)
-        {
-            const RailNetwork::Edge &edge = *m_net.edge(fork.ways[i].edge);
-            const float reach = (std::min)(60.0f, edge.length());
-            const Pnt3f to = edge.along(fork.ways[i].atB ? edge.length() - reach : reach).at;
-            const float off =
-                fabsf(at.way.x * (to.z - at.at.z) - at.way.z * (to.x - at.at.x)) / reach;
-            if (off < least)
-            {
-                least = off;
-                best = i;
-            }
-        }
-        m_route.choose(m_net, static_cast<int>(best));
-    }
+    if (m_drive <= 0)
+        m_notch = Cruise;
     m_drive = 1;
-    m_turning = false;
+    m_turning = m_coasts = m_hard = false;
     m_begun = true;
+}
+
+void JourneyGame::faster()
+{
+    const bool more = m_drive > 0 && !m_coasts && !meeting();
+    go();
+    if (more)
+        m_notch = (std::min)(static_cast<int>(Full), m_notch + 1);
+}
+
+void JourneyGame::slower()
+{
+    if (meeting())
+        return;
+    m_turning = m_rushes = false;
+    if (m_coasts) // (from rolling: it brakes)
+        m_drive = 0;
+    else if (m_drive > 0 && m_notch > Slow)
+        --m_notch;
+    else if (m_drive != 0)
+        m_drive = 0;
+    else if (fabsf(m_speed) > 0.5f)
+        m_hard = true;
+    else
+    {
+        m_drive = -1;
+        m_begun = true;
+    }
+    m_coasts = false;
 }
 
 void JourneyGame::brake()
 {
     if (meeting())
         return;
-    m_turning = false;
-    if (m_drive == 0 && fabsf(m_speed) < 0.5f)
+    m_drive = 0;
+    m_hard = !standing();
+    m_turning = m_coasts = m_rushes = false;
+}
+
+void JourneyGame::coast()
+{
+    if (meeting() || !m_begun)
+        return;
+    if (m_drive <= 0) // (and it picks up the cruise from there)
+        m_notch = Cruise;
+    m_drive = 1;
+    m_coasts = !m_coasts;
+    m_turning = m_rushes = m_hard = false;
+    m_rests = 0.0f;
+}
+
+bool JourneyGame::rush()
+{
+    if (m_rushes)
     {
-        m_drive = -1;
-        m_begun = true;
+        m_rushes = false;
+        return true;
     }
-    else
-        m_drive = 0;
+    if (meeting() || m_steam < kLeast)
+        return false;
+    go();
+    m_rushes = true;
+    return true;
+}
+
+bool JourneyGame::whistle()
+{
+    if (m_whistled < 1.6f || !m_begun)
+        return false;
+    m_whistled = 0.0f;
+    const Pnt3f at = front().at;
+    for (SeaLamp &lamp : m_seaLamps)
+        if (lamp.since < 0.0f && hypotf(lamp.at.x - at.x, lamp.at.z - at.z) < kHeard)
+            lamp.since = 0.0f;
+    return true;
 }
 
 //************************************************************************
@@ -430,7 +473,7 @@ float JourneyGame::laidLength() const
 
 int JourneyGame::railsEnd() const
 {
-    return m_route.asks() || m_route.goesOn() ? -1 : m_route.end();
+    return m_route.goesOn() ? -1 : m_route.end();
 }
 
 float JourneyGame::away() const
@@ -471,32 +514,84 @@ float JourneyGame::bend() const
 void JourneyGame::move(float dt)
 {
     const float way = static_cast<float>(m_drive);
+    const float fast = fabsf(m_speed);
+    float grinds = 0.0f;
     if (m_drive == 0)
-        m_speed = towards(m_speed, 0.0f, kBrakes * dt);
+    {
+        m_speed = towards(m_speed, 0.0f, (m_hard ? kHardBrakes : kBrakes) * dt);
+        grinds = m_hard ? smooth(4.0f, 40.0f, fast) : 0.0f;
+        m_hard = m_hard && m_speed != 0.0f;
+    }
     else
     {
-        const float bends = bend();
-        const float level = (std::min)(bends, m_drive > 0 ? cruise() : kBack);
+        // (rolling or in a rush it takes the bends harder)
+        const float dares = m_coasts || m_rushes ? 1.4f : lever() == Full ? 1.2f : 1.0f;
+        const float bends = dares * bend();
         m_speed -= kGravity * slope() * dt;
         const float on = m_speed * way;
-        if (on < kCreep) // (the small light pushes it up any slope)
-            m_speed = towards(m_speed, kCreep * way, 2.0f * kBrakes * dt);
-        else if (on < level)
-            m_speed += way * kEngine * dt;
+        if (m_coasts)
+        {
+            m_speed = towards(m_speed, 0.0f, (kRolls + kAir * m_speed * m_speed) * dt);
+            if (fast > bends)
+                m_speed = towards(m_speed, 0.0f, 0.8f * (fast - bends) * dt);
+            // (at rest in a dip, or on the level)
+            m_rests = fast < 0.6f && fabsf(slope()) < 0.035f ? m_rests + dt : 0.0f;
+            if (m_rests > 0.8f)
+            {
+                m_drive = 0;
+                m_coasts = false;
+            }
+        }
         else
-            m_speed -= way * (on > bends ? 0.8f : kDrag) * (on - level) * dt;
+        {
+            const int notch = lever();
+            const float wants = notch == Back   ? kBack
+                                : notch == Slow ? kSlow * cruise()
+                                : m_rushes      ? kFull * cruise() + kRush
+                                : notch == Full ? kFull * cruise()
+                                                : cruise();
+            const float pulls = m_rushes        ? 3.0f * kEngine
+                                : notch == Full ? 1.5f * kEngine
+                                                : kEngine;
+            const float level = (std::min)(bends, wants);
+            const float creeps = (std::min)(kCreep, 0.8f * wants);
+            // Up a slope the engine carries some of the weight itself: the more,
+            // the harder it works. So each notch is faster there too.
+            const float weight = kGravity * (std::max)(0.0f, slope() * way);
+            if (on < level)
+            {
+                const float carries = m_rushes ? 1.0f : notch == Full ? 0.7f : 0.35f;
+                m_speed += way * (pulls + carries * weight) * dt;
+            }
+            else // (slow holds it back downhill as well)
+                m_speed -= way *
+                           (on > bends      ? 0.8f
+                            : notch == Slow ? 0.6f
+                                            : kDrag) *
+                           (on - level) * dt;
+            // (and the small light pushes it up any slope)
+            if (m_speed * way < creeps)
+                m_speed = towards(m_speed, creeps * way, 2.0f * kBrakes * dt);
+        }
+        grinds = smooth(1.0f, 1.25f, fast * dares / (std::max)(1.0f, bends));
     }
-    // It stops by itself where the rails end. It waits before a fork until it
-    // is told where, and at the halt for the one there.
+    m_grinds = towards(m_grinds, grinds, 4.0f * dt);
+    // Steam gathers while less of it is used, the soonest while it rolls.
+    m_steam += (m_rushes                         ? -kRushTakes
+                : m_coasts                       ? kSaves
+                : m_drive > 0 && m_notch == Full ? -kFullTakes
+                                                 : kGathers) *
+               dt;
+    if (m_steam <= 0.0f)
+    {
+        m_rushes = false;
+        m_notch = (std::min)(m_notch, static_cast<int>(Cruise));
+    }
+    m_steam = (std::min)(1.0f, (std::max)(0.0f, m_steam));
+    // It stops by itself where the rails end, and at the halt for the one
+    // there.
     const float at = distance();
     float last = m_route.length() - 1.0f, brakes = kBrakes;
-    const bool ends = !m_route.asks();
-    if (m_route.asks())
-    {
-        const float parts = m_route.fork().at - kForkStop;
-        last = at <= parts + 0.1f ? parts : (std::max)(at, m_route.fork().at - 1.0f);
-        brakes = kGentle;
-    }
     bool stops = false;
     if (hasHalt() && !aboard())
         if (const float halt = m_route.find(m_haltAnchor, at - 0.1f); halt >= 0.0f && halt < last)
@@ -511,9 +606,11 @@ void JourneyGame::move(float dt)
     m_route.setFront((std::min)(last, (std::max)(kTrain, at + m_speed * dt)));
     if (left < 0.05f && m_drive != 0 && way * m_speed >= 0.0f)
     {
-        m_ranOut = m_drive > 0 && ends && !stops;
+        m_ranOut = m_drive > 0 && !stops;
+        m_goOn = m_drive > 0 && stops; // once they sit
         m_drive = 0;
         m_speed = 0.0f;
+        m_coasts = m_rushes = false;
     }
     if (m_turning && standing() && !meeting())
     {
@@ -551,23 +648,30 @@ void JourneyGame::meet(float dt)
 
 void JourneyGame::advance(float seconds)
 {
-    for (m_time += seconds; m_time >= kTick; m_time -= kTick)
+    // (in steps that end with the frame: whole ones of a fixed length would
+    // make the train go further in one frame than in the next)
+    const int steps = (std::max)(1, static_cast<int>(ceilf(seconds / kLongest)));
+    const float tick = (std::max)(0.0f, seconds) / static_cast<float>(steps);
+    for (int i = 0; i < steps && seconds > 0.0f; ++i)
     {
-        move(kTick);
-        meet(kTick);
+        move(tick);
+        meet(tick);
         const float target = smooth(kDim, kBright, fabsf(m_speed));
         const float fades =
             (aboard() ? kKept : kFades) / (1.0f + 0.5f * static_cast<float>(m_friends));
-        m_light = towards(m_light, target, kTick * (target > m_light ? 0.9f : fades));
+        m_light = towards(m_light, target, tick * (target > m_light ? 0.9f : fades));
         m_pouring = !lit() && m_light > 0.02f && away() < kPour;
         if (m_pouring)
             m_beacons[m_at].full =
-                (std::min)(1.0f, m_beacons[m_at].full + kPourRate * m_light * kTick);
+                (std::min)(1.0f, m_beacons[m_at].full + kPourRate * m_light * tick);
+        if (m_pouring && lit())
+            m_steam = 1.0f;
         for (Beacon &beacon : m_beacons)
             if (beacon.lit())
-                beacon.since += kTick;
+                beacon.since += tick;
         if (m_begun && !allLit())
-            m_seconds += kTick;
+            m_seconds += tick;
+        m_whistled += tick;
     }
     askWhich();
     wakeSeaLamps(seconds);
