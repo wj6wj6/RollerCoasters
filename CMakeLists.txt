@@ -299,6 +299,11 @@ else()
         src/App/WindowsKey.cpp)
     # hid: HidP_* parse the raw precision touchpad reports.
     target_link_libraries(RollerCoasters PRIVATE RollerCoastersCore hid imm32 winmm)
+    # A windowed program, so a double click opens the game alone, without a
+    # console beside it. It still starts at main(), which finds the terminal it
+    # was started from (useTerminal() in main.cpp).
+    set_target_properties(RollerCoasters PROPERTIES WIN32_EXECUTABLE ON)
+    target_link_options(RollerCoasters PRIVATE /ENTRY:mainCRTStartup)
 endif()
 # Load/Save read and write TrackFiles\ beside the exe (main() moves there), so
 # the build makes the folder and Visual Studio debugs from the exe's folder.

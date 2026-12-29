@@ -33,7 +33,7 @@ Windows build 的每個 matrix job 保存自己的 `out/check-summary.md` 與 JU
 
 ```powershell
 pwsh -File scripts/check.ps1 -Stage all -Config Release
-./out/package/Release/RollerCoasters.exe --version
+./out/package/Release/RollerCoasters.exe --version | Out-Host
 ```
 
 交付 `out/package/Release/`。目標機器需 Windows x64、支援 OpenGL 的顯示驅動，以及 Microsoft Visual C++ x64 Runtime（2015 之後的 v14 系列，需不舊於建置所用的 Visual Studio 版本）。
@@ -42,6 +42,7 @@ pwsh -File scripts/check.ps1 -Stage all -Config Release
 交付目錄不含任何材質包，只有空的 `texturepacks/` 資料夾，使用者把自己的材質包放進去（見 README「材質包」）。
 `assets/` 隨建置（post-build 複製到 exe 旁）與安裝一起交付，目前只有海面 `Height Map` 模式的 `assets/heightmaps/waves.png`；少了它程式仍可執行，只是 `Height Map` 改用程式產生的替代圖並在 stderr 說明。
 `--version` 驗證程式與執行期可啟動，無法驗證 GPU 呈現；在目標機器上用 `RollerCoasters.exe --doctor` 檢查 OpenGL、shader 路徑與資料夾。
+Windows 版是視窗程式，點兩下只開遊戲視窗，不會另外出現終端。從終端執行時，文字仍印在那個終端，但 PowerShell 與 cmd 不會等它結束；要等它跑完並取得 `$LASTEXITCODE` 時，在後面加上 `| Out-Host`，或把輸出導向檔案（`control-app.ps1`、`check.ps1` 與 CTest 都是這樣執行）。
 
 Linux 版的可攜目錄：
 
@@ -164,7 +165,7 @@ Windows 上有 Khronos 驗證層與可用的 4× 硬體時，執行 `pwsh -File 
 ```powershell
 $env:ROLLERCOASTERS_VISIBLE_BENCHMARK = '1'
 try {
-    & ./out/package/Release/RollerCoasters.exe --renderer vulkan --graphics high --camera chase --u 44 --dlss quality --frame-generation 4x --size 1920x1080 --frames 480 --benchmark out/fg.txt
+    & ./out/package/Release/RollerCoasters.exe --renderer vulkan --graphics high --camera chase --u 44 --dlss quality --frame-generation 4x --size 1920x1080 --frames 480 --benchmark out/fg.txt | Out-Host
 } finally {
     Remove-Item Env:ROLLERCOASTERS_VISIBLE_BENCHMARK
 }
