@@ -104,5 +104,6 @@ class Showcase
     CTrack m_track;
     TrackHistory m_history;
     int m_selected = -1;
+    float m_fly[5] = {}; // where the Fly camera was: x, y, z, yaw, pitch
     bool m_hudHidden = false, m_perfShown = false;
 };

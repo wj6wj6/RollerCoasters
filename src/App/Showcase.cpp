@@ -74,6 +74,9 @@ void Showcase::enter()
     m_track = tw.m_Track;
     m_history = tw.m_history;
     m_selected = view.editor.selectedCube;
+    view.cameras.flyCam.position(m_fly[0], m_fly[1], m_fly[2]);
+    m_fly[3] = view.cameras.flyCam.yaw();
+    m_fly[4] = view.cameras.flyCam.pitch();
     m_hudHidden = tw.menu.hudHidden;
     m_perfShown = tw.menu.perfShown;
     m_active = true;
@@ -103,6 +106,8 @@ void Showcase::leave()
     tw.menu.hudHidden = m_hudHidden;
     tw.menu.perfShown = m_perfShown;
     tw.setCamera(tw.settings.camera);
+    if (tw.settings.camera == CameraView::Fly) // (else it stays where the last page looked from)
+        view.cameras.flyCam.setPose(m_fly[0], m_fly[1], m_fly[2], m_fly[3], m_fly[4]);
     if (m_fromTitle)
         tw.menu.toTitle(tw);
     else

@@ -989,6 +989,9 @@ void TrainWindow::keyCallback(GLFWwindow *w, int key, int, int action, int mods)
     }
     if (tw->showClock >= 0 && action == GLFW_REPEAT)
         return;
+    // Nor do the showcase's keys: a page, a choice, a switch a press
+    if (action == GLFW_REPEAT && tw->showcase.presenting())
+        return;
     // Freeze Time is a switch too: held down it does not flicker
     if (action == GLFW_REPEAT && !tw->menu.open() &&
         tw->keys.matches(KeyBinds::Action::FreezeTime, e))
@@ -1343,6 +1346,14 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
         showcase.go(options.showcasePage - 1);
         if (options.showcaseChoice > 0)
             showcase.choose(options.showcaseChoice - 1);
+        // (each page puts its own camera: --fly looks at it from elsewhere)
+        if (options.flyPose && showClock >= 0)
+        {
+            m_shot = RideShot::Fly;
+            seekShow(showClock);
+        }
+        else if (options.flyPose)
+            setCamera(CameraView::Fly);
     }
     if (options.flyPose)
         trainView->cameras.flyCam.setPose(options.fly[0], options.fly[1], options.fly[2],

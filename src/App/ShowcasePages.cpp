@@ -541,11 +541,16 @@ Rect ShowcasePages::textArea(const Rect &panel, const Page &page)
     return {panel.x + kPadding, panel.y + 18, width, panel.h - 18 - rows * kStep - 3};
 }
 
+int ShowcasePages::statusHeight(const Page &page)
+{
+    const bool says = page.live != Live::None || page.needs != Needs::Nothing;
+    return says ? kGap + kStatus * ui::HanFont::kLineHeight : 0;
+}
+
 int ShowcasePages::dotFor(const Page &page, const Rect &panel, int scale)
 {
     const Rect area = textArea(panel, page);
-    const bool says = page.live != Live::None || page.needs != Needs::Nothing;
-    const int status = says ? kGap + kStatus * ui::HanFont::kLineHeight : 0;
+    const int status = statusHeight(page);
     int dot = (std::max)(1, scale - 1);
     for (; dot > 1; --dot)
     {

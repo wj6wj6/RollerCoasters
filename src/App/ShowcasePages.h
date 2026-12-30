@@ -118,6 +118,8 @@ ui::Rect panel(int width, int height);
 ui::Rect textArea(const ui::Rect &panel, const Page &page);
 // How many of a page's choices stand beside each other above that wide.
 int choicesInRow(const Page &page, int width);
+// Font pixels kept under a page's text for its numbers or what it lacks.
+int statusHeight(const Page &page);
 // How many window pixels a font pixel of the text can be for the page to
 // fit its panel: at most one less than the interface's (finer text, more of
 // it), at least one.

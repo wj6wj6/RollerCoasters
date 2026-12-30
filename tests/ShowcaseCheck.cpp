@@ -69,7 +69,7 @@ void checkFits(int width, int height, int leastDot)
         const ui::Rect area = textArea(box, page);
         smallest = (std::min)(smallest, dot);
         const Lines lines = layOut(page, area.w * scale / dot);
-        bool inside = lines.height() <= area.h * scale / dot;
+        bool inside = lines.height() + statusHeight(page) <= area.h * scale / dot;
         for (const auto *part : {&lines.title, &lines.text, &lines.formula, &lines.source})
             for (const std::string &line : *part)
                 inside = inside && ui::HanFont::textWidth(line) * dot <= area.w * scale;
