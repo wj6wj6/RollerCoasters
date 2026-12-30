@@ -92,6 +92,7 @@
 - 標題畫面按 Esc 不會離開；從標題的 `Options...` 進設定畫面，`Done`／Esc 回 `Options`，再回標題；從標題的 `Load Track...` 載入成功後直接進入世界，`Cancel` 回標題。
 - 開著中文輸入法（注音）時，WASD、`P`、數字鍵與 Esc 都照常作用，不會跳出選字視窗。
 - `Controls`（Esc 選單與標題的 `Options...` 都有）：
+  - 群島遊玩中打開時，確認頁首註明清單屬於其他模式，並提示群島駕駛的 P、R、V、Home。回標題後仍顯示一般改鍵說明。
   - 清單依 `Interface`、`Hotbar`、`Ride and Cameras`、`Editing Points`、`Fly Camera` 分組，滾輪（含觸控板兩指）捲動，右側捲軸跟著動；預設沒有紅字，`Reset` 與 `Reset All` 是灰的。
   - 點 `Run / Stop` 的鍵，按鈕變成黃色 `> P <`；按 `K`：變成 `K`，`Reset` 可按，回到遊戲後 `K` 開停列車、`P` 不再有作用，左上角提示變成 `K  Run the train`。
   - 點 `Undo` 的鍵，先按住 Ctrl（顯示 `> Ctrl+... <`）再按 `U`：變成 `Ctrl+U`，Edit 開著時 Ctrl+U 復原、Ctrl+Z 不再復原。只按 Ctrl 再放開：變成 `Ctrl`。等待按鍵時按 Esc：變成 `None`，不會關掉畫面；點畫面其他地方：取消，保留原本的鍵。

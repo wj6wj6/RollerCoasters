@@ -23,6 +23,7 @@ constexpr int kBells = static_cast<int>(JourneySound::Bell::Kinds);
 // said by the game, read by the sound's thread
 std::atomic<float> gSpeed{0.0f}, gLight{0.0f}, gSteam{0.0f}, gGrinds{0.0f};
 std::atomic<bool> gLit{false};
+std::atomic<float> gRain{0.0f};
 std::array<std::atomic<int>, kBells> gRung = {};
 std::atomic<int> gStarts{0}; // journeys begun
 // Where a layer goes, and how fast: one word, so both are read together.
@@ -43,9 +44,12 @@ struct Voice
     double song = 0.0;                                  // seconds into the tune
     double layered = 0.0;                               // 0 the tune, 1 the layers
     std::array<double, JourneySound::STEMS> stems = {}; // how loud each is
-    double drops = 0.0;                                 // the rain's
-    int starts = -1; // (none yet: the first block makes all silent)
-    double at = 0.0; // where the last block ended
+    double rain = 0.0;     // current weather gain, independent of the music
+    double rainTone = 0.0; // smooth the rain without changing the engine or wind
+    double rainDrop = 0.0; // softened onset, carried across audio buffers
+    double drops = 0.0;    // the rain's
+    int starts = -1;       // (none yet: the first block makes all silent)
+    double at = 0.0;       // where the last block ended
     std::array<int, kBells> heard = {};
     std::array<double, kBells> since = {}; // struck so long ago; negative: silent
     std::uint32_t noise = 4711u;
@@ -353,6 +357,7 @@ void JourneySound::set(const State &state)
     gLit = state.lit;
     gSteam = state.steam;
     gGrinds = state.grinds;
+    gRain = std::clamp(state.rain, 0.0f, 1.0f);
 }
 
 void JourneySound::ring(Bell which)
@@ -431,6 +436,10 @@ void JourneySound::render(double seconds, std::int16_t *output)
         steps[i] = missed ? 1.0 : kEach / std::max(0.02, static_cast<double>(fade.seconds));
     }
     const double speed = static_cast<double>(gSpeed), light = static_cast<double>(gLight);
+    const double rain = gRain;
+    constexpr double kRainStep = kEach / 0.24;
+    if (missed)
+        v.rain = rain;
     const double steam = static_cast<double>(gSteam), grinds = static_cast<double>(gGrinds);
     for (int i = 0; i < TourAudio::frames; ++i)
     {
@@ -477,16 +486,21 @@ void JourneySound::render(double seconds, std::int16_t *output)
         if (v.layered > 0.0)
         {
             out += v.layered * layers(v.song, v.stems, v.breath);
-            // the rain, less of it the more there are
-            double others = 0.0;
-            for (size_t s = GUITAR; s < STEMS; ++s)
-                others += v.stems[s] / (STEMS - 1);
-            const double rain = v.layered * v.stems[PIANO] * (1.0 - 0.9 * others);
-            v.drops =
-                std::max(v.drops * (1.0 - 90.0 * kEach), std::fabs(hiss) > 0.9985 ? 1.0 : 0.0);
-            out += rain * (0.035 * (hiss - v.breath) + 0.10 * v.drops * hiss);
             out += 0.25 * v.layered * v.stems[FLUTE] * v.wind; // the sea's breeze
         }
+        // Fade weather changes across buffers, reaching exact silence on dry frames.
+        v.rain += std::clamp(rain - v.rain, -kRainStep, kRainStep);
+        if (v.rain > 0.0)
+        {
+            v.rainTone += (hiss - v.rainTone) * 0.28;
+            v.drops =
+                std::max(v.drops * (1.0 - 90.0 * kEach), std::fabs(hiss) > 0.9985 ? 1.0 : 0.0);
+            // A drop starts on a near-full-scale noise sample. Ease in over a few ms.
+            v.rainDrop += (v.drops - v.rainDrop) * (350.0 * kEach);
+            out += v.rain * (0.007 * (v.rainTone - v.wind) + 0.003 * v.rainDrop * v.breath);
+        }
+        else
+            v.drops = v.rainDrop = v.rainTone = 0.0;
         for (size_t b = 0; b < v.since.size(); ++b)
             if (v.since[b] >= 0.0)
             {

@@ -73,6 +73,12 @@ BlockMesh::PackedChunk lampMesh(uint32_t broken)
             const float lo[3] = {x - half, from, z - half}, hi[3] = {x + half, to, z + half};
             addBox(batches[static_cast<size_t>(texture)], lo, hi);
         };
+        // The post is 7.4 units out, beyond the ~6-unit half width of the deck.
+        const float lo[] = {(std::min)(x, lamp.mountX) - 0.8f, lamp.foot - 4.8f,
+                            (std::min)(z, lamp.mountZ) - 0.8f};
+        const float hi[] = {(std::max)(x, lamp.mountX) + 0.8f, lamp.foot - 2.6f,
+                            (std::max)(z, lamp.mountZ) + 0.8f};
+        addBox(batches[LandTextures::DARK_OAK_SIDE], lo, hi);
         box(LandTextures::STONE_BRICKS, 1.5f, lamp.foot - 7.0f, lamp.foot);
         box(LandTextures::MOSSY_BRICKS, 1.9f, lamp.foot - 1.6f, lamp.foot - 0.5f);
         box(LandTextures::DARK_OAK_SIDE, 0.5f, lamp.foot, y - 1.3f);
@@ -126,6 +132,8 @@ const std::vector<Archipelago::SeaLamp> &Archipelago::seaLamps()
             lamp.at[1] = s.y + kHigh;
             lamp.at[2] = s.z + s.wayX * side;
             lamp.foot = s.y;
+            lamp.mountX = s.x - s.wayZ * side * 0.42f;
+            lamp.mountZ = s.z + s.wayX * side * 0.42f;
             lamp.gap = Realm::Land3D::gapBit(RealmRails::gapAt(s));
             all.push_back(lamp);
         }
@@ -301,20 +309,26 @@ float Archipelago::distanceTo(const float eye[3], const Piece &piece)
 
 void Archipelago::ask(const float eye[3], const std::vector<Piece> &wanted)
 {
-    // Score each piece once, outside the workers' lock. A jump can ask for
-    // hundreds at a time, including ones already waiting to be uploaded.
+    // show() can replace a parent only when all four children are ready.
+    // Score siblings together. Near the eye, finish the coarse levels first
+    // without putting distant coarse pieces ahead of the local ground.
     struct Request
     {
         Piece piece;
         float priority;
+        int parent;
     };
     std::vector<Request> requests;
     requests.reserve(wanted.size());
     for (const Piece &piece : wanted)
-        requests.push_back(
-            {piece, (distanceTo(eye, piece) + 40.0f) / Realm::FarLand::sizeOf(piece.level)});
-    std::sort(requests.begin(), requests.end(),
-              [](const Request &a, const Request &b) { return a.priority > b.priority; });
+    {
+        const Piece parent{piece.level + 1, piece.cx / 2, piece.cz / 2};
+        const float score = (distanceTo(eye, parent) + 4.0f) / Realm::FarLand::sizeOf(piece.level);
+        requests.push_back({piece, score, numberOf(parent)});
+    }
+    std::sort(requests.begin(), requests.end(), [](const Request &a, const Request &b) {
+        return a.priority == b.priority ? a.parent > b.parent : a.priority > b.priority;
+    });
     {
         std::lock_guard<std::mutex> hold(m_lock);
         m_queue.clear();

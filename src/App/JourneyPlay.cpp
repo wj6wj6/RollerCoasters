@@ -17,8 +17,10 @@
 #include "JourneyMap.h"
 #include "JourneySound.h"
 #include "LandGrid.h"
+#include "OceanWorld.h"
 #include "Realm.h"
 #include "RealmRails.h"
+#include "SeaPlan.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
 #include "Utilities/Input.H"
@@ -121,6 +123,7 @@ void JourneyPlay::enter(bool again)
     s.scenery = true;
     s.water = true;
     s.rain = false;
+    m_rainSound = 0.0f;
     s.reflect = 0;
     s.graphics.lighting = true; // (what sleeps is grey only with it)
     s.spline = TRACK_SPLINE_BSPLINE;
@@ -429,6 +432,11 @@ void JourneyPlay::sendDrone()
         to =
             Pnt3f(end.x + on.x * 60.0f - eye.x, end.y - 8.0f - eye.y, end.z + on.z * 60.0f - eye.z);
     }
+    if (!m_afoot)
+    {
+        m_game.brake();
+        m_hud.say("Train held   [Tab] Return to drive", 2.5f);
+    }
     change(Mode::Drone);
     m_gaze = atan2f(to.z, to.x);
     m_gazeUp = atan2f(to.y, hypotf(to.x, to.z));
@@ -466,6 +474,8 @@ void JourneyPlay::switchView()
     else if (m_mode == Mode::Ride)
     {
         m_autoView = false;
+        if (m_autoRide)
+            m_hud.say("Manual view   [Home] Auto camera", 3.f);
         m_inside = !m_inside;
         sitBack();
     }
@@ -574,6 +584,7 @@ void JourneyPlay::sync(bool muted)
     state.light = m_game.light();
     state.lit = m_game.lit() && !m_game.expedition();
     state.grinds = m_game.grinds();
+    state.rain = m_rainSound;
     const int lever = m_game.lever();
     state.steam = m_cutscene.playing() ? 0.36f * smooth(4.0f, 60.0f, fabsf(m_game.speed()))
                   : m_game.coasts() || lever == JourneyGame::Stop ? 0.0f
@@ -655,13 +666,10 @@ void JourneyPlay::play(float seconds)
         return;
     }
     const int lamps = m_game.seaLampsLit();
-    if (m_autoRide && seconds > 0 && !m_game.autoRide())
-    {
-        m_autoRide = false;
-        if (m_game.standing() && m_game.railsEnd() >= 0)
-            m_hud.say("Stopped.  [Left click] Lay rails   [P] Resume after repairs", 5.f);
-    }
     m_game.advance(seconds);
+    // Stay armed at a gap. Building from the cab restarts the train in changed().
+    if (m_autoRide && seconds > 0 && !m_game.waitingForTrack() && !m_game.autoRide())
+        m_autoRide = false;
     m_cutscene.watch(m_game, seconds);
     if (m_call.coming() && m_call.advance(m_game, seconds))
         JourneySound::ring(JourneySound::Bell::Lever);
@@ -815,16 +823,23 @@ void JourneyPlay::notice()
     if (const int crossing = m_game.newCrossing(); crossing >= 0)
     {
         JourneySound::ring(Bell::Clock);
-        m_hud.announce(RealmRails::crossings()[static_cast<size_t>(crossing)].name,
-                       "Whole again, on your own rails");
+        const auto &gaps = RealmRails::crossings();
+        const auto &bridge = gaps[static_cast<size_t>(crossing)];
+        int restored = 0;
+        for (size_t i = 0; i < gaps.size(); ++i)
+            if (m_game.era().repaired(static_cast<int>(i)))
+                ++restored;
+        snprintf(text, sizeof(text), "Route restored   %d / %d crossings", restored,
+                 static_cast<int>(gaps.size()));
+        m_hud.announce(bridge.name, text);
         m_hud.caption(JourneyHud::PEOPLE);
     }
     if (const int stop = m_game.newJoined(); stop >= 0)
         if (const JourneyGame::Station &there = m_game.stations()[static_cast<size_t>(stop)];
             there.traveler >= 0 && !m_game.progress().blueprints.aboard(there.traveler))
         {
-            snprintf(text, sizeof(text), "Rails reach %s: someone waits beside them",
-                     Realm::nameOf(there.region));
+            snprintf(text, sizeof(text), "%s is waiting in %s",
+                     Expedition::blueprint(there.traveler).who, Realm::nameOf(there.region));
             m_hud.say(text, 5.0f);
         }
     if (const int traveler = m_game.newTraveler(); traveler >= 0)
@@ -907,7 +922,11 @@ void JourneyPlay::showWorld()
     SceneSettings &s = m_tw.settings;
     s.timeOfDay = hour();
     const bool old = !m_game.expedition() && !m_cutscene.playing();
-    s.rain = !old && m_cutscene.weather(m_game).rain > kRains;
+    const Expedition::Weather sky = old ? Expedition::Weather{} : m_cutscene.weather(m_game);
+    s.rain = sky.rain > kRains;
+    // Journey uses a perspective camera. Match Vulkan's rain streaks, even in a cutscene.
+    const bool underwater = s.water && m_eye.y < OceanWorld::waterLevel();
+    m_rainSound = SeaPlan::rainWanted(sky.rain, underwater, false) ? sky.rain : 0.0f;
     VulkanScene *const world = scene();
     Archipelago *const isles = world ? world->archipelago() : nullptr;
     if (!isles)
@@ -918,7 +937,6 @@ void JourneyPlay::showWorld()
         isles->setBridgeBreaks(0);
         return;
     }
-    const Expedition::Weather sky = m_cutscene.weather(m_game);
     world->setEraLook(m_game.era().look(), sky.rain, sky.fog, sky.clouds, sky.aurora, true);
     // (by day a lit pane is hardly brighter than the sky in it)
     const float night =
@@ -1344,20 +1362,23 @@ void JourneyPlay::stepOff()
     }
     Pnt3f feet;
     bool room = false;
-    // beside one of its cars, else before or behind it
+    // Require a spot beside the track. A route sample past the end can clamp to the engine.
     for (float back : {6.0f, 14.0f, 22.0f, 30.0f, -7.0f, 42.0f})
     {
         const RailRoute::Place place = m_game.route().place(m_game.distance() - back);
-        const bool past = back < 0.0f || back > JourneyGame::kTrain;
         if (standBeside(place.at, place.forward, feet) &&
-            (past || hypotf(feet.x - place.at.x, feet.z - place.at.z) > 3.0f))
+            hypotf(feet.x - place.at.x, feet.z - place.at.z) > 3.0f)
         {
             room = true;
             break;
         }
     }
-    if (!room) // (over the sea, on a bridge as narrow as the rails: a hop)
-        feet = view().lamp();
+    if (!room)
+    {
+        JourneySound::ring(JourneySound::Bell::Refused);
+        m_hud.say("No room to step off. Try a station or [Tab] for the drone");
+        return;
+    }
     m_player.place(feet);
     afoot();
     JourneySound::ring(JourneySound::Bell::Aboard);
@@ -1678,6 +1699,12 @@ bool JourneyPlay::key(const InputEvent &e)
         }
         return true;
     case Key::Home:
+        if (m_autoRide && !m_autoView)
+        {
+            m_autoView = true;
+            m_openFor = 0.f;
+            m_hud.say("Auto camera on", 1.5f);
+        }
         sitBack();
         return true;
     default:
@@ -1754,6 +1781,8 @@ bool JourneyPlay::drive(int key)
     {
         if (m_autoRide)
         {
+            if (m_game.waitingForTrack())
+                m_game.brake();
             m_autoRide = false;
             m_hud.say("Manual control   [W/S] Speed   [X] Brake");
         }

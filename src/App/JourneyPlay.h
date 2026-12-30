@@ -362,6 +362,7 @@ class JourneyPlay
     bool m_wasPouring = false;
     int m_wasLit = 0;
 
+    float m_rainSound = 0.0f;
     TourAudio::Player m_sound{JourneySound::render};
 
     // --journey

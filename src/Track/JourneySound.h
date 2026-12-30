@@ -7,10 +7,11 @@
                   of them the brighter the train's light burns, and all of it
                   once the lighthouse is lit. TourAudio::Player plays it.
 
-                  The expedition's music has six layers instead: rain and a
+                  The expedition's music has six layers instead: a
                   lone piano, and an instrument for each traveler on the train
                   (setAboard()). Each comes and goes slowly, one by one: the
                   opening ride empties the train, the journey fills it again.
+                  Rain follows the weather independently of those layers.
 
 *************************************************************************/
 #pragma once
@@ -27,6 +28,7 @@ struct State
     bool lit = false;
     float steam = 0.0f;  // how hard the engine works, 0 to 1
     float grinds = 0.0f; // the wheels, 0 to 1
+    float rain = 0.0f;   // audible precipitation at the camera, 0 to 1
 };
 enum class Bell
 {
@@ -59,7 +61,7 @@ void ring(Bell bell);
 // that order.
 enum Stem
 {
-    PIANO, // and the rain, which the others drown out
+    PIANO,
     GUITAR,
     FLUTE, // and a breeze from the sea
     CELLO,

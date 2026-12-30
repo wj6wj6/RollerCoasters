@@ -954,6 +954,11 @@ void checkPieces()
     // 160 units east of the observatory, outside the beacon's special
     // refinement. A global 400-unit ceiling loses this nearby slope.
     const int slope = Archipelago::numberOf({0, 42, 9});
+    Archipelago::Mesh nearby;
+    nearby.number = Archipelago::numberOf({0, 40, 40});
+    const float approach[] = {-275.f, 60.f, 40.f};
+    expect(isles.current(nearby, approach),
+           "prepare detailed trees before the old 260-unit boundary");
     expect(covers() == least && std::find(shown.begin(), shown.end(), slope) != shown.end(),
            "the slopes around Cloud Peak are still in reach at 750");
     for (int id : shown)
@@ -1389,6 +1394,54 @@ void checkSlips()
     }
 }
 
+// Replay the same samples with only the weather changed. Wind and music stay in the mix.
+void checkRain()
+{
+    using namespace JourneySound;
+    static constexpr int samples = 2 * TourAudio::frames;
+    const auto mix = [](float rain) {
+        start();
+        setAboard(0, 0.0f);
+        State state;
+        std::vector<std::int16_t> pcm(90 * samples);
+        for (int block = 0; block < 90; ++block)
+        {
+            state.rain = block >= 55 && block < 70 ? rain : 0.0f;
+            set(state);
+            render(static_cast<double>(block * TourAudio::frames) / TourAudio::rate,
+                   pcm.data() + block * samples);
+        }
+        return pcm;
+    };
+    const auto dry = mix(Expedition::weatherWith(3.0f).rain);
+    const auto light = mix(Expedition::weatherWith(2.0f).rain);
+    const auto wet = mix(Expedition::weatherWith(0.0f).rain);
+    expect(std::equal(dry.begin(), dry.begin() + 55 * samples, wet.begin()),
+           "no rain at the start of a dry journey");
+    // Compare the very same ride, sample for sample, once the rain has faded in.
+    const auto rainRms = [&](const std::vector<std::int16_t> &pcm) {
+        constexpr size_t first = 65 * samples, last = 70 * samples;
+        double sum = 0.0;
+        for (size_t i = first; i < last; ++i)
+        {
+            const double change = pcm[i] - dry[i];
+            sum += change * change;
+        }
+        return std::sqrt(sum / static_cast<double>(last - first));
+    };
+    const double lightRms = rainRms(light), wetRms = rainRms(wet);
+    std::printf("rain-only RMS (16-bit): light %.1f, heavy %.1f (%.1f dBFS)\n", lightRms, wetRms,
+                20.0 * std::log10(std::max(1.0, wetRms) / 32768.0));
+    expect(wetRms > lightRms && lightRms > 0.0,
+           "rain follows the weather with the same passenger count");
+    expect(wetRms < 45.0, "even the heaviest expedition rain stays below -57 dBFS RMS");
+    expect(!std::equal(dry.begin() + 70 * samples, dry.begin() + 71 * samples,
+                       wet.begin() + 70 * samples),
+           "rain fades out instead of cutting abruptly");
+    expect(std::equal(dry.begin() + 82 * samples, dry.end(), wet.begin() + 82 * samples),
+           "within 240 ms of clearing only the original dry mix remains");
+}
+
 // The layers of the expedition's music.
 void checkLayers()
 {
@@ -1431,7 +1484,7 @@ void checkLayers()
     setAboard(0, 0.0f);
     const Heard alone = hear(8.0);
     expect(stems()[PIANO] == 1.0f && stems()[GUITAR] == 0.0f && alone.power > 20.0,
-           "alone: the rain, and a piano");
+           "alone: the piano still plays in dry weather");
     setAboard(1u << (CELLO - 1), 4.0f);
     hear(2.0);
     const float half = stems()[CELLO];
@@ -1514,6 +1567,7 @@ int main()
     }
     checkAllowed();
     checkSlips();
+    checkRain();
     checkLayers();
     if (failures)
         std::printf("%d failures\n", failures.load());

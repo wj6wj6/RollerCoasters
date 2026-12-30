@@ -698,10 +698,14 @@ void JourneyPlay::paintNet(EditOverlay::Painter &painter) const
         const float flat = (std::max)(0.05f, hypotf(anchor.way.x, anchor.way.z));
         const float x = anchor.at.x - anchor.way.z / flat * 3.6f;
         const float z = anchor.at.z + anchor.way.x / flat * 3.6f;
-        const float foot[3] = {x, anchor.at.y - 0.4f, z}, top[3] = {x, anchor.at.y + 4.6f, z};
+        // The pole is outside the sleepers. Tie its foot back under the rail,
+        // including on a freshly laid span with no ground beside it.
+        const float foot[3] = {x, anchor.at.y - 0.8f, z}, top[3] = {x, anchor.at.y + 4.6f, z};
+        const float tie[3] = {anchor.at.x, foot[1], anchor.at.z};
+        const auto timber = EditOverlay::colour(0.20f, 0.16f, 0.13f, 0.9f * fade);
         painter.inWorld(0.8f);
-        painter.line(foot, top, (std::max)(1.0f, seen.sizeAt(anchor.at, 0.35f)),
-                     EditOverlay::colour(0.20f, 0.16f, 0.13f, 0.9f * fade));
+        painter.line(tie, foot, (std::max)(1.0f, seen.sizeAt(anchor.at, 0.55f)), timber);
+        painter.line(foot, top, (std::max)(1.0f, seen.sizeAt(anchor.at, 0.35f)), timber);
         for (int k = 0; k < 5; ++k)
         {
             const float in = static_cast<float>(k) / 4.0f;

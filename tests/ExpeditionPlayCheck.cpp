@@ -259,6 +259,23 @@ void checkReunions()
                 scene.watch(game, kFrame);
             }
             each = each && game.meeting() && !scene.playing();
+            if (turn == 0 && i == 0)
+            {
+                PlayerController player;
+                DroneBuilder drone;
+                RailLedger ledger;
+                RailNetwork::Plan plan;
+                JourneyHud hud;
+                hud.reset();
+                ui::Gui gui;
+                gui.beginFrame(640, 480);
+                hud.layOut(gui, {game, player, drone, ledger, scene, plan});
+                std::vector<ui::Vertex> shapes;
+                ui::triangles(gui, shapes);
+                expect(std::any_of(shapes.begin(), shapes.end(),
+                                   [](const ui::Vertex &v) { return v.y > 410; }),
+                       "boarding shows a prompt before Space is held");
+            }
             const Pnt3f at = game.front().at;
             const bool skips = turn == 3 && i == 2;
             float took = 0.0f, most = 0.0f;
@@ -629,14 +646,55 @@ void checkAutoRide()
     RailNetwork::Spot from, to;
     from.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, false);
     to.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, true);
-    expect(game.lay(game.net().plan(from, to)) >= 0 && game.autoRide(),
-           "the driver can re-engage after repairing the bridge");
+    PlayerController player;
+    DroneBuilder drone;
+    RailLedger ledger;
+    const auto plan = game.net().plan(from, to);
+    JourneyHud::View view{game, player, drone, ledger, scene, plan};
+    view.autoRide = true;
+    expect(game.waitingForTrack() &&
+               JourneyHud::help(view).find("Join and ride") != std::string::npos &&
+               JourneyHud::keysLine(view).find("Stay parked") != std::string::npos,
+           "offer automatic departure or a deliberate stop");
+    auto extension = plan;
+    extension.to = RailNetwork::Spot();
+    JourneyHud::View extending{game, player, drone, ledger, scene, extension};
+    expect(JourneyHud::help(extending).find("Extend and ride") != std::string::npos,
+           "a free end can be extended before it joins the opposite shore");
+    expect(game.lay(plan) >= 0, "repair without touching the throttle");
+    game.advance(kFrame);
+    expect(game.speed() > 0 && !game.waitingForTrack(), "cab repair starts without P or W");
+    expect(JourneyHud::keysLine(view).find("Take over") != std::string::npos,
+           "show how to take control while cruising");
+    expect(JourneyHud::help(view).find("Stopped") == std::string::npos, "clear stop on departure");
     for (float t = 0; t < 5; t += kFrame)
     {
         game.autoRide();
         game.advance(kFrame);
     }
     expect(game.speed() > 0, "the train continues beyond the original break");
+
+    from.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::HARBOUR_BRIDGE, false);
+    to.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::HARBOUR_BRIDGE, true);
+    expect(before(game, from.anchor, 60.0f), "approach the half-sunken bridge");
+    active = game.autoRide();
+    for (float t = 0; t < 30 && active; t += kFrame)
+    {
+        game.advance(kFrame);
+        active = game.autoRide();
+    }
+    expect(!active && game.standing() && game.railsEnd() == from.anchor, "stop at the sea break");
+    expect(game.waitingForTrack(), "automatic sea stop is ready to resume");
+    game.brake(); // same parking operation as Tab or X
+    expect(!game.waitingForTrack(), "drone launch cancels departure");
+    const Pnt3f sea = game.front().at;
+    expect(game.lay(game.net().plan(from, to)) >= 0, "repair the half-sunken bridge");
+    for (float t = 0; t < 6; t += kFrame)
+        game.advance(kFrame);
+    expect(game.standing() && apart(game.front().at, sea) < 0.1f, "wait at sea until W");
+    game.faster();
+    game.advance(kFrame);
+    expect(game.speed() > 0, "manual throttle resumes at sea");
 }
 
 void checkUnmanned()
@@ -737,6 +795,15 @@ void checkSeaLamps()
     RailNetwork::Plan plan;
     JourneyHud hud;
     hud.reset();
+    std::vector<ui::Vertex> flash;
+    EditOverlay::Painter close(camera, flash);
+    JourneyHud::glow(close, Pnt3f(0, 0, 0), 12000.f, 1.f, 1.f, 1.f, 1.f);
+    expect(!flash.empty() && std::all_of(flash.begin(), flash.end(),
+                                         [](const ui::Vertex &v) {
+                                             return fabsf(v.x - 320.f) < 80.f &&
+                                                    fabsf(v.y - 240.f) < 80.f;
+                                         }),
+           "a close lamp cannot fill the screen");
     const auto drawn = [&](unsigned int breaks) {
         JourneyHud::View view{broken, player, drone, ledger, none, plan};
         view.camera = &camera;
@@ -814,6 +881,20 @@ void checkHud()
                 ui::Gui gui;
                 gui.beginFrame(640, 480);
                 hud.layOut(gui, view);
+                if (view.map && !scene && mode == JourneyMode::Ride)
+                {
+                    std::vector<ui::Quad> labels;
+                    for (const ui::Quad &q : gui.quads())
+                        if (q.color.a == 175 && q.color.r == 12)
+                        {
+                            for (const ui::Quad &r : labels)
+                                fits = fits && (q.x1 <= r.x0 || r.x1 <= q.x0 || q.y1 <= r.y0 ||
+                                                r.y1 <= q.y0);
+                            labels.push_back(q);
+                        }
+                    expect(labels.size() == Realm::REGIONS,
+                           "one label per region on the small map");
+                }
                 std::vector<ui::Vertex> shapes;
                 ui::triangles(gui, shapes);
                 says = says && !shapes.empty();

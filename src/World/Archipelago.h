@@ -54,8 +54,9 @@ class Archipelago
     struct SeaLamp
     {
         float at[3];
-        float foot;       // the bridge's side they stand on
-        uint32_t gap = 0; // bit of the crossing carrying this lamp
+        float mountX, mountZ; // inner end of the bracket under the deck
+        float foot;           // the bridge's side they stand on
+        uint32_t gap = 0;     // bit of the crossing carrying this lamp
     };
     static const std::vector<SeaLamp> &seaLamps();
     // Game thread. Zero for the Past, otherwise kOvergrown plus one bit
@@ -120,7 +121,7 @@ class Archipelago
     static constexpr int kStreamed = 3;
     // How near a level is drawn instead of the next; what is held is kept a
     // little further out.
-    static constexpr float kReaches[kLevels - 1] = {260.0f, 640.0f, 1400.0f, 2900.0f};
+    static constexpr float kReaches[kLevels - 1] = {288.0f, 640.0f, 1400.0f, 2900.0f};
     static constexpr float kKeep = 1.2f;
 
     // A number for each piece there can be, 0 to pieceCount() - 1; the last is
@@ -273,8 +274,11 @@ void Archipelago::choose(const float eye[3], const Held &held, const Coming &com
         }
     const auto consider = [&](int number) {
         const Piece piece = pieceOf(number);
-        if (distanceTo(eye, {piece.level + 1, piece.cx / 2, piece.cz / 2}) >
-            kReaches[piece.level] * keep)
+        // Start the block level earlier without expanding the old retention radius.
+        float limit = kReaches[piece.level] * keep;
+        if (piece.level == 0)
+            limit = (std::min)(312.f, limit);
+        if (distanceTo(eye, {piece.level + 1, piece.cx / 2, piece.cz / 2}) > limit)
             dropped.push_back(number);
     };
     const int end = numberOf({kStreamed, 0, 0});

@@ -246,6 +246,8 @@ void JourneyHud::glow(EditOverlay::Painter &painter, const Pnt3f &at, float size
                       float r, float g, float b)
 {
     const float p[3] = {at.x, at.y, at.z};
+    // Cap the final projected diameter, including the flash when a lamp lights.
+    size = (std::min)(size, 0.32f * static_cast<float>(painter.viewportHeight()));
     constexpr int kRings = 24;
     for (int i = 0; i < kRings; ++i)
     {
@@ -927,12 +929,14 @@ std::string JourneyHud::help(const View &v)
     {
     case Step::Start:
         if (v.game.expedition())
-            return v.guide ? "[P] Auto Ride   [W] Drive   [E] Step off"
+            return v.guide ? "Find 5 travelers   [P] Auto Ride   [W] Drive"
                            : "[P] Auto Ride   [W] Drive";
         return "The great lamps have gone dark.  [W]  Start the train";
     case Step::Turn:
         return "The end of the line.  [R]  Turn the train round";
     case Step::Go:
+        if (v.game.expedition() && v.game.route().length() - v.game.distance() > 5.0f)
+            return "[P] Auto Ride   [W] Drive";
         return v.game.route().length() - v.game.distance() > 5.0f ? "[W]  Drive on"
                                                                   : "[R]  Turn the train round";
     case Step::Fork:
@@ -940,6 +944,20 @@ std::string JourneyHud::help(const View &v)
     case Step::Meet:
         return std::string();
     case Step::Lay:
+        if (v.game.expedition() && v.game.standing())
+        {
+            if (v.game.route().length() - v.game.distance() > 1.1f)
+                return "[P] Auto Ride   [W] Drive   [Left click] Extend";
+            if (v.plan.ok() && !v.tooFar && !v.nowhere)
+            {
+                if (v.game.waitingForTrack())
+                    return v.plan.to.none() ? "Stopped.   [Left click] Extend and ride"
+                                            : "Stopped.   [Left click] Join and ride";
+                return v.plan.to.none() ? "Stopped.   [Left click] Extend rails   [Tab] Drone"
+                                        : "Stopped.   [Left click] Join the rails";
+            }
+            return "Stopped. Aim across the gap   [Tab] Drone";
+        }
         if (v.autoRide)
             return "End of track ahead.  Slowing to a stop";
         return v.follows ? std::string()
@@ -949,7 +967,7 @@ std::string JourneyHud::help(const View &v)
     default:
         break;
     }
-    if (v.follows)
+    if (v.follows || v.autoRide)
         return std::string();
     if (v.byHand > 0 && v.byHand < 4)
         return v.tooFar ? "[Tab]  Build with the drone: forks, loops"
@@ -989,8 +1007,17 @@ std::string JourneyHud::keysLine(const View &v)
         break;
     }
     // (each no wider than the smallest window)
+    if (v.game.waitingForTrack())
+        return "[Tab] Drone   [X] Stay parked   [R] Turn around";
     if (v.autoRide)
-        return "[P] Manual   [V] View   [A/D] Route   [X] Brake";
+        return "[P] Take over   [V] View   [X] Brake";
+    if (v.game.expedition() && v.game.standing())
+    {
+        if (v.game.step() == JourneyGame::Step::Lay &&
+            v.game.route().length() - v.game.distance() <= 1.1f)
+            return "[Wheel] Height   [R] Turn around   [M] Map";
+        return "[E] Step off   [V] View   [M] Map";
+    }
     if (v.driven < 25.0f)
         return "P: Auto Ride   W S: speed   X: brake   C: roll";
     if (v.driven < 45.0f)
@@ -1080,12 +1107,21 @@ void JourneyHud::layOutCutscene(ui::Gui &gui, const View &v) const
     const float held = (std::min)(1.0f, v.cutscene.held());
     const bool first = v.cutscene.kind() == ExpeditionCutscene::Kind::Intro &&
                        v.cutscene.time() > 1.0f && v.cutscene.time() < 9.0f;
-    if (!can || (held <= 0.0f && !first))
+    const bool boarding = v.game.meeting() && !v.cutscene.playing() && v.mode == JourneyMode::Ride;
+    if ((!can && !boarding) || (held <= 0.0f && !first && !boarding))
         return;
     constexpr int kWide = 60;
     const int y = gui.height() - 14;
-    gui.text(gui.width() - 6, y - 10, "Hold [Space]  Skip",
-             {230, 230, 230, held > 0.0f ? alpha(0.9f) : alpha(0.45f)}, ui::Align::Right);
+    if (boarding)
+    {
+        char text[80];
+        snprintf(text, sizeof(text), "Boarding  %ds   Hold [Space] to skip",
+                 static_cast<int>(ceilf(JourneyGame::kMet - v.game.reunitingFor())));
+        strip(gui, y - 10, text, ui::kYellow);
+    }
+    else
+        gui.text(gui.width() - 6, y - 10, "Hold [Space]  Skip",
+                 {230, 230, 230, held > 0.0f ? alpha(0.9f) : alpha(0.45f)}, ui::Align::Right);
     if (held > 0.0f)
     {
         gui.fill({gui.width() - 7 - kWide, y + 1, kWide + 2, 5}, {0, 0, 0, 150});
@@ -1320,15 +1356,6 @@ void JourneyHud::layOutMap(ui::Gui &gui, const View &v) const
             gui.fill({x - 1, y - 1, 3, 3},
                      beacon.lit() ? ui::Color{255, 255, 255, 255} : ui::Color{120, 200, 255, 255});
     }
-    for (int region = 0; region < Realm::REGIONS; ++region)
-    {
-        Pnt3f middle;
-        Realm::middleOf(region, middle.x, middle.z);
-        at(middle, x, y);
-        const bool known = v.game.visited(region + 1);
-        gui.text(x, y, known ? Realm::nameOf(region) : "???",
-                 known ? ui::kWhite : ui::Color{170, 176, 186, 255}, ui::Align::Center);
-    }
     // the way it goes from here, and the forks
     const RailRoute &route = v.game.route();
     for (float d = v.game.distance(); d < route.length(); d += step)
@@ -1353,6 +1380,32 @@ void JourneyHud::layOutMap(ui::Gui &gui, const View &v) const
                                                ? ui::Color{255, 190, 80, 255}
                                                : ui::Color{120, 84, 40, 255});
         }
+    // Route strokes used to cross the names. Reserve a row for each overlapping label.
+    ui::Rect labels[Realm::REGIONS]{};
+    for (int region = 0; region < Realm::REGIONS; ++region)
+    {
+        Pnt3f middle;
+        Realm::middleOf(region, middle.x, middle.z);
+        at(middle, x, y);
+        const bool known = v.game.visited(region + 1);
+        const char *name = known ? Realm::nameOf(region) : "???";
+        const int width = ui::PixelFont::textWidth(name) + 6;
+        x = std::clamp(x - width / 2, x0, x0 + side - width);
+        for (int row = 0; row <= region; ++row)
+        {
+            const int top = y - 2 + row * 13;
+            const auto overlaps = [&](const ui::Rect &r) {
+                return x < r.x + r.w && x + width > r.x && top < r.y + r.h && top + 12 > r.y;
+            };
+            if (std::none_of(labels, labels + region, overlaps))
+            {
+                labels[region] = {x, top, width, 12};
+                gui.fill(labels[region], {12, 18, 26, 175});
+                gui.text(x + 3, top + 2, name, known ? ui::kWhite : ui::Color{170, 176, 186, 255});
+                break;
+            }
+        }
+    }
     if (v.mode != JourneyMode::Ride) // where one is, or looks from
     {
         at(v.eye, x, y);
@@ -1369,7 +1422,8 @@ void JourneyHud::layOutMap(ui::Gui &gui, const View &v) const
 void JourneyHud::layOutParts(ui::Gui &gui, const View &v) const
 {
     const int cx = gui.width() / 2, bottom = gui.height();
-    if (v.mode == JourneyMode::Look)
+    if (v.mode == JourneyMode::Look ||
+        (v.mode == JourneyMode::Ride && v.autoRide && !v.game.standing()))
         return;
     const unsigned char seen = v.chooses ? 220 : 150;
     gui.fill({cx - 4, bottom / 2, 9, 1}, {255, 255, 255, seen});
@@ -1400,7 +1454,7 @@ void JourneyHud::layOutParts(ui::Gui &gui, const View &v) const
         }
         // (above the lever, and only where it is of use)
         const int low = v.chooses ? bottom : bottom - 42;
-        if (v.chooses || v.raise > 0.0f || v.game.step() == JourneyGame::Step::Lay)
+        if (v.chooses || v.raise > 0.0f || (v.game.step() == JourneyGame::Step::Lay && !v.guide))
         {
             if (v.game.expedition() && !v.game.progress().blueprints.sandbox())
             {
@@ -1501,7 +1555,8 @@ void JourneyHud::layOutLever(ui::Gui &gui, const View &v) const
     if (v.autoRide)
     {
         gui.fill({x0, y, wide, 12}, {24, 84, 83, 235});
-        gui.text(x0 + wide / 2, y + 2, "AUTO [P]", ui::kYellow, ui::Align::Center);
+        gui.text(x0 + wide / 2, y + 2, v.game.waitingForTrack() ? "WAIT" : "AUTO [P]", ui::kYellow,
+                 ui::Align::Center);
     }
     else if (rolls)
     {
@@ -1528,6 +1583,11 @@ void JourneyHud::layOutCounts(ui::Gui &gui, const View &v) const
     else
         snprintf(text, sizeof(text), "Lamps %d / %d", v.game.beaconsLit(),
                  static_cast<int>(v.game.beacons().size()));
+    if (v.mode == JourneyMode::Ride && v.game.expedition() && !v.map)
+    {
+        gui.text(6, bottom - 12, text, {190, 228, 255, 230});
+        return;
+    }
     gui.text(6, bottom - 34, text, {190, 228, 255, 230});
     snprintf(text, sizeof(text), "Places %d / %d", v.game.found(),
              static_cast<int>(v.game.finds().size()));
@@ -1598,6 +1658,10 @@ void JourneyHud::layOut(ui::Gui &gui, const View &v) const
     if (v.map)
     {
         layOutMap(gui, v);
+        if (gui.width() >= (std::max)(1, (gui.height() - 44) / kMapCells) * kMapCells + 194)
+            layOutCounts(gui, v);
+        gui.text(gui.width() / 2, bottom - 12, "[M] Close   Red: train   Orange: route", ui::kWhite,
+                 ui::Align::Center);
         return;
     }
     if (looking)
@@ -1645,7 +1709,7 @@ void JourneyHud::layOut(ui::Gui &gui, const View &v) const
         foot -= kLine;
     if (m_saidLeft > 0.0f)
         foot -= block(gui, foot - 2, m_said, {255, 255, 255, alpha(m_saidLeft * 2.0f)}, true);
-    if (m_caption >= 0)
+    if (m_caption >= 0 && m_saidLeft <= 0.0f)
     {
         const float at = m_time - m_captionAt;
         const float strength =

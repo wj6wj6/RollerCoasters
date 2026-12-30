@@ -78,7 +78,7 @@ flowchart LR
     Menu -->|Auto Ride 或 Cinematic 啟動自動運鏡| Window
     Menu -->|Light the Archipelago| Journey[JourneyPlay / 點亮群島的按鍵、鏡頭與存檔]
     Window -->|每幀 advance、按鍵與滑鼠先給它| Journey
-    Journey -->|手動駕駛或 P 自動調速| JGame[JourneyGame / 車速、小光、大燈與找到的地方]
+    Journey -->|手動駕駛或 P 自動調速，車上接軌自動續行，X 或無人機取消續行| JGame[JourneyGame / 車速、小光、大燈與找到的地方]
     Journey -->|每幀的時代與天氣 setEraLook、漣漪| VkScene
     Journey -->|每幀一份 View| JHud[JourneyHud / 說明、儀表、地圖、懷錶與世界裡的光]
     Journey --> JScene[ExpeditionCutscene / 開場、重逢、終章的時間、鏡頭與換軌道]
@@ -94,14 +94,14 @@ flowchart LR
     JGame --> JNet[RailNetwork / 錨點與軌道段組成的網]
     JRoute --> JNet
     JRoute -->|列車前後一段的控制點| Track
-    JNet -->|地面與建築| Isles[Archipelago / 6,400 單位的海與七個區域，遠近五級]
+    JNet -->|地面與建築| Isles[Archipelago / 6,400 單位的海與七個區域，遠近五級，依父區塊距離成組排程]
     Journey -->|挖開與放回軌道的淨空、斷橋的遮罩| Isles
     Isles --> Land
     VkScene -->|選鏡頭附近的小塊| Isles
     VkScene -->|串流：放上與放掉小塊| VkTerrain
     JGame -->|照亮的地方| JWake[JourneyWake / 整張地圖醒了多少的一張圖]
     JGame -->|Wake：那張圖與亮著的圓| SeaPlan
-    Journey -->|車速與亮度| JSound[JourneySound / 即時合成的配樂、車輪與鐘聲]
+    Journey -->|車速、亮度與鏡頭所在處的雨量| JSound[JourneySound / 即時合成的配樂、車輪、鐘聲與雨聲]
     Journey -->|播放時間| Sound
     Sound -->|以實際秒數取樣| JSound
     Window -->|世界顯示後的播放時間| Pace[TourShow::advance / 坡度與慣性、彎前緩煞、入水與觀賞區減速]
@@ -341,7 +341,7 @@ flowchart LR
 | `src/Track/ExpeditionPuzzles.h/.cpp` | 遠征的收集與謎題，不需視窗：五位旅人的藍圖（`Blueprints`）與加總後的能力（`abilities()`）、沙盒、兩座潮汐閘門（`TideGate`，吃 `WaterWaves::Drop`）、懷錶與限時景色、天氣、票券與剪貼簿；`Progress` 全部存讀。`JourneyGame::setExpedition()` 才會用到，`allowed()` 依它決定能鋪什麼。 |
 | `src/World/EraLayer.h/.cpp` | 遠征的三個時代，只有數字：每個區域的窗光、煙、機械速度與植被（`look()`），過去到荒廢在隧道最暗時換（`beginTunnelTransition()`、`takeFlip()`），列車到站後 7 秒甦醒，五座舊橋斷或修好。`JourneyPlay::showWorld()` 每幀把 `look()` 交給 `VulkanScene::setEraLook()`。 |
 | `src/Track/JourneyWake.h/.cpp` | 整張地圖醒了多少：1,024×1,024 的一張圖，列車的光一路塗上去，不會退掉。合成時由 `tonemap.frag` 讀，`M` 的地圖與「亮了多少」也用它。 |
-| `src/Track/JourneySound.h/.cpp` | 點亮群島的聲音，由 `TourAudio::Player` 播放：熄滅時稀疏、點亮後完整的一段旋律，車輪、風聲與鐘聲，全部即時合成。遠征改播六層配樂，一位旅人一種樂器（`setAboard()`），各自淡入淡出。 |
+| `src/Track/JourneySound.h/.cpp` | 點亮群島的聲音，由 `TourAudio::Player` 播放：熄滅時稀疏、點亮後完整的一段旋律，車輪、風聲與鐘聲，全部即時合成。遠征改播六層配樂，一位旅人一種樂器（`setAboard()`），各自淡入淡出。雨聲獨立於配樂與旅客人數，跟隨過場或遊玩畫面的降雨量，濾去尖銳高頻。放晴或鏡頭入水時，雨聲在 240 毫秒內淡出至零。 |
 | `src/App/JourneyPlay.h/.cpp`、`JourneyBuild.cpp` | 點亮群島的前端：進出這個世界時保存與還原設定，按鍵、鏡頭（`SceneCameras::hold()`）、站著與上車的人，以及 `--journey` 的自動玩家。遊玩時按 P 由 `JourneyGame::autoRide()` 選檔，保留岔路操作與既有停車規則。前端依軌道及鏡頭障礙切換視角，手動切鏡後停止自動切換。`--journey-ride` 從開場後預覽相同駕駛流程，不寫入存檔。一次只有一個 `Mode`：`Ride`、`Foot`、`Drone`、`Look`；後兩個結束時回到人所在的地方（`m_afoot`），`Esc` 先退出它們與地圖（`back()`），演出中按住則跳過（`escape()`）。每幀 `play()` 走規則或演出，`comeUpon()` 把票券與景色交給 HUD，`showWorld()` 把時刻寫進設定，把時代與天氣交給 `VulkanScene::setEraLook()`、斷橋交給 `Archipelago::setBridgeBreaks()`；舊旅程與離開時兩者都還原。存檔由另一條執行緒從遊戲的副本寫出。`JourneyBuild.cpp` 是鋪軌：準星指到的錨點、軌道或落點，預覽先過 `JourneyGame::allowed()` 與無人機的訊號（`judge()`），鋪與拆，挖開與放回地形。 |
 | `src/App/JourneyHud.h/.cpp` | 點亮群島寫在畫面上與標在世界裡的東西，不需視窗：說明、按鍵、橫幅、卡片、儀表、地圖、懷錶、片名，與大燈、蒸汽、滑翔傘、浮標、回聲、極光與天文台的光束。只讀 `JourneyPlay` 每幀給的 `View`；文字以 `wrapped()` 折行，320×240 單位的最小介面也放得下。 |
 | `src/App/ExpeditionCutscene.h/.cpp` | 遠征只能看的部分，不需視窗：185 秒的開場（滿載的昔日、隧道裡換成荒廢的軌道、獨自停在斷橋前）、重逢時的鏡頭與往回跑的光、90 秒的終章。用 `lead()` 沿 `RailWay` 開車、轉時代、排聲部、給鏡頭與光；按住就跳到同一個結尾。`ExpeditionPlayCheck` 測試。 |

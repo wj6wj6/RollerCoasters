@@ -393,6 +393,8 @@ void JourneyGame::slower()
 
 void JourneyGame::brake()
 {
+    // X and launching the drone cancel both construction and boarding departures.
+    m_ranOut = m_goOn = false;
     if (meeting() || m_slipping)
         return;
     m_drive = 0;
@@ -492,8 +494,7 @@ void JourneyGame::changed()
 {
     survey(true);
     m_route.follow(m_net);
-    // (left alone it waits for its driver: go() minds that)
-    if (m_ranOut && standing() && m_route.length() - distance() > 5.0f)
+    if (waitingForTrack() && m_route.length() - distance() > 5.0f)
         go();
 }
 
