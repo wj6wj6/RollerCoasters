@@ -341,7 +341,7 @@ void SceneCameras::cameraMatrices(CameraMatrices &result)
         rideMatrices(aspect, result);
     // the eye looks along -z: a share of the depth moves the picture sideways
     if (m_covered > 0.0f && settings().camera != CameraView::Top)
-        result.projection[8] += static_cast<double>(m_covered);
+        result.projection[8] += m_covered;
 }
 
 void SceneCameras::hold(const Pnt3f &eye, const Pnt3f &forward, float fovDegrees)
