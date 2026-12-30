@@ -4,7 +4,14 @@
 1. 把整個 zip 解壓縮，不要在 zip 裡直接執行，也不要只拿出 RollerCoasters.exe。
 2. 執行 RollerCoasters.exe，按 Play 選世界，或按 Auto Ride 看自動展示。
 
-常用按鍵
+群島遠征（Light the Archipelago，需 Vulkan）
+  在 Play 選擇群島。沿舊鐵路修橋、接回旅人，讓各地重新亮起。
+  長按 Space 跳過開場，按 P 自動巡航，遇到岔路按 A／D 選路。
+  斷軌前會停車。綠色預覽出現時按左鍵鋪軌，接好後礦車會繼續前進。
+  想留在原地可按 X 停車，或按 Tab 用無人機修軌。回車上按 P 或 W 出發。
+  V 切視角，Home 回正鏡頭，M 開關地圖。
+
+一般世界常用按鍵
   Esc          選單
   1 到 5       切換相機（World、Train、Chase、Top、Fly）
   P            列車開始／停止
