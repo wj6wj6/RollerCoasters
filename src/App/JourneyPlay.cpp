@@ -246,6 +246,7 @@ void JourneyPlay::leave()
     keep();
     if (m_keeping.valid()) // (who comes back at once reads it)
         m_keeping.wait();
+    m_tests.open(false); // (or the next ride begins behind its panel)
     m_active = m_begun = false;
     m_sound.update(-1.0, false);
     m_cutscene.stop();

@@ -1084,6 +1084,7 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
             tw.journey.setTeaches(teaches);
         if (gui.button({cx - 102, y + 4 * kStep, again ? 98 : 204, kButtonH}, "Start Again"))
             confirm(tw, "Take all your track away and start again?", [](TrainWindow &window) {
+                window.journey.closeTests(); // (the test mode's own restarts leave it open)
                 window.journey.enter(true);
                 window.menu.show(window, Screen::None);
             });

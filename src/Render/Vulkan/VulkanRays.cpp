@@ -622,6 +622,10 @@ void VulkanRays::Store::frame(VkCommandBuffer commands)
                                   VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
             for (size_t i = 0; i < asked.size(); ++i)
             {
+                // (let go of in the very frame it was made in: destroyed just
+                // above, and its handle is free for another)
+                if (m_shapes[static_cast<size_t>(asked[i].number)].shape.handle != asked[i].handle)
+                    continue;
                 asked[i].bytes = sizes[i];
                 m_known.push_back(asked[i]);
             }
