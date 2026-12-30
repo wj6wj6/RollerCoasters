@@ -682,6 +682,69 @@ void checkKept()
     }
 }
 
+// P: the train by itself on the rails there are, and no further.
+void checkAutoRide()
+{
+    JourneyGame game;
+    JourneyMap::begin(game, land(), RealmRails::WEATHERED);
+    ExpeditionCutscene scene;
+    scene.intro(game, land());
+    scene.skip(game);
+    for (float t = 0; t < 2; t += kFrame)
+    {
+        game.autoRide();
+        game.advance(kFrame);
+    }
+    expect(game.speed() > 0, "auto ride starts after the introduction");
+    game.brake();
+    for (float t = 0; t < 4; t += kFrame)
+        game.advance(kFrame);
+    expect(game.standing(), "manual braking stops the train");
+    bool active = true;
+    for (float t = 0; t < 45 && active; t += kFrame)
+    {
+        active = game.autoRide();
+        game.advance(kFrame);
+    }
+    expect(!active && game.standing() && game.step() == JourneyGame::Step::Lay && !game.autoRide(),
+           "auto ride yields at the broken bridge and waits for construction");
+    RailNetwork::Spot from, to;
+    from.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, false);
+    to.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, true);
+    const Pnt3f bridge = game.front().at;
+    expect(game.lay(game.net().plan(from, to)) >= 0, "repair without touching the throttle");
+    for (float t = 0; t < 6; t += kFrame)
+        game.advance(kFrame);
+    expect(game.standing() && apart(game.front().at, bridge) < 0.1f,
+           "whole again, the train waits for its driver");
+    expect(game.autoRide(), "and auto ride can be asked for again");
+    for (float t = 0; t < 5; t += kFrame)
+    {
+        game.autoRide();
+        game.advance(kFrame);
+    }
+    expect(game.speed() > 0, "the train continues beyond the original break");
+
+    from.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::HARBOUR_BRIDGE, false);
+    to.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::HARBOUR_BRIDGE, true);
+    expect(before(game, from.anchor, 60.0f), "approach the half-sunken bridge");
+    active = game.autoRide();
+    for (float t = 0; t < 30 && active; t += kFrame)
+    {
+        game.advance(kFrame);
+        active = game.autoRide();
+    }
+    expect(!active && game.standing() && game.railsEnd() == from.anchor, "stop at the sea break");
+    const Pnt3f sea = game.front().at;
+    expect(game.lay(game.net().plan(from, to)) >= 0, "repair the half-sunken bridge");
+    for (float t = 0; t < 6; t += kFrame)
+        game.advance(kFrame);
+    expect(game.standing() && apart(game.front().at, sea) < 0.1f, "wait at sea until W");
+    game.faster();
+    game.advance(kFrame);
+    expect(game.speed() > 0, "manual throttle resumes at sea");
+}
+
 // Whatever is laid ahead of it, and whoever pulls its lever from afar.
 void checkUnmanned()
 {
@@ -697,6 +760,7 @@ void checkUnmanned()
            "it waits where the rails end");
     const Pnt3f at = game.front().at;
     walk(game, Pnt3f(at.x + 6.0f, at.y, at.z + 6.0f));
+    expect(!game.autoRide(), "auto ride cannot drive an empty train");
     RailNetwork::Spot from, to;
     from.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, false);
     to.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, true);
@@ -780,6 +844,15 @@ void checkSeaLamps()
     RailNetwork::Plan plan;
     JourneyHud hud;
     hud.reset();
+    std::vector<ui::Vertex> flash;
+    EditOverlay::Painter close(camera, flash);
+    JourneyHud::glow(close, Pnt3f(0, 0, 0), 12000.f, 1.f, 1.f, 1.f, 1.f);
+    expect(!flash.empty() && std::all_of(flash.begin(), flash.end(),
+                                         [](const ui::Vertex &v) {
+                                             return fabsf(v.x - 320.f) < 80.f &&
+                                                    fabsf(v.y - 240.f) < 80.f;
+                                         }),
+           "a close lamp cannot fill the screen");
     const auto drawn = [&](unsigned int breaks) {
         JourneyHud::View view{broken, player, drone, ledger, none, plan};
         view.camera = &camera;
@@ -919,6 +992,20 @@ void checkHud()
                 ui::Gui gui;
                 gui.beginFrame(640, 480);
                 hud.layOut(gui, view);
+                if (view.map && !scene && mode == JourneyMode::Ride)
+                {
+                    std::vector<ui::Quad> labels;
+                    for (const ui::Quad &q : gui.quads())
+                        if (q.color.a == 175 && q.color.r == 12)
+                        {
+                            for (const ui::Quad &r : labels)
+                                fits = fits && (q.x1 <= r.x0 || r.x1 <= q.x0 || q.y1 <= r.y0 ||
+                                                r.y1 <= q.y0);
+                            labels.push_back(q);
+                        }
+                    expect(labels.size() == Realm::REGIONS,
+                           "one label per region on the small map");
+                }
                 std::vector<ui::Vertex> shapes;
                 ui::triangles(gui, shapes);
                 says = says && !shapes.empty();
@@ -949,6 +1036,7 @@ int main()
     checkLights();
     checkOnFoot();
     checkKept();
+    checkAutoRide();
     checkUnmanned();
     checkSandbox();
     checkSeaLamps();

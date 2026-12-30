@@ -304,7 +304,16 @@ const ValueOption kValueOptions[] = {
     {"--tour-at", [](const char *v, Options &o) { return readTour(v, false, o); }},
     {"--tour-elapsed", [](const char *v, Options &o) { return readTour(v, true, o); }},
     {"--journey",
-     [](const char *v, Options &o) { return readNumber(v, 0.0f, 3600.0f, o.journeyAt); }},
+     [](const char *v, Options &o) {
+         return !o.journeyRide && readNumber(v, 0.0f, 3600.0f, o.journeyAt);
+     }},
+    {"--journey-ride",
+     [](const char *v, Options &o) {
+         if (o.journeyAt >= 0 || !readNumber(v, 0.0f, 60.0f, o.journeyAt))
+             return false;
+         o.journeyRide = true;
+         return true;
+     }},
     {"--test-steps", [](const char *v, Options &o) { return readTestSteps(v, o.testSteps); }},
     // the run
     {"--frames", [](const char *v, Options &o) { return readFrames(v, o.frames); }},
@@ -473,7 +482,7 @@ const char *usage()
         "                      [--time <0-24>] [--u <train position>] [--tour-at <0-124> | "
         "--tour-elapsed <seconds> "
         "[--director]]\n"
-        "                      [--journey <seconds>] [--test-mode]\n"
+        "                      [--journey <seconds> | --journey-ride <0..60>] [--test-mode]\n"
         "                      [--test-steps <step>[,<step>...]]\n"
         "                      [--frames <1-600>] [--size <width>x<height>]\n"
         "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";

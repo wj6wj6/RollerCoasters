@@ -557,9 +557,10 @@ void JourneySound::render(double seconds, std::int16_t *output)
         double out = 0.11 * v.wind;
         // The rain, while it falls: a soft wash, and drops that swell in it (no
         // clicks: a drop is as round as what it falls into)
-        eases(v.rain, rain, 0.8);
-        if (rain <= 0.0 && v.rain < 2.0e-3)
-            v.rain = 0.0; // (over: not a whisper is left)
+        if (rain < v.rain) // (over, or the camera under the sea: gone in 240 ms)
+            v.rain = std::max(rain, v.rain - kEach / 0.24);
+        else
+            eases(v.rain, rain, 0.8);
         v.drizzle += (hiss - v.drizzle) * 0.16;
         v.below += (v.drizzle - v.below) * 0.03;
         v.drops = std::max(v.drops * (1.0 - 55.0 * kEach), std::fabs(hiss) > 0.9993 ? 1.0 : 0.0);

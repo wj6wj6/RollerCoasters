@@ -1,0 +1,40 @@
+﻿RollerCoasters
+
+開始玩
+1. 把整個 zip 解壓縮，不要在 zip 裡直接執行，也不要只拿出 RollerCoasters.exe。
+2. 執行 RollerCoasters.exe，按 Play 選世界，或按 Auto Ride 看自動展示。
+
+群島遠征（Light the Archipelago，需 Vulkan）
+  在 Play 選擇群島。沿舊鐵路修橋、把車開進小鎮，讓各地重新亮起。
+  長按 Space 跳過開場。W／S 加減速，X 急煞，R 調頭，岔路按 A／D 選路。
+  按 P 自動巡航，再按一次或按 W／S 換你開。斷軌前會停下。
+  按 Tab 用無人機修軌：左鍵鋪，右鍵拆。再按 Tab 回車上，按 P 或 W 出發。
+  E 上下車，V 切視角，Home 回正鏡頭，M 開關地圖。Esc 選單裡有完整按鍵。
+
+一般世界常用按鍵
+  Esc          選單
+  1 到 5       切換相機（World、Train、Chase、Top、Fly）
+  P            列車開始／停止
+  [ 和 ]       減速／加速
+  6            編輯軌道
+  F1           隱藏畫面上的提示
+  F11          全螢幕
+
+資料夾
+  TrackFiles     自己的軌道檔
+  texturepacks   材質包（.zip 或資料夾）
+  data           設定與世界存檔，第一次執行後出現
+  licenses       NVIDIA 元件的授權
+
+開啟 DLSS（要 NVIDIA RTX 顯示卡）
+  Esc → Video Settings → DLSS & Scaling，DLSS 選 Quality。
+  右邊出現「1280x720 -> 1920x1080」這類數字就是有啟用。如果顯示：
+  Needs RTX + driver        更新 NVIDIA 驅動（512.15 或更新）。
+  Requires Vulkan           在 Video Settings 把 Renderer 改成 Vulkan，再重開遊戲。
+  Requires Shader           在 Video Settings 把 Lighting 改成 Shader。
+  nvngx_dlss.dll missing    重新解壓縮整個資料夾。
+  Built without NGX SDK     這一份程式不含 DLSS。
+  Frame Generation 要 RTX 40 系列以上。
+
+畫面全黑或閃退
+  更新顯示卡驅動。還是不行時，刪掉 data 資料夾裡的 options.txt 再試一次。

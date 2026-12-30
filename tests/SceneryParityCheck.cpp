@@ -39,6 +39,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -76,6 +77,40 @@ void skyLight(bool tunnel)
     for (float &car : sky)
         car = tunnel ? kTunnelSky : 1.0f;
     TrainModel::setSkyLight(sky);
+}
+
+// The cutout pass draws both sides. A mirrored copy in the same plane
+// competes for depth when the plant moves or the camera is jittered.
+void checkFootPlants(const BlockMesh::Mesh &plants)
+{
+    int count = 0;
+    bool crossed = true, skyLit = true;
+    for (const auto &range : plants.ranges)
+    {
+        if (range.texture == LandTextures::VINES)
+            continue;
+        crossed = crossed && range.count % 8 == 0;
+        for (int j = 0; j + 8 <= range.count; j += 8)
+        {
+            const auto *p = plants.memory.data() + range.first + j;
+            // Both planes grow from one stem, with perpendicular bottom edges.
+            float dot = 0.0f;
+            for (int k : {0, 2})
+            {
+                dot += (p[1].pos[k] - p[0].pos[k]) * (p[5].pos[k] - p[4].pos[k]);
+                crossed = crossed && std::fabs((p[0].pos[k] + p[1].pos[k]) -
+                                               (p[4].pos[k] + p[5].pos[k])) < 0.001f;
+            }
+            crossed = crossed && std::fabs(dot) < 0.001f;
+            for (int i = 0; i < 8; ++i)
+                skyLit = skyLit && p[i].normal[1] == 127;
+            ++count;
+        }
+    }
+    expect(count > 0 && crossed,
+           "each trestle foot plant has two crossed planes without reverse copies");
+    expect(count > 0 && skyLit,
+           "both planes of the trestle flowers and grass face the sky for lighting");
 }
 
 // The demo ride, the train where the camera sees it.
@@ -379,7 +414,9 @@ int main(int argc, char **argv)
     const CTrack track = demoRide();
     const std::vector<float> path = pathEveryUnit(track, kSpline);
     std::vector<LandWorld::PackedChunk> chunks;
-    LandWorld::PackedChunk trestles{}, moving{};
+    // These snapshots outlive the temporary world. Keep them off the test stack.
+    const auto snapshots = std::make_unique<std::array<LandWorld::PackedChunk, 2>>();
+    auto &[trestles, moving] = *snapshots;
     std::vector<VulkanTerrain::Picture> movingPictures;
     {
         const auto land = std::make_unique<LandWorld>(); // (large for the stack)
@@ -388,6 +425,7 @@ int main(int argc, char **argv)
         {
         }
         expect(world.supportsPacked(path, trestles), "the demo ride stands on trestles");
+        checkFootPlants(trestles.plant);
         // A low stretch in the mangroves has room for a vine but no posts.
         const std::vector<float> low = {265, 3.75f, -320, 266, 3.75f, -320,
                                         267, 3.75f, -320, 268, 3.75f, -320};
@@ -421,7 +459,8 @@ int main(int argc, char **argv)
                 moved = std::memcmp(moving.solid.memory[i].pos, later.solid.memory[i].pos,
                                     sizeof(moving.solid.memory[i].pos)) != 0;
             expect(asMany && moved, "half a second on, as many vertices, and they have moved");
-            LandWorld::PackedChunk blossoms{}, replay{}, birds{};
+            const auto frames = std::make_unique<std::array<LandWorld::PackedChunk, 3>>();
+            auto &[blossoms, replay, birds] = *frames;
             LandWorld::movingPacked(*movers, kSeconds, blossoms, 57.2f);
             LandWorld::movingPacked(*movers, kSeconds, birds, 46.2f);
             LandWorld::movingPacked(*movers, kSeconds, replay, 57.2f);

@@ -282,6 +282,11 @@ int main()
     expect(parses({"--journey", "40"}, options, error) && options.journeyAt == 40.0f &&
                parses({"--benchmark", "b.txt", "--journey", "0"}, options, error),
            "the archipelago, played by itself");
+    expect(parses({"--journey-ride", "3"}, options, error) && options.journeyRide &&
+               options.journeyAt == 3 && refused({"--journey-ride", "3", "--journey", "2"}) &&
+               refused({"--journey", "2", "--journey-ride", "3"}) &&
+               refused({"--journey-ride", "61"}) && refused({"--journey-ride", "-1"}),
+           "journey ride has a separate bounded preview");
     expect(refused({"--journey", "-1"}) && refused({"--journey", "4", "--camera", "chase"}) &&
                refused({"--journey", "4", "--time", "12"}) &&
                refused({"--renderer", "opengl", "--journey", "4"}) &&

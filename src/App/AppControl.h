@@ -147,6 +147,7 @@ struct Options
     {
         return testMode || !testSteps.empty();
     }
+    bool journeyRide = false;
     float trainU = -1.0f; // --u: where the train is; negative keeps it
     // --fly x,y,z,yaw,pitch: the Fly camera (it implies --camera fly) put
     // there, turned by yaw and pitch in degrees (FlyCam::setPose()), to see

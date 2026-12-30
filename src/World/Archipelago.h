@@ -57,8 +57,9 @@ class Archipelago
     struct SeaLamp
     {
         float at[3];
-        float foot;       // the bridge's side they stand on
-        uint32_t gap = 0; // bit of the crossing carrying this lamp
+        float mountX, mountZ; // inner end of the bracket under the deck
+        float foot;           // the bridge's side they stand on
+        uint32_t gap = 0;     // bit of the crossing carrying this lamp
     };
     static const std::vector<SeaLamp> &seaLamps();
     // Game thread. Zero for the Past, otherwise kOvergrown plus one bit

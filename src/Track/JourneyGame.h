@@ -424,6 +424,9 @@ class JourneyGame
     }
     // (All of them do nothing while nobody is on the train.)
     void faster(); // from a stop to the first; from reverse to a stop
+    // Player's Auto Ride, asked for every frame: it never lays track, reverses
+    // or picks a new fork. False where it cannot go on: the rails end there.
+    bool autoRide();
     void slower(); // stopping: harder; standing: back
     void go();     // on, at the cruise if it stood
     void brake();  // as hard as it can, to a stop

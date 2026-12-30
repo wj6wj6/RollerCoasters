@@ -118,6 +118,7 @@ class JourneyHud
 
         // building
         bool planting = false, byRails = false;
+        bool autoRide = false;                // the train drives itself (P)
         bool builds = false, chooses = false; // JourneyPlay's
         bool nowhere = false;
         int byHand = 0; // pieces laid with a click

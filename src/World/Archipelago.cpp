@@ -74,6 +74,12 @@ BlockMesh::PackedChunk lampMesh(uint32_t broken)
             const float lo[3] = {x - half, from, z - half}, hi[3] = {x + half, to, z + half};
             addBox(batches[static_cast<size_t>(texture)], lo, hi);
         };
+        // The post is 7.4 units out, beyond the ~6-unit half width of the deck.
+        const float lo[] = {(std::min)(x, lamp.mountX) - 0.8f, lamp.foot - 4.8f,
+                            (std::min)(z, lamp.mountZ) - 0.8f};
+        const float hi[] = {(std::max)(x, lamp.mountX) + 0.8f, lamp.foot - 2.6f,
+                            (std::max)(z, lamp.mountZ) + 0.8f};
+        addBox(batches[LandTextures::DARK_OAK_SIDE], lo, hi);
         box(LandTextures::STONE_BRICKS, 1.5f, lamp.foot - 7.0f, lamp.foot);
         box(LandTextures::MOSSY_BRICKS, 1.9f, lamp.foot - 1.6f, lamp.foot - 0.5f);
         box(LandTextures::DARK_OAK_SIDE, 0.5f, lamp.foot, y - 1.3f);
@@ -127,6 +133,8 @@ const std::vector<Archipelago::SeaLamp> &Archipelago::seaLamps()
             lamp.at[1] = s.y + kHigh;
             lamp.at[2] = s.z + s.wayX * side;
             lamp.foot = s.y;
+            lamp.mountX = s.x - s.wayZ * side * 0.42f;
+            lamp.mountZ = s.z + s.wayX * side * 0.42f;
             lamp.gap = Realm::Land3D::gapBit(RealmRails::gapAt(s));
             all.push_back(lamp);
         }

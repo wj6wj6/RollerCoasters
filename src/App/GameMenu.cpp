@@ -1090,7 +1090,7 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
             });
         // what its keys do stands here, and not over the picture
         constexpr const char *kHints[3][3] = {
-            {"W S: speed   X: brake   C: roll   Shift: steam",
+            {"P: Auto Ride   W S: speed   X: brake   C: roll   Shift: steam",
              "A D: forks   R: turn round   H: whistle   E: step off",
              "Tab: build with the drone   M: map   V: view   G: look round"},
             {"Shift: run   Space: jump, again: glide   E: board",
@@ -2100,9 +2100,12 @@ void GameMenu::drawControls(TrainWindow &tw, ui::Gui &gui)
 {
     KeyBinds &keys = tw.keys;
     const int cx = gui.width() / 2;
-    gui.text(cx, 6, "Key Binds", ui::kWhite, ui::Align::Center);
+    const bool journey = tw.journey.active();
+    gui.text(cx, 6, journey ? "Key Binds - other modes" : "Key Binds", ui::kWhite,
+             ui::Align::Center);
     gui.text(cx, 17,
              pickingKey() ? "Press the new key (with Ctrl, Shift or Alt if wanted); Esc: no key"
+             : journey    ? "Journey: P Auto Ride   R Turn   V View   Home Reset"
                           : "Click a key, then press the new one. Red keys clash.",
              ui::kGrey, ui::Align::Center);
 

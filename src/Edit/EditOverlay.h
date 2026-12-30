@@ -68,6 +68,10 @@ class Painter
 
     // Whether that pixel is in the window.
     bool inWindow(float x, float y) const;
+    int viewportHeight() const
+    {
+        return m_camera.viewport[3];
+    }
 
   private:
     // (the two or three depths of the shape being drawn)

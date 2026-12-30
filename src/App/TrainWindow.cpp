@@ -1315,7 +1315,7 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     if (options.tests())
         journey.setTests(options.testMode, options.testSteps);
     if (options.journeyAt >= 0)
-        journey.preview(options.journeyAt);
+        journey.preview(options.journeyAt, options.journeyRide);
     else if (options.tests())
         journey.enter();
     if (options.flyPose)

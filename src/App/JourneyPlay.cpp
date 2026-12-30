@@ -29,6 +29,7 @@ namespace
 {
 constexpr float kDegrees = 57.2957795f;
 constexpr float kFov = 70.0f;
+constexpr float kCabPitch = -0.10f;
 constexpr float kLookDown = -0.24f; // the driving camera's, radians
 constexpr float kBehind = 27.0f;
 constexpr float kMiddle = 6.0f; // of the train, behind its front
@@ -212,6 +213,8 @@ void JourneyPlay::enter(bool again)
     m_down = 0;
     m_preview = -1.0f;
     m_playsItself = false;
+    m_autoRide = m_autoView = m_previewRide = false;
+    m_openFor = 0;
     m_rider = JourneyMap::Rider();
     m_station = -1;
     m_tested = false;
@@ -277,11 +280,12 @@ void JourneyPlay::leave()
     m_tw.setCamera(m_before.camera);
 }
 
-void JourneyPlay::preview(float seconds)
+void JourneyPlay::preview(float seconds, bool ride)
 {
-    enter();
+    enter(ride);
+    m_previewRide = ride;
     m_preview = (std::max)(0.0f, seconds);
-    m_playsItself = m_tw.automated; // (a person goes on from there)
+    m_playsItself = m_tw.automated && !ride; // (a person goes on from there)
 }
 
 // The islands are there: the rails get their way and their trestles, and the
@@ -309,7 +313,26 @@ void JourneyPlay::begin()
     standRails();
     showRails(true);
     moveCamera(0.0f);
-    if (m_preview > 0.0f)
+    if (m_previewRide)
+    {
+        // Exercise the same skip, handover and key handling as the player.
+        InputEvent event{};
+        event.key = ' ';
+        event.type = InputType::KeyDown;
+        key(event);
+        for (int frame = 0; frame < 60 && m_cutscene.playing(); ++frame)
+            advance(1.f / 30);
+        event.type = InputType::KeyUp;
+        key(event);
+        event.key = 'p';
+        event.type = InputType::KeyDown;
+        key(event);
+        event.type = InputType::KeyUp;
+        key(event);
+        for (float t = 0; t < m_preview; t += 1.f / 30)
+            advance(1.f / 30);
+    }
+    else if (m_preview > 0.0f)
         demo(m_preview);
     if (!m_steps.empty())
     {
@@ -381,6 +404,8 @@ void JourneyPlay::change(Mode to)
     m_planting = false;
     m_calling = -1.0f;
     m_tw.trainView->cameras.flyCam.stop();
+    if (to != Mode::Ride)
+        m_autoRide = false;
     m_mode = to;
     if (to == Mode::Ride)
         sitBack();
@@ -428,8 +453,11 @@ void JourneyPlay::sendDrone()
         to =
             Pnt3f(end.x + on.x * 60.0f - eye.x, end.y - 8.0f - eye.y, end.z + on.z * 60.0f - eye.z);
     }
-    if (!m_afoot) // (nobody has a hand on the lever: it stops before rails are laid for it)
+    if (!m_afoot)
+    {
         m_game.brake();
+        m_hud.say("Train held   [Tab] Return to drive", 2.5f);
+    }
     change(Mode::Drone);
     m_gaze = atan2f(to.z, to.x);
     m_gazeUp = atan2f(to.y, hypotf(to.x, to.z));
@@ -442,7 +470,7 @@ void JourneyPlay::sendDrone()
 void JourneyPlay::sitBack()
 {
     m_turn = m_lift = 0.0f;
-    m_pitch = m_inside ? -0.10f : kLookDown;
+    m_pitch = m_inside ? kCabPitch : kLookDown;
 }
 
 // Anywhere, by itself; from right where it is.
@@ -468,6 +496,9 @@ void JourneyPlay::switchView()
     {
         // from behind, from its front, and from the seat under the glass
         const bool glass = m_game.works().with(HandWorks::VIEW_CAR);
+        m_autoView = false;
+        if (m_autoRide)
+            m_hud.say("Manual view   [Home] Auto camera", 3.0f);
         if (m_inside && glass && !m_dome)
             m_dome = true;
         else
@@ -517,6 +548,7 @@ JourneyHud::View JourneyPlay::view() const
     v.map = m_showsMap;
     v.planting = m_planting;
     v.byRails = m_byRails;
+    v.autoRide = m_autoRide;
     v.builds = v.chooses = chooses();
     v.nowhere = nowhereYet();
     v.byHand = m_byHand;
@@ -733,6 +765,14 @@ void JourneyPlay::play(float seconds)
     }
     const int lamps = m_game.seaLampsLit();
     m_game.advance(seconds);
+    // Over where the rails end: they are laid from the drone, and a train that
+    // stands waits for its driver.
+    if (m_autoRide && seconds > 0.0f && !m_game.autoRide())
+    {
+        m_autoRide = false;
+        if (m_game.railsEnd() >= 0)
+            m_hud.say("Auto Ride stops where the rails end   [Tab] Build", 4.0f);
+    }
     m_cutscene.watch(m_game, seconds);
     if (m_game.expedition())
     {
@@ -783,6 +823,7 @@ void JourneyPlay::replayFinale()
     m_fromEye = m_eye;
     m_fromForward = m_forward;
     m_change = 0.0f;
+    m_autoRide = false;
     m_cutscene.finale(m_game);
 }
 
@@ -926,8 +967,15 @@ void JourneyPlay::notice()
     if (const int crossing = m_game.newCrossing(); crossing >= 0)
     {
         JourneySound::ring(Bell::Clock);
-        m_hud.announce(RealmRails::crossings()[static_cast<size_t>(crossing)].name,
-                       "Whole again, on your own rails");
+        const auto &gaps = RealmRails::crossings();
+        const auto &bridge = gaps[static_cast<size_t>(crossing)];
+        int restored = 0;
+        for (size_t i = 0; i < gaps.size(); ++i)
+            if (m_game.era().repaired(static_cast<int>(i)))
+                ++restored;
+        snprintf(text, sizeof(text), "Route restored   %d / %d crossings", restored,
+                 static_cast<int>(gaps.size()));
+        m_hud.announce(bridge.name, text);
         m_hud.caption(JourneyHud::PEOPLE);
     }
     if (const int stop = m_game.newJoined(); stop >= 0)
@@ -935,8 +983,8 @@ void JourneyPlay::notice()
             m_game.travelersEnabled() && there.traveler >= 0 &&
             !m_game.progress().blueprints.aboard(there.traveler))
         {
-            snprintf(text, sizeof(text), "Rails reach %s: someone waits beside them",
-                     Realm::nameOf(there.region));
+            snprintf(text, sizeof(text), "%s is waiting in %s",
+                     Expedition::blueprint(there.traveler).who, Realm::nameOf(there.region));
             m_hud.say(text, 5.0f);
         }
     if (const int traveler = m_game.newTraveler(); traveler >= 0)
@@ -1144,6 +1192,17 @@ void JourneyPlay::rideCamera(float seconds, const RailRoute::Place &middle)
                 back = (std::max)(4.0f, d - 2.5f);
                 break;
             }
+    // Close quarters and submerged tracks favour the front seat.
+    // Wait for open space to persist before pulling back past a tunnel mouth.
+    if (m_autoRide && m_autoView)
+    {
+        const bool tight =
+            back < kBehind * 0.7f || middle.at.y < 0 || m_game.fork() >= 0 ||
+            (m_game.railsEnd() >= 0 && m_game.route().length() - m_game.distance() < 100.f);
+        m_openFor = tight ? 0.f : m_openFor + seconds;
+        if (tight || m_openFor >= 2.5f)
+            m_inside = tight;
+    }
     m_back += (back - m_back) * eased(seconds, back < m_back ? 14.0f : 2.0f);
     m_eye = Pnt3f(over.x - to.x * m_back, over.y - to.y * m_back, over.z - to.z * m_back);
     // At the foot of a hill the rails behind come down through there: over
@@ -1174,10 +1233,16 @@ void JourneyPlay::rideCamera(float seconds, const RailRoute::Place &middle)
     if (tilt > 0.0f)
         m_forward = along(m_heading + turn, asinf(m_forward.y) + tilt);
     // From the train's front: over the engine, tipping with the rails.
-    m_seat += ((m_inside ? 1.0f : 0.0f) - m_seat) * eased(seconds, 7.0f);
+    const bool cinematic = m_autoRide && m_autoView;
+    const float previousSeat = m_seat;
+    m_seat += ((m_inside ? 1.0f : 0.0f) - m_seat) * eased(seconds, cinematic ? 3.f : 7.f);
     if (m_inside ? m_seat < 0.999f : m_seat > 0.001f)
-        m_seat += (m_inside ? 1.0f : -1.0f) *
-                  (std::min)(seconds, fabsf((m_inside ? 1.0f : 0.0f) - m_seat));
+        m_seat += (m_inside ? 1.0f : -1.0f) * (std::min)(cinematic ? seconds * 0.18f : seconds,
+                                                         fabsf((m_inside ? 1.0f : 0.0f) - m_seat));
+    // Move the neutral pitch with the seat, preserving the player's mouse offset.
+    if (cinematic)
+        m_pitch =
+            (std::clamp)(m_pitch + (m_seat - previousSeat) * (kCabPitch - kLookDown), -1.2f, 0.5f);
     if (m_seat > 0.001f)
     {
         float behind = kSeat, eyes = kEyes;
@@ -1540,13 +1605,12 @@ void JourneyPlay::stepOff()
     }
     Pnt3f feet;
     bool room = false;
-    // beside one of its cars, else before or behind it
+    // Require a spot beside the track. A route sample past the end can clamp to the engine.
     for (float back : {6.0f, 14.0f, 22.0f, 30.0f, -7.0f, 42.0f})
     {
         const RailRoute::Place place = m_game.route().place(m_game.distance() - back);
-        const bool past = back < 0.0f || back > JourneyGame::kTrain;
         if (standBeside(place.at, place.forward, feet) &&
-            (past || hypotf(feet.x - place.at.x, feet.z - place.at.z) > 3.0f))
+            hypotf(feet.x - place.at.x, feet.z - place.at.z) > 3.0f)
         {
             room = true;
             break;
@@ -1896,6 +1960,7 @@ bool JourneyPlay::key(const InputEvent &e)
         sendDrone();
         return true;
     case 'r':
+        m_autoRide = false;
         if (m_game.turnRound())
         {
             JourneySound::ring(JourneySound::Bell::Points);
@@ -1903,6 +1968,13 @@ bool JourneyPlay::key(const InputEvent &e)
         }
         return true;
     case Key::Home:
+        if (m_autoRide && !m_autoView)
+        {
+            m_autoView = true;
+            m_dome = false;
+            m_openFor = 0.0f;
+            m_hud.say("Auto camera on", 1.5f);
+        }
         sitBack();
         return true;
     default:
@@ -1976,6 +2048,32 @@ bool JourneyPlay::step(int key)
 bool JourneyPlay::drive(int key)
 {
     using Bell = JourneySound::Bell;
+    if (key == 'p')
+    {
+        if (m_autoRide)
+        {
+            m_autoRide = false;
+            m_hud.say("Manual control   [W/S] Speed   [X] Brake");
+        }
+        else if (m_game.meeting() || !m_game.autoRide())
+        {
+            m_hud.say(m_game.standing() && m_game.railsEnd() >= 0
+                          ? "No track ahead.  [Tab] Build   [R] Turn around"
+                          : "Wait until the train is ready to move forward");
+        }
+        else
+        {
+            m_autoRide = m_autoView = true;
+            m_dome = false;
+            m_openFor = 0.0f;
+            sitBack();
+            m_hud.say("Auto Ride on", 1.5f);
+        }
+        return true;
+    }
+    if (key == 'w' || key == 's' || key == 'x' || key == 'c' || key == Key::Up ||
+        key == Key::Down || key == Key::ShiftL || key == Key::ShiftR)
+        m_autoRide = false;
     const int before = m_game.lever();
     const bool coasted = m_game.coasts();
     switch (key)

@@ -345,6 +345,26 @@ void JourneyGame::wakeMap()
         m_map.paint(0.0f, 0.0f, 3.0f * JourneyWake::kSpan, 1.0f);
 }
 
+bool JourneyGame::autoRide()
+{
+    if (!manned() || m_slipping || m_turning || m_speed < 0 || m_drive < 0)
+        return false;
+    if (meeting())
+        return true; // let the normal reunion and departure finish
+    const float remaining = m_route.length() - distance();
+    if (railsEnd() >= 0 && remaining <= 1.1f && standing())
+        return false;
+    if (m_drive == 0 || m_coasts)
+        go();
+    m_rushes = false;
+    // Fixed look-ahead distances avoid hunting between notches as speed changes.
+    const float junction = fork();
+    const bool approach =
+        (junction >= 0 && junction < 115.f) || (railsEnd() >= 0 && remaining < 140.f);
+    m_notch = approach ? Slow : Cruise;
+    return true;
+}
+
 void JourneyGame::go()
 {
     if (!manned())
@@ -420,6 +440,7 @@ void JourneyGame::slower()
 
 void JourneyGame::brake()
 {
+    m_goOn = false; // (nor on by itself, once they sit)
     if (meeting() || m_slipping)
         return;
     m_drive = 0;
