@@ -106,6 +106,9 @@ class TrainView final : public SceneView
     void vulkanWorld(VulkanShot &shot);
     void vulkanCamera(VulkanShot &shot);
 
+    // a stone into the sea where the line of sight through this pixel meets it
+    void dropStone(int mouseX, int mouseY);
+
     // Mouse and keyboard input the interface did not take, as InputEvent
     // (GlfwInput.H). Returns 1 when the view used the event.
     int handleInput(const InputEvent &e);
@@ -208,8 +211,6 @@ class TrainView final : public SceneView
     void stirWater(const LightingFrame &frame);
     // V cycles the waves, B drops a stone; true when the key was one of them
     bool waterKey(const InputEvent &e);
-    // a stone into the sea where the line of sight through this pixel meets it
-    void dropStone(int mouseX, int mouseY);
 
     // the island everything stands on (the scenery, or the level editor
     // island), the trestles under the track and the sea floor around it

@@ -5,6 +5,7 @@
 // list the caller draws gets the wheel.
 #include "Expect.h"
 #include "Ui/Gui.h"
+#include "Ui/HanFont.h"
 #include "Ui/PixelFont.h"
 #include "Ui/UiAtlas.h"
 
@@ -58,13 +59,60 @@ int main()
     // Atlas: glyphs are white in their cells, skins do not overlap the font.
     const std::vector<unsigned char> atlas = UiAtlas::build();
     expect(atlas.size() == static_cast<size_t>(UiAtlas::kSize) * UiAtlas::kSize * 4,
-           "the atlas is 256 x 256 RGBA");
+           "the atlas is kSize x kSize RGBA");
     int cx = 0, cy = 0;
     UiAtlas::fontCell('A', cx, cy);
     const unsigned char *a = &atlas[(static_cast<size_t>(cy + 3) * UiAtlas::kSize + cx) * 4];
     expect(a[0] == 255 && a[3] == 255, "A's crossbar is lit white in the atlas");
     UiAtlas::fontCell('~', cx, cy);
     expect(cy + PixelFont::kCell <= UiAtlas::skin(UiAtlas::BUTTON).y, "skins sit below the font");
+
+    // The font with Chinese: UTF-8 in, every glyph in the atlas in a cell of its own, and lines
+    // broken between characters but not before a full stop.
+    size_t at = 0;
+    const std::string mixed = u8"水a";
+    expect(HanFont::next(mixed, at) == U'水' && at == 3 && HanFont::next(mixed, at) == U'a' &&
+               at == mixed.size(),
+           "UTF-8 text is read a character at a time");
+    at = 0;
+    expect(HanFont::next("\xE6\xB0", at) == 0xFFFD && at > 0, "half a character is none");
+    expect(HanFont::has(U'軌') && HanFont::has(U'∂') && HanFont::has(U'A') &&
+               !HanFont::has(0x1F600),
+           "the font has Chinese, signs and ASCII, no emoji");
+    expect(HanFont::textWidth(u8"水面") == 2 * HanFont::glyph(U'水').advance,
+           "Chinese is as wide as its characters");
+    std::vector<bool> used(static_cast<size_t>(UiAtlas::kSize) * UiAtlas::kSize);
+    bool apart = true, drawn = true;
+    for (int cell = 0; cell < HanFont::cells(); ++cell)
+    {
+        const HanFont::Glyph glyph = HanFont::glyphOfCell(cell);
+        int x0 = 0, y0 = 0;
+        UiAtlas::hanCell(cell, x0, y0);
+        apart = apart && x0 >= 0 && y0 >= 0 && x0 + HanFont::kColumns <= UiAtlas::kSize &&
+                y0 + glyph.rows <= UiAtlas::kSize &&
+                (x0 >= 256 || y0 >= UiAtlas::kDirtY + UiAtlas::kDirtSize); // clear of the skins
+        for (int y = 0; apart && y < glyph.rows; ++y)
+            for (int x = 0; x < HanFont::kColumns; ++x)
+            {
+                const size_t texel =
+                    static_cast<size_t>(y0 + y) * UiAtlas::kSize + static_cast<size_t>(x0 + x);
+                apart = apart && !used[texel];
+                used[texel] = true;
+                drawn = drawn && (atlas[texel * 4 + 3] != 0) == ((glyph.bits[y] >> x & 1) != 0);
+            }
+    }
+    expect(apart, "every glyph has a place of its own in the atlas");
+    expect(drawn, "and is drawn there");
+    const std::vector<std::string> lines = HanFont::wrap(u8"軌道軌道。\nab cd", 48);
+    expect(lines.size() == 3 && lines[0] == u8"軌道軌" && lines[1] == u8"道。" &&
+               lines[2] == "ab cd",
+           "a full stop does not begin a line, and a line break ends one");
+    Gui page;
+    page.beginFrame(640, 480, 2);
+    page.hanText(10.0f, 20.0f, u8"水", 1);
+    expect(page.quads().size() == 2 && page.quads()[1].x1 <= 20.0f + HanFont::kColumns &&
+               page.quads()[1].y0 >= 40.0f,
+           "a character is its shadow and itself, a window pixel to a font pixel when asked");
 
     // GUI scale like the game's Auto: the largest that leaves 320 x 240 units.
     expect(Gui::autoScale(640, 480) == 2 && Gui::autoScale(1920, 1080) == 4 &&

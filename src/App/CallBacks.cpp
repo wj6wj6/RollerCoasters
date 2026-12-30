@@ -135,13 +135,8 @@ bool saveTrack(TrainWindow *tw, const std::string &path, std::string &error)
 void grandTourCB(TrainWindow *tw)
 //===========================================================================
 {
-    const std::vector<float> xyz = OceanWorld::demoTrack();
     tw->recordHistory();
-    tw->m_Track.points.clear();
-    for (size_t i = 0; i + 2 < xyz.size(); i += 3)
-        tw->m_Track.points.push_back(ControlPoint(Pnt3f(xyz[i], xyz[i + 1], xyz[i + 2])));
-    tw->m_Track.trainU = static_cast<float>(OceanWorld::landStart()) - 1.3f;
-    tw->trainView->editor.selectedCube = -1;
+    layGrandTour(tw);
     tw->settings.water = true;
     tw->settings.scenery = true;
     tw->settings.edit = false;
@@ -151,6 +146,18 @@ void grandTourCB(TrainWindow *tw)
     // the World camera frames the whole scenery island when switched to
     tw->trainView->cameras.resetArcball();
     tw->setCamera(CameraView::Train);
+}
+
+void layGrandTour(TrainWindow *tw)
+{
+    const std::vector<float> xyz = OceanWorld::demoTrack();
+    tw->m_Track.points.clear();
+    for (size_t i = 0; i + 2 < xyz.size(); i += 3)
+        tw->m_Track.points.push_back(ControlPoint(Pnt3f(xyz[i], xyz[i + 1], xyz[i + 2])));
+    tw->m_Track.sidings.clear();
+    tw->m_Track.open = false;
+    tw->m_Track.trainU = static_cast<float>(OceanWorld::landStart()) - 1.3f;
+    tw->trainView->editor.selectedCube = -1;
 }
 
 //***************************************************************************

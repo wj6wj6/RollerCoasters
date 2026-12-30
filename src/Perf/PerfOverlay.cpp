@@ -86,13 +86,12 @@ std::string fit(std::string text, int width)
     return text + "..";
 }
 
-void drawTable(ui::Gui &gui, const PerfStats::Summary &s, bool gpuTimer)
+// ... from this line down, its right side here
+void drawTable(ui::Gui &gui, const PerfStats::Summary &s, bool gpuTimer, int right, int y)
 {
-    const int right = gui.width() - 2;
     const int nameW = kNameW, numW = kNumW, barW = kBarW;
     const int width = kTableW;
     const int x = right - width;
-    int y = 2;
     const double frame = std::max(0.001, s.avgCost);
 
     gui.fill({x, y - 1, width + 1, kLine}, kStrip);
@@ -342,6 +341,20 @@ void PerfOverlay::draw(ui::Gui &gui, const PerfStats &stats, const PerfInfo &inf
             c = costColor(s.avgCost);
         line(gui, 2, y, fit(lines[i], leftW), c, false);
     }
-    drawTable(gui, s, info.gpuTimer);
+    drawTable(gui, s, info.gpuTimer, gui.width() - 2, 2);
     drawGraph(gui, stats);
+}
+
+void PerfOverlay::drawBrief(ui::Gui &gui, const PerfStats &stats, const PerfInfo &info, double now)
+{
+    PerfStats::Summary s = stats.summary(now, 1.0);
+    if (s.frames == 0)
+        s = stats.summary(now);
+    static_assert(kBriefW == kTableW + 4, "as wide as the table");
+    // (after the version: how fast, what it costs, on which side)
+    const std::vector<std::string> lines = leftLines(s, info, gui.pixelWidth(), gui.pixelHeight());
+    int y = 2;
+    for (size_t i = 1; i < lines.size() && !lines[i].empty() && i <= 5; ++i, y += kLine)
+        line(gui, 2, y, fit(lines[i], kBriefW - 6), ui::kWhite, false);
+    drawTable(gui, s, info.gpuTimer, kBriefW, y + 3);
 }

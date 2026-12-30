@@ -144,6 +144,11 @@ class Gui
     void text(int x, int y, const std::string &s, Color c = kWhite, Align align = Align::Left,
               bool shadow = true);
 
+    // UTF-8 text in the font with Chinese (HanFont), its top left at (x, y)
+    // units; a font pixel is `dot` window pixels, so it can be finer than the
+    // widgets': a page of text needs more room than a button.
+    void hanText(float x, float y, const std::string &utf8, int dot, Color c = kWhite);
+
     // Step 10h: the whole window in the island's dirt, darkened, in tiles
     // of 64 pixels: what a block game shows behind its title and its
     // loading screen. Laid out first, under everything; with both

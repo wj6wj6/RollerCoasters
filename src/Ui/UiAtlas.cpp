@@ -11,6 +11,7 @@
 
 #include "UiAtlas.h"
 #include "PixelFont.h"
+#include "HanFont.h"
 
 #include "../World/LandTextures.h"
 #include "../World/PixelArt.h"
@@ -316,6 +317,24 @@ const ui::UiAtlas::Skin &ui::UiAtlas::skin(SkinId id)
     return kSkins[id];
 }
 
+void ui::UiAtlas::hanCell(int cell, int &x, int &y)
+{
+    constexpr int kLeft = 256;                 // right of the font, skins and icons
+    constexpr int kBelow = kDirtY + kDirtSize; // the last of what was there before
+    constexpr int kWide = HanFont::kColumns, kTall = HanFont::kRows - 2; // a Chinese cell
+    const int latin = HanFont::latinCells();
+    if (cell < latin)
+    {
+        constexpr int kAcross = (kSize - kLeft) / kWide;
+        x = kLeft + (cell % kAcross) * kWide;
+        y = (cell / kAcross) * HanFont::kRows;
+        return;
+    }
+    constexpr int kAcross = kSize / kWide;
+    x = ((cell - latin) % kAcross) * kWide;
+    y = kBelow + ((cell - latin) / kAcross) * kTall;
+}
+
 std::vector<unsigned char> ui::UiAtlas::build()
 {
     std::vector<unsigned char> image(static_cast<size_t>(kSize) * kSize * 4, 0);
@@ -381,6 +400,18 @@ std::vector<unsigned char> ui::UiAtlas::build()
                 if (colourOf(kIcons[id][y][x], c))
                     put(image, ix + x, iy + y, c);
             }
+    }
+
+    // HanFont, white too
+    for (int cell = 0; cell < HanFont::cells(); ++cell)
+    {
+        const HanFont::Glyph glyph = HanFont::glyphOfCell(cell);
+        int left = 0, top = 0;
+        hanCell(cell, left, top);
+        for (int y = 0; y < glyph.rows; ++y)
+            for (int x = 0; x < HanFont::kColumns; ++x)
+                if ((glyph.bits[y] >> x) & 1u)
+                    put(image, left + x, top + y, {255, 255, 255, 255});
     }
 
     // The dirt as the island's blocks have it (only if it has the size

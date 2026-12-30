@@ -85,6 +85,13 @@ class SceneCameras
     {
         m_held = false;
     }
+    // Something covers this share of the window on its right (0 none): what a
+    // camera looks at stands in the middle of the rest, as a shifted lens
+    // does it, so nothing is seen from another side. Not the Top view.
+    void coverRight(float share)
+    {
+        m_covered = share;
+    }
     // The frame is drawn with these: remembered as the last camera.
     void frameDrawn(const double view[16], const double projection[16]);
     // The camera the last frame was drawn with; null before the first one.
@@ -155,7 +162,8 @@ class SceneCameras
     Pnt3f m_chaseFront;
     bool m_chaseFrontKnown = false;
 
-    bool m_held = false; // hold()
+    float m_covered = 0.0f; // coverRight()
+    bool m_held = false;    // hold()
     Pnt3f m_heldEye, m_heldForward;
     float m_heldFov = 70.0f;
 

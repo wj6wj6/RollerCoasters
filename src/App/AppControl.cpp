@@ -12,6 +12,7 @@
 #include "TrainModel.h"
 #include "TourShow.h"
 #include "Utilities/Utf8File.H"
+#include "ShowcasePages.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -211,6 +212,28 @@ bool readTour(const char *text, bool elapsed, Options &options)
            readNumber(text, 0.f, elapsed ? 3600.f : TourShow::duration, options.tourAt);
 }
 
+// "12" or "12:2": a page of the Tech Showcase and one of its choices
+bool readShowcase(const char *text, Options &options)
+{
+    const std::vector<ShowcasePages::Page> &pages = ShowcasePages::all();
+    char *end = nullptr;
+    const long page = std::strtol(text, &end, 10);
+    if (end == text || page < 0 || page > static_cast<long>(pages.size()))
+        return false;
+    long choice = 0;
+    if (*end == ':' && page > 0)
+    {
+        const char *rest = end + 1;
+        choice = std::strtol(rest, &end, 10);
+        const auto choices = static_cast<long>(pages[static_cast<size_t>(page - 1)].choices.size());
+        if (end == rest || choice < 1 || choice > choices)
+            return false;
+    }
+    options.showcasePage = static_cast<int>(page);
+    options.showcaseChoice = static_cast<int>(choice);
+    return *end == '\0';
+}
+
 bool readFrames(const char *text, int &value)
 {
     float frames = 0;
@@ -249,6 +272,7 @@ const ValueOption kValueOptions[] = {
     {"--camera", [](const char *v, Options &o) { return readCamera(v, o.camera); }},
     {"--fly", [](const char *v, Options &o) { return o.flyPose = readFly(v, o.fly); }},
     {"--menu", [](const char *v, Options &o) { return readMenu(v, o.menu); }},
+    {"--showcase", readShowcase},
     {"--renderer", readRenderer},
     // World
     {"--scenery", [](const char *v, Options &o) { return readSwitch(v, o.scenery); }},
@@ -334,6 +358,14 @@ bool checkTogether(Options &options, std::string &error)
                                 options.trainU >= 0 || options.time >= 0))
     {
         error = "tour preview uses the Grand Tour clock and track";
+        return false;
+    }
+    if (options.showcasePage >= 0 && // (--fly looks at its page from elsewhere)
+        ((options.camera != Camera::Keep && !options.flyPose) || options.menu != Menu::None ||
+         !options.track.empty() || options.tourAt >= 0 || options.journeyAt >= 0 ||
+         options.trainU >= 0 || options.time >= 0))
+    {
+        error = "--showcase has its own track, train, camera and hour";
         return false;
     }
     if (options.journeyAt >= 0 &&
@@ -444,6 +476,7 @@ const char *usage()
         "                      [--menu pause|ride|camera|track|video|world|controls\n"
         "                              |materials|video-light|video-water\n"
         "                              |video-scaling|video-rays]\n"
+        "                      [--showcase <page, 0 the contents>[:<choice>]]\n"
         "                      [--time <0-24>] [--u <train position>] [--tour-at <0-124> | "
         "--tour-elapsed <seconds> "
         "[--director]]\n"

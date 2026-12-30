@@ -311,6 +311,11 @@ $Scenarios = @(
     @{ Name = 'dlss-dlaa'; Args = @('--renderer', 'vulkan', '--dlss', 'dlaa', '--graphics', 'high', '--frames', '32', '--camera', 'chase', '--u', '44'); Expect = 0; Shot = $true }
     @{ Name = 'dlss-invalid'; Args = @('--dlss', 'turbo'); Expect = 2; Shot = $true }
     @{ Name = 'light-render-scale-50'; Args = @('--render-scale', '50', '--camera', 'world'); Expect = 0; Shot = $true }
+    @{ Name = 'showcase-contents'; Args = @('--showcase', '0'); Expect = 0; Shot = $true }
+    @{ Name = 'showcase-splines'; Args = @('--showcase', '1:1'); Expect = 0; Shot = $true }
+    @{ Name = 'showcase-waves-vulkan'; Args = @('--showcase', '9', '--renderer', 'vulkan', '--frames', '40'); Expect = 0; Shot = $true }
+    @{ Name = 'showcase-rays-vulkan'; Args = @('--showcase', '18', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'showcase-invalid'; Args = @('--showcase', '99'); Expect = 2; Shot = $true }
     @{ Name = 'demo-pause'; Args = @('--menu', 'pause', '--camera', 'chase'); Expect = 0; Shot = $true }
     @{ Name = 'light-video-settings'; Args = @('--menu', 'video'); Expect = 0; Shot = $true }
     @{ Name = 'light-video-small'; Args = @('--menu', 'video', '--size', '480x240'); Expect = 0; Shot = $true }

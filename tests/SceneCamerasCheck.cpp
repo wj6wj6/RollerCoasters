@@ -73,6 +73,23 @@ void checkFlyTakesOver()
     const CameraMatrices wide = view.drawFrame();
     expect(std::fabs(wide.projection[5] - 1.0f / std::tan(50.0f * 3.14159265f / 180.0f)) < 1.0e-3f,
            "the FOV slider reaches the Fly camera");
+
+    // a panel over the right two fifths: what was in the middle of the window is in the middle
+    // of the rest, a tenth to the left for each fifth, as high and as large as before
+    view.cameras.setFieldOfView(70.0f);
+    const Seen now = seenFrom(view.drawFrame());
+    const float ahead[3] = {now.eye.x + now.forward.x * 40.0f, now.eye.y + now.forward.y * 40.0f,
+                            now.eye.z + now.forward.z * 40.0f};
+    float beforeX = 0.0f, beforeY = 0.0f, afterX = 0.0f, afterY = 0.0f;
+    TransformGizmo::project(*view.cameras.lastCamera(), ahead, beforeX, beforeY);
+    view.cameras.coverRight(0.4f);
+    const Seen covered = seenFrom(view.drawFrame());
+    TransformGizmo::project(*view.cameras.lastCamera(), ahead, afterX, afterY);
+    const auto width = static_cast<float>(view.viewWidth());
+    expect(std::fabs(beforeX - width * 0.5f) < 1.0f && std::fabs(afterX - width * 0.3f) < 1.0f &&
+               std::fabs(afterY - beforeY) < 0.5f && apart(now.eye, covered.eye) < 1.0e-4f,
+           "covered on the right, the view moves over without being seen from elsewhere");
+    view.cameras.coverRight(0.0f);
 }
 
 void checkRide()
