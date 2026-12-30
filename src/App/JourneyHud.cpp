@@ -1304,8 +1304,8 @@ void JourneyHud::layOutMap(ui::Gui &gui, const View &v) const
             from = column;
         }
     }
-    const auto across = [&](float v, float middle) {
-        return static_cast<int>(((v - middle) / JourneyWake::kSpan + 0.5f) *
+    const auto across = [&](float coordinate, float middle) {
+        return static_cast<int>(((coordinate - middle) / JourneyWake::kSpan + 0.5f) *
                                 static_cast<float>(side));
     };
     const auto at = [&](const Pnt3f &p, int &x, int &y) {
