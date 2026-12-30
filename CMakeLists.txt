@@ -370,7 +370,7 @@ if(ngx_dir)
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${ngx_dll}" "$<TARGET_FILE_DIR:RollerCoasters>"
         VERBATIM)
     install(FILES "${ngx_dll}" DESTINATION .)
-    install(FILES "${ngx_dir}/LICENSE.txt" DESTINATION . RENAME NVIDIA-RTX-LICENSE.txt)
+    install(FILES "${ngx_dir}/LICENSE.txt" DESTINATION licenses RENAME NVIDIA-RTX-LICENSE.txt)
 
     # Optional, dynamically loaded only on request. Ship signed production plugins only.
     set(ROLLERCOASTERS_SL_DIR "${PROJECT_SOURCE_DIR}/out/sl" CACHE PATH "Streamline SDK 2.14.16")
@@ -399,16 +399,21 @@ if(ngx_dir)
         add_custom_command(TARGET RollerCoasters POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${sl_files} "$<TARGET_FILE_DIR:RollerCoasters>"
             VERBATIM)
+        set(sl_licenses ${sl_files})
+        list(FILTER sl_licenses INCLUDE REGEX "license")
+        list(REMOVE_ITEM sl_files ${sl_licenses})
         install(FILES ${sl_files} DESTINATION .)
-        install(FILES "${sl_dir}/license.txt" DESTINATION . RENAME Streamline-license.txt)
-        install(FILES "${sl_dir}/3rd-party-licenses.md" DESTINATION . RENAME Streamline-third-party.md)
+        install(FILES ${sl_licenses} DESTINATION licenses)
+        install(FILES "${sl_dir}/license.txt" DESTINATION licenses RENAME Streamline-license.txt)
+        install(FILES "${sl_dir}/3rd-party-licenses.md" DESTINATION licenses RENAME Streamline-third-party.md)
     endif()
 endif()
 
+# What a player gets: the program, what it reads and one page of help. The
+# project's documents stay in the repository.
 install(TARGETS RollerCoasters RUNTIME DESTINATION .)
-install(FILES README.md CONTRIBUTING.md AGENTS.md DESTINATION .)
-install(DIRECTORY docs/ DESTINATION docs)
+install(FILES docs/player-guide.txt DESTINATION . RENAME 使用說明.txt)
 install(DIRECTORY DESTINATION TrackFiles)
 # where the user puts texture packs (TexturePack.h); none is shipped
 install(DIRECTORY DESTINATION texturepacks)
-install(DIRECTORY assets/ DESTINATION assets)
+install(DIRECTORY assets/ DESTINATION assets PATTERN "*.md" EXCLUDE)
