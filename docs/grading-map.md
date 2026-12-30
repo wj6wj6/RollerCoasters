@@ -130,7 +130,7 @@
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| 遊戲目標：沿著舊時代的鐵路與自己鋪的軌道探索七個區域，點亮七盞大燈、找到 38 個地方、接人上車（點亮群島，只有 Vulkan） | ✅ | 標題畫面 `Light the Archipelago`；`smoke -Only journey`；`JourneyGame.*`、`RailNetwork.*`、`RailRoute.*`、`Archipelago.*` |
+| 遊戲目標：沿著舊時代的鐵路與自己鋪的軌道探索七個區域，叫醒六個小鎮、找到 38 個地方，最後在雲上看極光（點亮群島，只有 Vulkan） | ✅ | 標題畫面 `Light the Archipelago`；`smoke -Only journey`；`JourneyGame.*`、`RailNetwork.*`、`RailRoute.*`、`Archipelago.*` |
 
 ## 評分表填寫建議
 

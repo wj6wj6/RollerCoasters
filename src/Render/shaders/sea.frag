@@ -27,6 +27,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     int uIsland;
     mat4 uProj;
     mat4 uInvProj;
+    vec4 uTunnel[66];
     float uNight;
     vec3 uGuidePos;
     vec3 uGuideColor;
@@ -1118,6 +1119,36 @@ mat4 rayViewToWorld()
 #define traceReflection traceReflectionRays
 #endif
 
+bool inTunnel(vec3 p)
+{
+    vec4 bounds = uTunnel[0];
+    if (bounds.x == 0.0)
+        return false;
+    vec4 first = uTunnel[2];
+    float index = (p.x + p.z - first.x - first.z) * bounds.x;
+    if (index < -1.0 || index > 64.0)
+        return false;
+    int i = int(clamp(index, 0.0, 62.0)) + 2;
+    vec4 a = uTunnel[i], axis = uTunnel[i + 1] - a;
+    float t = dot(p.xz - a.xz, axis.xz) / dot(axis.xz, axis.xz);
+    vec4 rail = a + axis * t;
+    if (rail.w < bounds.z || rail.w > bounds.w)
+        return false;
+    vec2 offset = p.xz - rail.xz;
+    float side2 = dot(offset, offset);
+    vec4 shape = uTunnel[1];
+    float up = p.y - rail.y;
+    if (up < -4.5)
+        return false;
+    float h = up - shape.x;
+    if (side2 + h * h <= shape.y * shape.y)
+        return true;
+    // Half cylinder over the station platforms.
+    h = up + 2.5;
+    return abs(p.x - bounds.y) <= shape.z + 1.25 &&
+           side2 + h * h <= (shape.w + 2.5) * (shape.w + 2.5);
+}
+
 
 // The sky as an environment map (a sky box): the sky's gradient and the
 // sun's glow above the horizon, below it the box's dim floor (the sky's deep
@@ -1345,6 +1376,8 @@ vec3 diveEdge(vec3 col, vec2 suv, float viewDepth)
 void glMain()
 {
     vec3 P = vWorld;
+    if ((kOpenSea ? 0 : uIsland) == 0 && inTunnel(P))
+        discard;
     vec3 toCam = uCamPos - P;
     float dist = length(toCam);
     vec3 V = toCam / dist;

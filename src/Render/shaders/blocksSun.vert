@@ -56,7 +56,7 @@ layout(location = 6) out vec3 plantWind;
 // BlockMesh), pushed by VulkanTerrain after the shadow pass's matrix
 layout(push_constant) uniform Draw
 {
-    layout(offset = 64) vec4 tag; // .x
+    layout(offset = 64) vec4 tag; // .x: the material; .y: crossFade.glsl's pattern, or 0
     layout(offset = 80) float regionGlow[7];
     float windowEmission;
 } draw;
@@ -150,5 +150,9 @@ void main()
         colour.rgb *= mix(vec3(1.0), vec3(1.0, 0.77, 0.44), pane * gain);
         extra.y *= gain;
     }
+    // (the pattern with it, as sun.frag takes it apart: the material in
+    // quarters from 16 on, which no material reaches, the share after the point)
     material = draw.tag.x;
+    if (draw.tag.y != 0.0)
+        material = sign(draw.tag.y) * (15.0 + round(draw.tag.x * 4.0) + abs(draw.tag.y));
 }

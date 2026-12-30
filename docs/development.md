@@ -62,7 +62,7 @@ MSVC 發布目錄是 `out/package/<Config>/`，Clang 是 `out/package/clang/<Con
 | 正式元件整合與 smoke tests | `-Stage test -Config Debug`（先 build） |
 | 安裝與版本驗證 | `-Stage package -Config Debug`（先 build） |
 | 快速檢查 | `-Stage quick`（格式、repository 政策與腳本語法） |
-| Vulkan shader 轉 SPIR-V | `-Stage shaders`：把 `src/Render/shaders/*.vert`、`*.frag`（與它們 `#include` 的 `.glsl`）編進 `src/Render/shaders/SpirV.h`（需要 `glslc` 或 `glslangValidator`；建置本身不需要）。改了 shader 沒重產，`-Stage quick` 會失敗 |
+| Vulkan shader 轉 SPIR-V | `-Stage shaders`：把 `src/Render/shaders/*.vert`、`*.frag`（與它們 `#include` 的 `.glsl`）編進 `src/Render/shaders/SpirV.h`（需要 `glslc` 或 `glslangValidator`；建置本身不需要）。目前的 `SpirV.h` 用 glslang 15.3.0 的 `glslangValidator` 產生；16 之後的版本會輸出 renderer 沒有啟用的 `DemoteToHelperInvocation`，不要混用。改了 shader 沒重產，`-Stage quick` 會失敗 |
 
 `check.ps1` 預設只用一個建置程序，避免筆電卡住；`-Jobs N` 改為 N 個，`-Jobs 0` 用上所有處理器（CI 使用）。
 
@@ -115,8 +115,8 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
 - `GestureMotionCheck`：正式 `platform::` event loop／timer（`PlatformLoop.cpp`）與 `ArcBallCam`，以 `InputEvent` 送入事件，涵蓋手勢平滑度、總旋轉量、重設、水平線、縮放、俯仰限制、觸控板細小位移立即套用、空白處拖曳旋轉、旋轉與縮放同時作用及拖曳中縮放。
 - `CameraMatrixCheck`：相機矩陣（`src/Render/Common/MatrixMath.h`，Vulkan 搬遷步驟 1）以「點落在哪裡」檢查而不是比對公式：perspective 的近、遠平面是深度 -1、1，視野上下緣是 y ±1、寬是高的 aspect 倍、w 是前方距離；lookAt 把眼睛放到原點、看的點放到正前方（-z）、上仍是上、斜的 up 會被扶正、三軸互相垂直且長度 1；ortho 的盒子角落是 -1..1、遠近不縮放、遠平面在相機後方時深度反過來（Top 視角）；rotationX、translation 與 glRotatef、glTranslatef 相同，`multiply(a, b)` 先做 b；Vulkan 形式 y 翻轉、深度 0..1。正式的 World（`ArcBallCam`）相機：環繞中心在正前方相機距離處、在畫面中央、view 只旋轉不縮放；Fly（`FlyCam`）相機：眼睛在原點、面向的方向在正前方、天空朝上、視野到畫面上緣。
 - `EraLayerCheck`：遠征的三個時代（`src/World/EraLayer.*`，不需視窗）：過去、荒廢與甦醒時七個區域的窗光、煙、機械與植被，平順過渡而且與幀長無關，隧道最暗時一次換完並只回報一次，五座舊橋各自斷與修，存讀。
-- `ExpeditionPlayCheck`：遠征玩起來的樣子（`src/App/ExpeditionCutscene.*`、`JourneyHud.*`、`JourneyGame.*`，不需視窗）：開場三幕的時間、隧道裡換軌道時全黑、鏡頭與列車沒有跳動、交給玩家時停在同一處，任何時候按住都跳到同一個結尾；四種順序的五次重逢、每人的聲部，十處回聲，90 秒終章與之後的自由遊玩；步行、游泳與滑翔找到東西，人與列車的位置存讀，沒有人的列車不會自己開走，沙盒；斷橋上的海燈不亮、不算數也不畫光暈；各模式的文字在 640×480 都不超出畫面。
-- `ExpeditionPuzzlesCheck`：遠征的收集與謎題（`src/Track/ExpeditionPuzzles.*`，不需視窗）：五位旅人 120 種順序結果相同，藍圖各級的規則與沙盒，潮汐閘門對照 `WaveGrid` 的真實水波、連續幾道才會開，懷錶與三處限時景色，天氣，57 張票券與它們的小加成，剪貼簿，存讀與亂寫的內容。
+- `ExpeditionPlayCheck`：遠征玩起來的樣子（`src/App/ExpeditionCutscene.*`、`JourneyHud.*`、`JourneyGame.*`，不需視窗）：開場三幕與每個鏡頭的時間、隧道裡換軌道時全黑、每個鏡頭之內鏡頭與列車沒有跳動、列車只剪一次、交給玩家時停在同一處，任何時候按住都跳到同一個結尾；四種順序的五次重逢（規則仍在，遊戲裡先收起來）、每人的聲部，十處回聲，終章與之後的自由遊玩；步行、游泳與滑翔找到東西，人與列車的位置存讀，沒有人的列車不會自己開走，沙盒；斷橋上的海燈不亮、不算數也不畫光暈；四張教學卡片的順序、淡入淡出與存檔；各模式的文字、卡片與黑邊在 640×480 都不超出畫面。
+- `ExpeditionPuzzlesCheck`：遠征的收集與謎題（`src/Track/ExpeditionPuzzles.*`，不需視窗）：五位旅人 120 種順序結果相同，藍圖各級的規則與沙盒，潮汐閘門對照 `WaveGrid` 的真實水波、連續幾道才會開，懷錶與三處限時景色，天氣，沒下雨時沒有雨聲、離停著的火車頭 15 單位以外聽不到爐火，57 張票券與它們的小加成，六樣找得到的東西各給什麼、只給一次，大鐘響過人影才出現、七分鐘後淡掉，剪貼簿，存讀、舊存檔與亂寫的內容。
 - `FlyCamCheck`：正式 `platform::` event loop／timer 與 `FlyCam`，以 `InputEvent` 送入事件，涵蓋由 World 視圖矩陣接續、視角差補償、WASD／空白鍵／Shift／QE 依實際時間移動與放開即停、Ctrl 加速、方向鍵轉向與俯仰限制、拖曳看、滑鼠看、滾輪調速、觸控板捲動／捏合／平移、速度按鍵與失去焦點時停止、地面（含 `setGround()` 降低與升高後不跳動）與場景範圍限制、視野設定與上下限，以及 `lookAt()` 走短邊平滑轉向且使用者轉頭時立即讓出。
 - `WaterFlowCheck`：水流規則（`src/World/WaterFlow.*`）：平地擴散 7 格、方向權重（999、落差在鄰格下方為 0、4 格內最短路徑）、只往最近落差流、超出 4 格時平均擴散、繞牆搜尋、落地後從水位 1 重新擴散、大海吸收。
 - `FrustumCheck`：分塊剔除用的視錐判斷（`src/Render/Common/Frustum.*`）：透視視角前方的盒子看得到，後方、遠平面外、側邊外的看不到，跨過邊界的仍算看得到；正交（陰影 pass）視角移動後跟著移動。
@@ -140,8 +140,11 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
 - `TourAudioCheck`：離線取樣相同時刻，比較左右聲道、起訖靜音、重播及跳轉結果，不需要音訊裝置。
 - `TourShowCheck`：以 60 Hz 取樣完整演出，確認路線只繞一次、視角有界、海底日照及結尾暮色，並確認各段有產生額外的 3D 物件。
 - `RailNetworkCheck`：點亮群島的軌道網與列車的路（`src/Track/RailNetwork.*`、`RailRoute.*`，不需視窗）：落點就在指的地方，坡度、彎度與離地高度，從四面八方接回既有軌道，切開中段成岔路、拆掉後接回去，復原與重做，存檔；五個以上錨點、兩個岔路與一個環；列車在隨機鋪成的網上開 32 公里，選岔路、調頭，位置與方向沒有跳動，也不會卡死。
-- `JourneyCheck`：點亮群島（`src/Track/Journey*`、`src/World/Realm*`、`Archipelago.*`，不需視窗）：舊鐵路全線相通、沒有縫、處處有東西撐著、沒有方塊擋住列車；自動玩家把它整條騎過、經過每個車站與區域、點亮旁邊的六盞大燈，半路存檔再讀回來一樣；自己鋪的軌道上有坡更快更亮，行進中調頭；從車站旁岔出去亂走不會走到鋪不下去；挖開的地完全復原；快速移動時地圖每一刻剛好被蓋一次。遠征：舊鐵路剩 55–60%，五個斷口都能用第一級藍圖修好，修完後列車接到五位旅人；沒有遠征欄位的舊存檔照樣讀回；換軌道時列車不跳；藍圖不夠時不能鋪；太陡會滑回前一個錨點；六層配樂的淡入淡出。
-- `PlayerControllerCheck`：點亮群島走路的人（`src/Edit/PlayerController.*`，不需視窗）：走與跑的速度、上一格、爬一格、擋牆與沿牆滑、跳的高度、跳車帶著速度、滑翔傘開收與下沉率、俯衝與減速、熱氣流上升、浮在水面、上岸、水波 callback、長短不一的影格結果相同。
+- `HandWorksCheck`：用手做的機關與自己掛的車（`src/Track/HandWorks.*`、`MachineShapes.*`、`src/World/WorkPlaces.*`，不需視窗）：做到一半放開會留著；列車從兩個方向都平順停在關著的地方前面，不能在另一邊上車或叫車，做完才過得去；三個調車場扳道岔、倒車掛上、開出去、留下與取回；自動玩家開很遠也不會多一節；存讀，舊存檔不會被切斷；盒子的數量與順序不變。
+- `HandReachCheck`：用真的 `PlayerController` 走、游、潛、爬、滑翔到每個機關、道岔與擋住車的東西（不需視窗），以及岩柱從哪一面都爬不上去；六樣找得到的東西只有潛水或滑翔拿得到，用走的都到不了，鐘繩走路就拉得到。
+- `JourneyCheck`：點亮群島（`src/Track/Journey*`、`src/World/Realm*`、`Archipelago.*`，不需視窗）：舊鐵路全線相通、沒有縫、處處有東西撐著、沒有方塊擋住列車；自動玩家把它整條騎過、經過每個車站與區域、點亮旁邊的六盞大燈，半路存檔再讀回來一樣；自己鋪的軌道上有坡更快更亮，行進中調頭；從車站旁岔出去亂走不會走到鋪不下去；挖開的地完全復原；快速移動時地圖每一刻剛好被蓋一次。遠征：舊鐵路剩 55–60%，五個斷口都能用第一級藍圖修好，修完後列車接到五位旅人；沒有遠征欄位的舊存檔照樣讀回；換軌道時列車不跳；沒有一個方塊碰到六節車的車身；開到軌道盡頭油門回到停，倒車時加油門先回到停，車廂數經過站名、小鎮與存檔都不變，接上軌道後停著的、滑行的、沒有人的與被叫來的列車都不自己開走（`checkWaits()`）；藍圖不夠時不能鋪；太陡會滑回前一個錨點；六層配樂的淡入淡出。
+- `JourneyTestModeCheck`：點亮群島的測試面板（`src/App/JourneyTestMode.*`，不需視窗）：每個按鈕有自己的名字，每種事件、車站、斷橋、天氣與車廂數都找得到；用滑鼠與方向鍵都按得到，翻頁、開關；最小的畫面放得下，文字不超出按鈕。
+- `PlayerControllerCheck`：點亮群島走路的人（`src/Edit/PlayerController.*`，不需視窗）：走與跑的速度、上一格、爬一格、擋牆與沿牆滑、跳的高度、跳車帶著速度、滑翔傘開收與下沉率、俯衝與減速、熱氣流上升、浮在水面、上岸、水波 callback、潛水（放開後深度不變、跟著視線往上下游、撞到海底與牆停住、深處不攪動海面、浮起後能上岸）、走在鐵軌與車廂上、被車推開、長短不一的影格結果相同。
 - `DroneBuilderCheck`：工程無人機（`src/Edit/DroneBuilder.*`，不需視窗）：訊號半徑與升級、人與連通錨點的圓、單獨的錨點沒有訊號、輪廓、邊緣平順減速、預覽的顏色、終點或中途超出訊號時不能鋪並指出在哪裡、復原與重做的全額退回、叫車與把列車放到軌道上，而且點亮的燈、找到的地方、蒸汽與復原紀錄都還在。
 - `TourStoryCheck`：Auto Ride 的故事（`src/Track/TourStory.*`）：光以 60 Hz 走完全程不跳動、不離開列車、在海裡不穿進岩石；五種顏色到了才有、熄滅時不發光、亮回來時全部都在、各自飛到同色火箭的發射點，光最後停在最後一顆星的中心；黑龍回來時頭朝前、離列車夠遠並跟在光後面；字幕一次一行、只用字型有的字元、最小的介面也放得下，最後一行留到停車；跳轉後畫面相同。
 - `TrackSubdivisionCheck`：鐵軌的自適應細分（`src/Track/TrackSampling.*`）：B-spline 與 Cardinal 在起始軌道、長直線加急彎的跑道形與點分布不均的爬坡上，每一段直線離曲線不超過誤差上限、轉角不超過上限（已切到最細的尖點除外），彎道的取樣密度遠高於直線、總點數遠少於固定取樣；取樣從 u = 0 依序到整圈終點、都在曲線上、累積長度與細分量測差 0.2% 以內；Linear 只取控制點與轉角兩側的點；`TrackMesh` 依開關用自適應或固定取樣，切換時重算。
@@ -199,6 +202,7 @@ Linux 另外開 `-Wshadow` 與 `-Wframe-larger-than=16384`，MinGW 語法檢查�
   第 3c 期：第一張再用 SSAO Off、Low、Ultra 與 Clouds Off、Fast 各畫兩幀，水下那張與雨中那張用 Particles Minimal：兩邊一樣（雨中那張和它的原圖一樣容許兩倍）、和 High／All／Fancy 不同；Vulkan 的 SSAO 趟數（Off 0、其他 4）、雲影圖烤了幾次（Off 0）、微粒與氣泡數、雨絲數都等於該級算的（`particleCount()` 各自取四分之一）。uniform block 的大小表也跟著改（天空與濕面多一個 `uCloudQuality`）。
   第 3d 期：第一張再用 Render Scale 50% 畫兩幀：場景與後製的圖都畫成一半大（Vulkan 的場景圖 320×240、倒影圖也照縮小後的寬算），色調映射拉滿 640×480 的視窗，兩邊一樣、和 100% 不同。第 4 期：池塘下雨那張關掉 Water，用 Water Reflections High 與 Medium 各畫兩幀，兩邊一樣；池塘前方的濕草地（畫面下三分之一）High 與 Medium 不同（High 追蹤畫面、Medium 只反射天空，兩邊都漏掉 `uSsrOn` 時這裡是 0）。
   從 Fly 最高處（600）看海面盡頭再三張：16:36 朝太陽（要有 god rays）、12:00 與 22:00 朝另一邊（22:00 月亮在左上）。兩邊一樣；左右各八分之一（朝太陽那張只看右邊）每列的平均亮度：白天的海要在地平線那幾列才開始，比天空暗 4 以上；其他列（天空接霧的水平線那列也算，夜裡則是每一列）與上一列差不到 2.5，不能有別的橫線，水平線上方 8 列合計變化不到 1.8（以前相機只看到 3000 單位遠，海在地平線下 12 度就沒了，中間補一條霧；god rays 又把 2300 單位外的海當成天空）。再一張是 12:00 同一個方向、往旁邊移 500 單位：地平線以上的天空要有五分之一以上的像素不同（以前雲只看視線方向，跟著相機走，兩張一模一樣）。
+  - 玻璃隧道（ADR 0045）：在 OpenGL 用實際的霧 uniform 和共用 GLSL 畫一個像素，檢查過去與荒廢時代的海面缺口、站廳、管內短視線、穿窗視線與管外潛水。Vulkan 畫面另跑 `control-app.ps1 smoke -Only dry`。
   - 不需要顯卡的部分：`src/Render/shaders/` 裡海的 shader 等於 `SeaGlsl::port()` 現在的輸出、`sun.frag`（與 `skyHorizon.glsl`、`materialOptics.glsl`）等於 `SunGlsl` 的（改了這些 GLSL 就帶 `--write-shaders` 重寫，再跑 `-Stage shaders`）、兩者的 OpenGL 原文過得了 `glslangValidator`。
 - `SeaCreaturesCheck`：材質包的魚、海龜、魷魚與海豚（`src/World/SeaCreatures.*`、`OceanWorld::lifePictures`），不需顯卡：圖的尺寸（魚 32×32、海龜 128×64、魷魚與發光魷魚 64×32、海豚 64×64 的整數倍）與檔名（海龜新舊兩個檔名）；`kCube` 每面朝外、從外面看逆時針、每面切在 box UV 展開圖的正確位置且大小相同不變形；每個模型的部位在父部位之後、看得到的面都在圖內（鰭的兩面至少一面）、中心在方塊之間、魚的鰭沒有厚度；鮭魚的尾巴跟著後半身擺、鱈魚的右鰭繞 z 轉 -45°；熱帶魚底圖與花紋（拉伸到同尺寸）各自染色。再寫一個合成材質包到隔離的暫存資料夾（測試自己畫的花紋）：讀到兩倍大的鱈魚、河豚、用新版檔名（`turtle/turtle`）的兩倍大海龜、魷魚、兩倍大的海豚（沒有發光魷魚的圖，它維持純色）與每個熱帶魚品種（各品種顏色不同），尺寸不對的鮭魚不採用、在 `seaLife()` 裡維持純色；一張圖都沒有時每個方塊與原本相同。
 - `ClassicParityCheck`：Vulkan 搬遷步驟 10h：Lighting 關的平坦島（`ClassicFrame.h`），一圈軌道與列車，OpenGL 照 `TrainView::drawFrame()` 的順序（Fly 的地平線、`setupFloor`、島、`setupObjects`、軌道與列車、水，再在 `setupShadows`／`unsetupShadows` 之間畫一次，視窗 8 位元 stencil），Vulkan 用 `VulkanScene`（視窗的深度與 stencil）；開陰影、關陰影、Fly 往地平線看三張，逐像素比，容許 1%（兩張不同廠牌的卡 2%）；陰影兩邊都要讓 1/100 以上的像素變暗且數量差 1/20 以內，地平線的綠兩邊都要 1/20 以上；ADR 0032 第 2 期起多第四張：Fly 加 `Water`，Classic 的半透明平面海（`ClassicFrame::kSeaColour`）與底下固定光源的海床（OpenGL `OceanWorld::draw()`、Vulkan `VulkanScene` 的海床；水草與珊瑚要切掉透明處，沒切時差 2.7%）兩邊都要改到 1/20 以上的像素並蓋住地平線的綠，只在 Water 開時畫；再多兩張：第 0、1 張開 Water，平坦島的平面陰影要和沒開 Water 時一樣多（海在島下面，不能蓋掉地面的 stencil）；

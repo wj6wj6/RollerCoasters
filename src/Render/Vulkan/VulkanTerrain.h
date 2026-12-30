@@ -74,8 +74,13 @@
                   dropPiece() change what is in it while it is drawn from,
                   and showPieces() says which of them the next frame draws.
                   The vertices go onto the card in the frame's own commands
-                  (recordCopies), a few MB a frame, so nothing waits. No
-                  rays are traced through these.
+                  (recordCopies), a few MB a frame, so nothing waits. Each
+                  piece is a shape of its own for rays, built in the same
+                  commands right after its vertices are there; the plants of
+                  those round the camera too (VulkanPlantRays). When rays
+                  are switched on in play the pieces already there follow
+                  over some frames, and the shadow maps do until then
+                  (raysReady).
 
 *************************************************************************/
 #pragma once
@@ -90,6 +95,7 @@
 #include "VulkanSun.h"
 
 #include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -192,9 +198,52 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         return !m_holds.empty() && m_holds[static_cast<size_t>(number)];
     }
     // Seven per-region gains and the base light of window panes (blocksSun.vert).
+    // ... the pieces from this number on are the ride's (setRide())
+    void setRidePieces(int first)
+    {
+        m_ridePieces = first;
+    }
+    // How long a piece takes to give way to those that replace it: both are
+    // drawn meanwhile, each in the pixels the other leaves out (sun.frag).
+    static constexpr float kCrossFadeSeconds = 0.40f;
+    void setCrossFadeSeconds(float seconds)
+    {
+        m_crossFadeSeconds = seconds > 0.0f ? seconds : 0.0f;
+    }
     void setRegionGlow(const std::array<float, 7> &glow, float windows);
     void setMill(size_t index, float x, float y, float angle);
-    void showPieces(const std::vector<int> &numbers);
+    // The pieces that are to cover the map from now on, `dt` seconds after the
+    // last ones; kAtOnce: with nothing in between (a cut to another place, a
+    // test). Else those that differ change over kCrossFadeSeconds. Pieces on
+    // their way go there first: what was asked of them meanwhile follows then,
+    // or, when it is just what they came from, they turn back.
+    static constexpr float kAtOnce = -1.0f;
+    void showPieces(const std::vector<int> &numbers, float dt = kAtOnce);
+    // Drawn, perhaps in some of its pixels only: not to be let go of.
+    bool pieceShown(int number) const
+    {
+        return holdsPiece(number) && m_chunks[static_cast<size_t>(number)].shown;
+    }
+    // Of the two that change places the one that casts the shadows, is met by
+    // the rays and has its water drawn: the old one, then, half way, the new.
+    bool pieceCasts(int number) const
+    {
+        return pieceShown(number) && m_chunks[static_cast<size_t>(number)].casts;
+    }
+    // The share of its pixels it is drawn in.
+    float pieceFade(int number) const
+    {
+        return pieceShown(number) ? m_chunks[static_cast<size_t>(number)].fade : 0.0f;
+    }
+    int fadingPieceCount() const
+    {
+        return m_fadingCount;
+    }
+    // changes with every step of a change (for a picture that is averaged)
+    uint64_t fadeStamp() const
+    {
+        return m_fadeStamp;
+    }
     // Copies what putPiece() took: in the frame's commands, before anything
     // is drawn; or here and now, waiting for the card (while it loads).
     void recordCopies(VkCommandBuffer commands, int frame);
@@ -203,6 +252,16 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     size_t streamVerticesUsed() const
     {
         return m_streamUsed;
+    }
+    // ... the pieces that rays can be traced through, and what their shapes
+    // take on the card
+    int streamShapes() const
+    {
+        return m_streamShapes;
+    }
+    size_t streamShapeBytes() const
+    {
+        return static_cast<size_t>(m_store->bytes());
     }
     // changes whenever what is shown does (for the shadow maps kept)
     uint64_t streamVersion() const
@@ -226,6 +285,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // as shapes rays are traced through, once for each upload(); what
     // moves, setMoving(), as one shape made again every frame.
     bool makeRays(VulkanRays &rays, std::string &error) override;
+    bool raysReady(bool wait, std::string &error) override;
     void addRays(VulkanRays &rays, VkCommandBuffer commands, int frame) override;
     // The blocks and plants into one of the sea's pictures.
     void readyScene(VkFormat colorFormat, VkFormat depthFormat) override;
@@ -329,7 +389,8 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
       private:
         VulkanTerrain &m_terrain;
     };
-    void pushMaterial(VkCommandBuffer commands, float material, float &pushed) const;
+    void pushMaterial(VkCommandBuffer commands, float material, float fade, float &pushedMaterial,
+                      float &pushedFade) const;
     // Step 10l: the pipelines drawChunks() changes between, and which way
     // round the front of a face is for the pass's Vulkan clip space.
     struct Pipelines
@@ -339,6 +400,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         VkPipeline cutout = VK_NULL_HANDLE; // bound by begin(): with the discards
         VkPipeline solid = VK_NULL_HANDLE;  // none: the cut-out one for all
         VkFrontFace front = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        bool sunLit = true; // the sun's shaders, which know the pattern of a Fade
     };
     static VkFrontFace frontOf(const float clip[16]);
     // The chunks `glClip` sees, the blocks and then the plants; the
@@ -360,11 +422,11 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // A texture's vertices in the big buffer.
     struct Range
     {
-        unsigned int texture; // LandTextures number
-        int first;            // the first vertex, counted from the buffer's start
-        int count;            // a multiple of 4: quads
-        float material;       // Materials::tag() (step 10c), BlockMesh::Range's
-        bool fullAlpha = false;
+        unsigned int texture;         // LandTextures number
+        int first;                    // the first vertex, counted from the buffer's start
+        int count;                    // a multiple of 4: quads
+        float material;               // Materials::tag() (step 10c), BlockMesh::Range's
+        bool fullAlpha = false;       // solids: no vertex asks for the alpha test
         float lo[3] = {}, hi[3] = {}; // streamed solids and plants
     };
     struct Chunk
@@ -376,16 +438,42 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         // round its plants, where they are kept for rays (ADR 0037)
         float plantLo[3] = {}, plantHi[3] = {};
         bool sways = false; // some of them do
-        bool shown = true;  // (showPieces())
+        // showPieces(): drawn; one of those the map is covered with (not
+        // one that is leaving); see pieceCasts()
+        bool shown = true, covers = true, casts = true;
+        float fade = 1.0f; // see pieceFade()
+        // for the shader, 0 when all of it is drawn: 1 + the share of the
+        // pattern the leaving pieces keep, minus that for those that take
+        // the rest. Both of a pair have the very same number.
+        float pattern = 0.0f;
+        bool paired = false; // while changing: the rays can meet either level
     };
+    // Beside VulkanRays::Mask, what rays from the pixels of a piece that is
+    // changing places meet of the land: the pieces drawn in the same part of
+    // the pattern (pattern above 0, below 0), and all that are not changing.
+    // (crossFade.glsl's)
+    static constexpr uint32_t kRaysKept = 32, kRaysRest = 64;
+    // Pieces changing places over the same ground.
+    struct Fade
+    {
+        std::vector<int> from, to;
+        float left = 1.0f;   // the share of the pixels `from` still has
+        bool turned = false; // gone back half way: `from` has the other part of the pattern
+    };
+    static void settle(Chunk &chunk, bool shown);
+    void dress(const Fade &fade);
+    bool stillWhole(const Fade &fade) const;
+    bool traceable(const std::vector<int> &numbers) const;
     // a chunk's ranges, counted from `base` in the vertex buffer
-    static bool chunkOf(const LandWorld::PackedChunk &packed, int base, int &longest, Chunk &chunk);
+    static bool chunkOf(const LandWorld::PackedChunk &packed, int base, int &longest, Chunk &chunk,
+                        std::string &error);
     struct Draw
     {
         unsigned int texture;
         int first, count;
         float material;
-        bool fullAlpha = false;
+        bool fullAlpha = false; // Range's
+        float pattern = 0.0f;   // Chunk's
     };
 
     VulkanRenderer *m_renderer = nullptr;
@@ -453,7 +541,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     void dropRays();
     VulkanRays *m_rays = nullptr;
     VulkanRays::Shape m_blockShape;
-    VulkanPlantRays m_plantRays;
+    const std::unique_ptr<VulkanPlantRays> m_plantRays = std::make_unique<VulkanPlantRays>();
     VulkanRays::Moving m_movingShape, m_gardenShape;
     std::vector<uint32_t> m_movingQuads, m_movingIndices;
     // ... and its tables, for each frame in flight: the quads, then the
@@ -507,18 +595,38 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         VkDeviceMemory memory = VK_NULL_HANDLE;
         void *mapped = nullptr;
     };
+    // ADR 0045: where in the piece the rays' quads are, all counted in the
+    // stream's table of quads (vertex / 4)
+    struct PieceRays
+    {
+        uint32_t first = 0;              // the solid blocks'
+        uint32_t opaque = 0, cutout = 0; // ... those without holes, then with
+        uint32_t plantFirst = 0, plantCount = 0;
+        uint64_t stamp = 0; // which putPiece() it is of
+        int pictures = 0;   // ... and which pictures the holes were of
+        bool built = false; // its shape was
+    };
+    bool makeStreamRays(VulkanRays &rays, std::string &error);
+    void addStreamRays(VulkanRays &rays, VkCommandBuffer commands);
+    void recordShapes(VkCommandBuffer commands);
+    void buildShapes(VkCommandBuffer commands);
     bool takeSpan(size_t count, size_t &first);
     void giveSpan(const Span &span);
     void copyBatch(VkCommandBuffer commands, VkBuffer staging);
     void dropStream(); // (with the card idle)
     bool m_streaming = false;
+    float m_crossFadeSeconds = kCrossFadeSeconds;
+    std::vector<Fade> m_fades;
+    int m_fadingCount = 0; // the pieces in them
+    uint64_t m_fadeStamp = 0;
     size_t m_streamUsed = 0;
     uint64_t m_streamVersion = 0;
     std::vector<Span> m_free;       // in order, none touching the next
     std::vector<Span> m_pieceSpans; // each piece's
     std::vector<int> m_holds;       // one-based index into m_residents, zero when absent
     std::vector<int> m_residents;
-    std::vector<int> m_selected; // indices into m_chunks, dense even in a sparse stream
+    std::vector<int> m_selected;        // indices into m_chunks, dense even in a sparse stream
+    std::vector<unsigned char> m_marks; // showPieces()'s, all 0 between two
     float m_glow[8] = {1, 1, 1, 1, 1, 1, 1, 0};
     // let go of, but frames in flight may still read them
     std::vector<Span> m_leaving[VulkanRenderer::kMaxFramesInFlight + 1];
@@ -527,7 +635,22 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // frame's slot on submission so a vertex is copied by the CPU only once.
     Staging m_staging[VulkanRenderer::kMaxFramesInFlight + 1];
     size_t m_waiting = 0;
-    std::vector<VkBufferCopy> m_copies;                    // from it into the buffer
+    std::vector<VkBufferCopy> m_copies; // from it into the buffer
+    std::vector<PieceRays> m_pieceRays;
+    // the pieces' shapes, by number (these and m_plantRays not in place: a
+    // test has three terrains on its stack)
+    const std::unique_ptr<VulkanRays::Store> m_store = std::make_unique<VulkanRays::Store>();
+    // two words for every four vertices of the buffer (VulkanRays::quadWord())
+    VkBuffer m_streamQuads = VK_NULL_HANDLE;
+    VkDeviceMemory m_streamQuadMemory = VK_NULL_HANDLE;
+    VkDeviceAddress m_streamAddress = 0, m_streamQuadAddress = 0, m_indexAddress = 0;
+    std::vector<VulkanRays::Store::Order> m_orders;
+    std::vector<VulkanPlantRays::Piece> m_plantPieces;
+    std::string m_streamRayError;
+    uint64_t m_stamp = 0;
+    int m_pictureVersion = 0, m_streamShapes = 0, m_ridePieces = 1 << 30;
+    int m_raysUnasked = 0;       // frames since makeRays() last asked for them
+    bool m_raysCaughtUp = false; // all that was shown when they were asked for
     std::vector<BlockMesh::PackedVertex> m_movingVertices; // the last setMoving()'s
     // CPU history, independent of which frame-in-flight buffer is reused.
     std::vector<BlockMesh::PackedVertex> m_previousMoving;

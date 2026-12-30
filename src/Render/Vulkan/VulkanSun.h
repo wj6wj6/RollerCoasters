@@ -74,6 +74,7 @@
 #pragma once
 
 #include "Materials.h"
+#include "SeaPlan.h"
 #include "SunLight.h"
 #include "VulkanRayLight.h"
 #include "VulkanRays.h"
@@ -84,7 +85,7 @@
 #include <string>
 #include <vector>
 
-class VulkanSun : public VulkanRenderer::Overlay
+class VulkanSun final : public VulkanRenderer::Overlay
 {
   public:
     // One shadow map being drawn: what a caster needs to draw into it.
@@ -114,6 +115,14 @@ class VulkanSun : public VulkanRenderer::Overlay
         virtual bool makeRays(VulkanRays &rays, std::string &error)
         {
             (void)rays;
+            (void)error;
+            return true;
+        }
+        // ADR 0045: whether they are there yet, where they are built over
+        // some frames; until then the maps do. `wait`: now, however long.
+        virtual bool raysReady(bool wait, std::string &error)
+        {
+            (void)wait;
             (void)error;
             return true;
         }
@@ -268,8 +277,9 @@ class VulkanSun : public VulkanRenderer::Overlay
         return m_rays.started();
     }
     // Every frame after set() and setCasters(), before drawFrame(): the
-    // casters' shapes, those not made yet (the first time a moment's work).
-    void readyRays();
+    // casters' shapes, those not made yet (the first time a moment's work;
+    // a world in pieces takes some frames instead, unless told to `wait`).
+    void readyRays(bool wait = false);
     // Whether this frame's pictures are lit with traced shadows, so with
     // which lightShader() a pipeline has to be made.
     bool raysOn() const
@@ -468,6 +478,7 @@ class VulkanSun : public VulkanRenderer::Overlay
         // Step 10n: the clouds' map: x and z of its corner, 1 / its reach;
         // w: 1 while it holds this frame's
         float cloudArea[4];
+        SeaPlan::Tunnel tunnel;
     };
     // What differs between the passes.
     struct PassInput

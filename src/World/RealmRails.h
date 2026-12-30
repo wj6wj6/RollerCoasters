@@ -30,6 +30,10 @@ enum Carrier
     TIMBER, // dark posts and cross beams
     GLASS,  // a tube on the sea bed
 };
+// The tube: round a line so far over its rails, dry inside the inner radius, with
+// a shell of glass blocks and iron ribs from there to the outer one (by the
+// blocks' middles), down to the deck.
+constexpr float kTubeOver = 2.6f, kTubeInner = 7.5f, kTubeOuter = 9.9f;
 // A line: a B-spline of control points about ten units apart, as
 // RailNetwork::Rails has them. Its rails run from the second to the last but
 // one. A closed one's last three are its first three again.
@@ -90,8 +94,42 @@ struct Station
     int line, point;
     bool alongX; // its tracks run along x, else along z
     int region;
+    int town = 1;   // 1: right of the line's way, -1: left of it; its hall is there
+    int tracks = 1; // side by side: the main line, and its sidings() (built of
+                    // blocks, RealmSites.cpp; a train of the player's goes only
+                    // where one has rails, WorkPlaces::spur())
 };
 const std::vector<Station> &stations();
+
+// The grand stations' other tracks. A loop leaves the main line before the
+// platforms and joins it again after them; the others end at buffer stops.
+struct Siding
+{
+    int station; // stations()' index
+    float side;  // of its middle from the main line's, to the right of its way
+    float half;  // how far it goes each way from the platforms' middle
+    bool loop;
+};
+const std::vector<Siding> &sidings();
+// How far to the side it is at `along`; false: beyond its ends.
+bool sidingAt(const Siding &siding, float along, float &side);
+
+// A place by a station, along and across its line, which may bend: from the
+// middle of the platforms, and to the right of the line's way.
+struct Beside
+{
+    float along = 0.0f, side = 0.0f;
+    float y = 0.0f; // of the rails there
+};
+constexpr float kBeside = 300.0f; // so far each way along it
+bool besideStation(int station, float x, float z, Beside &out);
+Point placeBeside(int station, float along, float side); // and back
+// From the main line to the wall round its platforms and sidings on that side
+// (the sign of `side`); to its platforms' far edge where it has no more than
+// the one track.
+float halfWidth(const Station &station, float side);
+// Half the length of its platforms.
+float halfLength(const Station &station);
 
 // What the years left of it. INTACT is the old era's railway, whole.
 // WEATHERED is what the journey finds: the main line broken where it crossed
@@ -127,7 +165,8 @@ struct Gap
 const std::vector<Gap> &crossings(); // CROSSINGS of them, in that order
 const std::vector<Gap> &overgrown();
 // The gap a sample of the rails is in: a Crossing, CROSSINGS and up one of
-// overgrown(), -1: its rails still lie.
+// overgrown(), one more: the swing bridge, whose rails lie on no blocks in
+// those days (WorkPlaces::span()); -1: its rails still lie.
 int gapAt(const Sample &sample);
 // The control points of a line at which there is an anchor, in order, and
 // whether there are rails from one of them to the next.
@@ -135,6 +174,12 @@ std::vector<int> anchorsOf(int line, Network network);
 bool railsBetween(int line, int from, int to, Network network);
 // How much of all the rails there still is, 0 to 1.
 float share(Network network);
+
+constexpr float kHallLong = 47.0f, kHallWide = 22.0f;
+// Is it dry at (x, y, z), below the sea? In the glass tube on its bed, where
+// `network` has it, and in the hall of the Sunken Beach: to the very block
+// (RealmLand.cpp, RealmSites.cpp build them so).
+bool keepsSeaOut(float x, float y, float z, Network network);
 
 const char *buildStamp();
 } // namespace RealmRails

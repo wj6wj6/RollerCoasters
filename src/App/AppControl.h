@@ -138,6 +138,15 @@ struct Options
     // --journey: Light the Archipelago (ADR 0045), played by itself this many
     // seconds first; negative: not
     float journeyAt = -1.0f;
+    // --test-mode: into the archipelago at once, with its test panel open; and
+    // --test-steps: buttons of that by their names (JourneyTestMode), seconds
+    // to play and keys to hold, one after another, before the first picture
+    bool testMode = false;
+    std::string testSteps;
+    bool tests() const
+    {
+        return testMode || !testSteps.empty();
+    }
     bool journeyRide = false;
     float trainU = -1.0f; // --u: where the train is; negative keeps it
     // --fly x,y,z,yaw,pitch: the Fly camera (it implies --camera fly) put

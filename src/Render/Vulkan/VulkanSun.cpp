@@ -480,14 +480,15 @@ bool VulkanSun::materialsTraced() const
            (byRays || SeaPlan::materialsTraced(m_input, false));
 }
 
-void VulkanSun::readyRays()
+void VulkanSun::readyRays(bool wait)
 {
     m_raysReady = false;
     if (!(m_wantRays || m_wantMirrored || m_wantLight) || !m_rays.started() || !m_rayError.empty())
         return; // (a failure is not tried again every frame: setRayShadows)
     for (const std::vector<Caster *> *casters : {&m_casters, &m_movers})
         for (Caster *caster : *casters)
-            if (caster && !caster->makeRays(m_rays, m_rayError))
+            if (caster &&
+                (!caster->makeRays(m_rays, m_rayError) || !caster->raysReady(wait, m_rayError)))
                 return;
     m_raysReady = true;
 }
@@ -587,6 +588,9 @@ bool VulkanSun::prepare(VkCommandBuffer commands, int frame)
     // This frame in flight's uniform buffer: its fence was waited for.
     const SunLight::Plan &p = m_plan;
     SunData data{};
+    // Keep the original lighting when diving outside the tube.
+    if (m_input.tunnel && (!m_input.cameraUnderwater || m_input.dryEye))
+        data.tunnel = *m_input.tunnel;
     std::memcpy(data.fineMatrix, p.fine.matrix, sizeof(data.fineMatrix));
     std::memcpy(data.farMatrix, p.coarse.matrix, sizeof(data.farMatrix));
     copy3(p.sky.lightDir, data.lightDirection, m_input.waterLevel);

@@ -43,6 +43,7 @@
 #include "WaterWaves.h"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -283,6 +284,13 @@ class VulkanScene
             return grade.on ? SeaPlan::Wake{} : legacy;
         }
     };
+    // Game thread, before frame(). ADR 0045: the islands' map in the Past, or as the years left it
+    // (Archipelago::setPastEra()); nothing without them.
+    void setPastEra(bool past)
+    {
+        if (m_isles)
+            m_isles->setPastEra(past);
+    }
     // Game thread, before frame(). Bridge repairs are separate from lighting.
     void setEraLook(const EraLayer::Look &look, float rain, float fog, float clouds, float aurora,
                     bool useEraGrading);
@@ -422,6 +430,12 @@ class VulkanScene
     void standTrack();
     bool startIsles(std::string &error); // ADR 0045: the pieces round the first camera
     void streamIsles(const Frame &frame);
+    float follow(const Frame &frame);
+    // Archipelago::priorityOf() of what is on the screen, or close beside it:
+    // as much of that in a frame as the staging buffer takes.
+    static constexpr float kUrgent = 2.5f;
+    void dress(Archipelago::Mesh &mesh) const;
+    void steerReach();
     bool putExtraPiece(int number, const BlockMesh::PackedChunk &chunk);
     LightingFrame sunFrame(const Frame &frame, bool riding, bool sea) const;
     int sampleOf(const Frame &in);
@@ -484,9 +498,22 @@ class VulkanScene
     float m_lastMotion = -1.0f, m_mechanismTime = 0.0f;
     PieceCopies m_copies{m_terrain, m_ride};
     std::vector<int> m_shownPieces, m_droppedPieces;
+    size_t m_streamRoom = 0; // vertices (startIsles())
+    float m_reach = 1.0f;    // steerReach()'s
     std::vector<Archipelago::Mesh> m_newPieces;
     std::vector<unsigned char> m_extraShown;                            // kExtraPieces
     std::vector<std::pair<int, BlockMesh::PackedChunk>> m_extraWaiting; // no room yet
+    // the camera in the last frame, and where it is going: follow()
+    struct Travel
+    {
+        bool known = false;
+        float eye[3] = {}, velocity[3] = {}, seconds = 0.0f;
+        int camera = 0;
+        std::chrono::steady_clock::time_point at{};
+    };
+    Travel m_travel;
+    // Little room left for pieces: none kept, nor made ahead.
+    bool m_crowded = false;
     float m_firstEye[3] = {};    // the camera of Order::frame
     Materials::Table m_defaults; // the materials when the frame gives none
     VulkanSea m_seaPiece;        // World > Water: the sky and the sea (step 8a)

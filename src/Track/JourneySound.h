@@ -6,12 +6,19 @@
                   of which only single notes are left while it is dark, more
                   of them the brighter the train's light burns, and all of it
                   once the lighthouse is lit. TourAudio::Player plays it.
+                  What the train does is heard from where it is (State's
+                  distance): softer, duller and to the side of whoever walks
+                  away from it.
 
-                  The expedition's music has six layers instead: a
-                  lone piano, and an instrument for each traveler on the train
+                  Rain is heard only while it rains (State's rain): at none
+                  there is not a sound of it. The sea's wind is a breath under
+                  the music, and the fire of an engine that stands a whisper
+                  for who is right beside it.
+
+                  The expedition's music has six layers instead: a lone piano,
+                  and an instrument for each traveler on the train
                   (setAboard()). Each comes and goes slowly, one by one: the
                   opening ride empties the train, the journey fills it again.
-                  Rain follows the weather independently of those layers.
 
 *************************************************************************/
 #pragma once
@@ -28,8 +35,16 @@ struct State
     bool lit = false;
     float steam = 0.0f;  // how hard the engine works, 0 to 1
     float grinds = 0.0f; // the wheels, 0 to 1
-    float rain = 0.0f;   // audible precipitation at the camera, 0 to 1
+    // From where one hears it (the camera) to the train, in units: all that is
+    // the train's gets softer and duller with it, and is gone from 320 on.
+    float distance = 0.0f;
+    float pan = 0.0f;    // where the train is: -1 left, 1 right
+    bool riding = true;  // the air rushes by, too
+    bool inside = false; // in the cabin: less hiss, more of its weight
+    float rain = 0.0f;   // Expedition::Weather's, as it falls here; up to kDry: silence
 };
+constexpr float kDry = 0.01f;       // of State::rain
+constexpr float kFireHeard = 15.0f; // units: further off nothing is heard of a fire
 enum class Bell
 {
     Laid,
@@ -49,6 +64,11 @@ enum class Bell
     Echo,   // three seconds of the opening ride's tune, from far away
     Ticket, // an old ticket, a stamp: into the album
     Clock,  // a town's great clock: something is whole again
+    Clank,  // iron under one's hands
+    Gate,   // something heavy that moves, and comes to rest
+    Couple, // two cars meet
+    Blaze,  // a fire takes hold
+    Toll,   // the great bell, by hand: heard all over a town
     Kinds
 };
 // Any thread may call these; the one that plays takes what is there at the

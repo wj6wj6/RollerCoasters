@@ -54,7 +54,7 @@ class DroneBuilder
     }
     // As far as whoever sends it has the signal for (Expedition::Abilities):
     // kept between kRadius and kWidest.
-    void setRadius(float radius);
+    void setRadius(float radius, float widest = kWidest);
     float radius() const
     {
         return m_radius;
@@ -204,9 +204,13 @@ class TrainCall
             return edge < 0;
         }
     };
-    static Stop nearestRails(const RailNetwork &net, const Pnt3f &at, float within);
+    // (`reached` false: on any rails, whether a train could get there or not)
+    // `may`: the only places where it may be put (JourneyGame::trainReach()); empty: any.
+    using May = std::function<bool(int edge, float distance)>;
+    static Stop nearestRails(const RailNetwork &net, const Pnt3f &at, float within,
+                             bool reached = true, const May &may = {});
     // The nearest anchor with such rails; -1: none.
-    static int nearestAnchor(const RailNetwork &net, const Pnt3f &at);
+    static int nearestAnchor(const RailNetwork &net, const Pnt3f &at, const May &may = {});
     // The train stands there with its front, looking about the way of `faces`.
     static bool put(JourneyGame &game, const Stop &stop, const Pnt3f &faces);
 

@@ -176,6 +176,8 @@ add_library(RollerCoastersCore STATIC
     src/App/ExpeditionCutscene.h src/App/ExpeditionCutscene.cpp
     src/App/JourneyHud.h src/App/JourneyHud.cpp
     src/App/JourneyPlay.h src/App/JourneyPlay.cpp src/App/JourneyBuild.cpp
+    src/App/JourneyEvents.cpp src/App/JourneyWorks.cpp
+    src/App/JourneyTestMode.h src/App/JourneyTestMode.cpp
     src/Render/Common/Headlight.h
     src/Edit/KeyBinds.h src/Edit/KeyBinds.cpp
     src/World/LandTextures.h src/World/LandTextures.cpp
@@ -189,6 +191,7 @@ add_library(RollerCoastersCore STATIC
     src/World/Archipelago.h src/World/Archipelago.cpp
     src/World/EraLayer.h src/World/EraLayer.cpp
     src/World/JourneyMap.h src/World/JourneyMap.cpp
+    src/World/WorkPlaces.h src/World/WorkPlaces.cpp src/World/RealmWorks.cpp
     src/World/LandShape.h src/World/LandShape.cpp
     src/World/LandWorld.h src/World/LandWorld.cpp
     src/Render/Common/MaterialLighting.h
@@ -242,6 +245,9 @@ add_library(RollerCoastersCore STATIC
     src/Track/TourScenes.h src/Track/TourScenes.cpp src/Track/TourAtlas.cpp
     src/Track/TourDragon.cpp src/Track/TourGallery.cpp src/Track/TourSparks.cpp
     src/Track/TrainModel.h src/Track/TrainModel.cpp
+    src/Track/ShapeSmith.h src/Track/MachineShapes.h src/Track/MachineShapes.cpp
+    src/Track/HandWorks.h src/Track/HandWorks.cpp
+    src/Track/RelicShapes.h src/Track/RelicShapes.cpp
     src/App/TrainViewControl.cpp
     src/App/TrainViewEffects.cpp
     src/App/TrainViewVulkan.cpp

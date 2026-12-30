@@ -5,18 +5,25 @@
                   watched (docs/expedition-design.md, 3.2, 3.4 and 3.7), all of
                   it from the train and in the world as it is:
 
-                  * the opening ride, about three minutes: a full train
-                    through the old days (Days); hills and a tunnel in which
-                    the seats empty and the years go by (Years); and one
-                    engine alone in the rain before a broken bridge (Alone),
-                    where the player goes on without a cut;
-                  * a reunion, while JourneyGame has someone get on: how they
-                    come over, and a light that runs home from there over the
-                    rails (watch());
-                  * the finale, a minute and a half, once the five of them
-                    come to the observatory: its light runs over all the
-                    player's rails (Lights), a ride past every town (Parade),
-                    and home to Glimmer Central (Home).
+                  * the opening, a minute and a half in ten shots, each with a
+                    camera of its own (introTakes()): a morning at Glimmer
+                    Central, out of it with a full train, over the town, along
+                    the coast and over the strait (Days); into the mountain,
+                    where the seats empty, the instruments fall silent one by
+                    one and in the dark the years go by, the railway's and the
+                    world's (Years: EraLayer::takeFlip(), worldEra()); and out
+                    of the same mouth one engine alone in the rain, back through
+                    the ruin of the station it set out from, to the first
+                    bridge behind that, broken (Alone). The last shot ends in
+                    the driving camera: there the player goes on without a cut;
+                  * the finale, a minute and a half, at the observatory: its
+                    light runs over all the player's rails (Lights), a ride
+                    through every grand station that has its rails back
+                    (Parade), and home to Glimmer Central (Home). Nobody has to
+                    be aboard for it.
+
+                  When a town's stop is reached nothing is played (watch()):
+                  the train stays the player's.
 
                   It drives JourneyGame's train (lead(), place()), turns the
                   ages (EraLayer), lets instruments come and go (JourneySound)
@@ -111,7 +118,7 @@ class ExpeditionCutscene
         Home
     };
     // Seconds: where each act begins, and the ends.
-    static constexpr float kYears = 130.0f, kAlone = 160.0f, kIntro = 185.0f;
+    static constexpr float kYears = 44.5f, kAlone = 53.2f, kIntro = 89.0f;
     static constexpr float kParade = 25.0f, kHome = 70.0f, kFinale = 90.0f;
     static constexpr float kHold = 0.9f; // a key held this long skips it
     // How far before the broken bridge the train comes to its stand.
@@ -132,11 +139,19 @@ class ExpeditionCutscene
     // The game from its beginning, on the whole old railway. False: that has
     // no way for it, and then the game is as after skip().
     bool intro(JourneyGame &game, const RailNetwork::Land &land);
-    // From where the train is (JourneyGame::finaleDue()).
+    // From where the train is, at the observatory (JourneyGame::finaleDue(), or
+    // landmarksDone()).
     bool finale(JourneyGame &game);
+    // Is it time for that, whoever has or has not got on? The train is at the
+    // observatory, and every region's landmark stop has its rails back.
+    static bool landmarksDone(const JourneyGame &game);
     void stop(); // nothing to be seen, and nothing done
     // To its end at once: everything is as if it had been watched.
     void skip(JourneyGame &game);
+
+    // So far into the opening ride at once, as if it had been watched, but for
+    // its bells. Only forward.
+    void seek(JourneyGame &game, float time);
 
     // Instead of JourneyGame::advance() while it is playing(). True once: it
     // is over, and the player has the train.
@@ -159,6 +174,12 @@ class ExpeditionCutscene
         return m_kind;
     }
     Act act() const;
+    // Its last moment: what is there of a film goes, the player's own comes.
+    bool handsOver() const
+    {
+        return (m_kind == Kind::Intro && m_time > kIntro - 1.3f) ||
+               (m_kind == Kind::Finale && m_time > kFinale - 1.3f);
+    }
     float time() const // seconds into it
     {
         return m_time;
@@ -184,6 +205,8 @@ class ExpeditionCutscene
         return m_shade;
     }
     float title() const; // the game's name, 0 to 1
+    // A line under the picture (null: none), and how strong it is.
+    const char *subtitle(float &strength) const;
     int cars() const;
     unsigned int seated() const; // TrainModel::setSeated()
     struct Light
@@ -196,6 +219,20 @@ class ExpeditionCutscene
     {
         return m_lights;
     }
+    bool underRock() const // the opening's train is in the tunnel
+    {
+        return m_kind == Kind::Intro && m_time > 46.0f && m_time < 54.2f;
+    }
+    // Another train of the old days, on a track beside: the points of its way,
+    // kStep apart, and how far along that its front is.
+    struct Companion
+    {
+        static constexpr float kStep = 10.0f;
+        const std::vector<Pnt3f> *way = nullptr; // null: there is none
+        int cars = 0;
+        float along = 0.0f, speed = 0.0f;
+    };
+    Companion companion() const;
     // The observatory's own light, as it wakes and turns.
     struct Beam
     {
@@ -210,14 +247,13 @@ class ExpeditionCutscene
     // of the way over (0 to 1).
     static Pnt3f guide(float part);
 
-    // A reunion, after each JourneyGame::advance(): the camera and the light
-    // while someone gets on, and the instrument they bring. True while there
-    // is one.
+    // After each JourneyGame::advance() when none is playing(): a stop where one
+    // gets on is over at once, and their instrument comes in. No camera of its
+    // own, so it is never true and watching() is 0 (JourneyPlay asks both).
     bool watch(JourneyGame &game, float seconds);
-    // How much of that camera there is, 0 to 1.
-    float watching() const
+    static float watching()
     {
-        return m_watching;
+        return 0.0f;
     }
 
   private:
@@ -230,7 +266,32 @@ class ExpeditionCutscene
         float yaw, pitch;
         float fov;
     };
-    static const std::vector<Shot> &introShots();
+    // A place for the opening's cameras: by the train (so far behind its front,
+    // to its right, over its rails); by the ring (along it from the middle of
+    // Glimmer Central, to its right, over it); or anywhere (x, z, y).
+    struct Spot
+    {
+        enum class By : unsigned char
+        {
+            Train,
+            Ring,
+            Land
+        };
+        By by = By::Train;
+        float along = 0.0f, side = 0.0f, up = 0.0f;
+    };
+    // One of its shots, until the next: a camera that goes from one place to
+    // another and meanwhile looks from one to another.
+    struct Take
+    {
+        float at; // seconds
+        Spot eye, eyeTo, looks, looksTo;
+        float fov, fovTo;
+    };
+    static const std::vector<Take> &introTakes();
+    static size_t takeAt(float time);
+    static Pnt3f spotAt(const JourneyGame &game, const Spot &spot);
+    void film(const JourneyGame &game); // as the take of this moment has it
     static Shot between(const Shot &a, const Shot &b, float t);
     static Shot shotAt(const std::vector<Shot> &shots, float time, float blend);
     void show(const JourneyGame &game, const Shot &shot, float seconds, bool cut);
@@ -240,23 +301,33 @@ class ExpeditionCutscene
     void tickIntro(JourneyGame &game, float seconds);
     void tickFinale(JourneyGame &game, float seconds);
     bool turnAges(JourneyGame &game);
+    bool comeHome(JourneyGame &game);
     void endIntro(JourneyGame &game);
     void endFinale(JourneyGame &game);
-    bool clear(const Pnt3f &from, const Pnt3f &to) const;
     void runLights(const RailNetwork &net, int from);
-    float driven(float time) const; // of the intro's way, 0 to 1
+    // A part of the opening's ride: where it is along m_way, each moment of it.
+    struct Pace
+    {
+        float at, speed; // seconds; how fast, as against the rest of it
+    };
+    void drive(float from, float to, const std::vector<Pace> &paces);
+    float driven() const;
+    float wayTo(const Pnt3f &at) const; // how far along m_way that is
 
     World m_world;
     RailNetwork::Land m_land;
     Kind m_kind = Kind::None;
     float m_time = 0.0f, m_held = 0.0f;
+    bool m_quiet = false; // seek()
     bool m_down = false, m_cut = false;
     RailWay m_way;
     float m_gone = 0.0f, m_whole = 0.0f; // along it; and to where it ends
-    float m_before = 0.0f;               // gone before this way began
-    float m_tunnel = 0.0f;               // where the tunnel begins, along all of it
-    bool m_years = false;                // the ages have turned
-    unsigned int m_aboard = ~0u;         // whose instruments play; ~0: not said yet
+    float m_before = 0.0f;               // where it was before it goes home
+    std::vector<float> m_table;          // driven(), of the time from m_starts to m_ends
+    float m_starts = 0.0f, m_ends = 1.0f;
+    bool m_years = false;        // the ages have turned
+    bool m_home = false;         // ... and it is back at the station
+    unsigned int m_aboard = ~0u; // whose instruments play; ~0: not said yet
     int m_rung = 0;
     float m_shade = 0.0f;
     Camera m_camera;
@@ -272,11 +343,6 @@ class ExpeditionCutscene
     };
     std::vector<Run> m_runs;
     float m_furthest = 0.0f;
-    std::vector<int> m_towns; // the stops it goes past
+    std::vector<int> m_towns; // the stations it goes through: their anchors
     int m_town = -1;
-    // a reunion
-    int m_met = -1;
-    size_t m_stands = 0;   // where the camera does then, one of kStands
-    bool m_roofed = false; // no way up from there
-    float m_watching = 0.0f;
 };

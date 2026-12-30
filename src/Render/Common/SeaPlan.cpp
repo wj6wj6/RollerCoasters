@@ -8,12 +8,79 @@
 
 #include "Materials.h"
 #include "MatrixMath.h"
+#include "Realm.h"
+#include "RealmRails.h"
 #include "WorldShape.h"
 
 #include <math.h>
 
 namespace SeaPlan
 {
+namespace
+{
+// x+z increases along the entire tube. Resample at a uniform step in that
+// coordinate so even the longest intact tube takes two fetches per query.
+Tunnel makeTunnel(RealmRails::Network network)
+{
+    using namespace RealmRails;
+    const Sample *first = nullptr, *last = nullptr, *begin = nullptr, *end = nullptr;
+    for (const Sample &s : samples())
+        if (s.line == SUNKEN && s.carrier == GLASS)
+        {
+            if (!first)
+                first = &s;
+            last = &s;
+            if (network == INTACT || gapAt(s) < 0)
+            {
+                if (!begin)
+                    begin = &s;
+                end = &s;
+            }
+        }
+    Tunnel tube;
+    if (!begin)
+        return tube;
+    const auto diagonal = [](const Sample &s) { return s.x + s.z; };
+    const float step = (diagonal(*last) - diagonal(*first)) / (Tunnel::kNodes - 1);
+    tube.data[0][0] = 1.0f / step;
+    for (const Station &station : stations())
+        if (station.region == Realm::SUNKEN)
+            tube.data[0][1] = at(lines()[static_cast<size_t>(station.line)], station.point).x;
+    // End halfway to the first missing sample. A rounded cap here would
+    // carve a pocket of air in the sea beyond each broken end.
+    tube.data[0][2] = begin->along - 1.25f;
+    tube.data[0][3] = end->along + 1.25f;
+    tube.data[1][0] = kTubeOver;
+    tube.data[1][1] = kTubeOuter;
+    tube.data[1][2] = kHallLong;
+    tube.data[1][3] = kHallWide;
+    const Sample *a = first;
+    for (int i = 0; i < Tunnel::kNodes; ++i)
+    {
+        const float d = diagonal(*first) + step * i;
+        while (a + 1 < last && diagonal(a[1]) < d)
+            ++a;
+        const Sample &b = a[1];
+        const float t = (d - diagonal(*a)) / (diagonal(b) - diagonal(*a));
+        float *p = tube.data[i + 2];
+        p[0] = a->x + t * (b.x - a->x);
+        p[1] = a->y + t * (b.y - a->y);
+        p[2] = a->z + t * (b.z - a->z);
+        p[3] = a->along + t * (b.along - a->along);
+    }
+    return tube;
+}
+} // namespace
+
+void setTunnel(LightingFrame &frame, const float eye[3], bool weathered)
+{
+    static const Tunnel intact = makeTunnel(RealmRails::INTACT);
+    static const Tunnel ruined = makeTunnel(RealmRails::WEATHERED);
+    frame.tunnel = weathered ? &ruined : &intact;
+    frame.dryEye = RealmRails::keepsSeaOut(eye[0], eye[1], eye[2],
+                                           weathered ? RealmRails::WEATHERED : RealmRails::INTACT);
+}
+
 void gridCentre(const float invView[16], float waterLevel, bool orthographic, float &x, float &z)
 {
     const float reach = gridReach();

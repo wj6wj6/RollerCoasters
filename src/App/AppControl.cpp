@@ -8,6 +8,7 @@
 #include "AppControl.h"
 
 #include "GraphicsSettings.h"
+#include "JourneyTestMode.h"
 #include "TexturePack.h"
 #include "TrainModel.h"
 #include "TourShow.h"
@@ -17,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <sstream>
 #include <unordered_set>
 
 namespace AppControl
@@ -187,6 +189,38 @@ bool readReflect(const char *text, int &value)
     return name == "scene" || name == "sky";
 }
 
+// (each a button of the test mode, seconds, a key: w, a, s, d, e or m, or _ for
+// the space bar and - for Shift; or where one stands and looks: at=x/y/z,
+// turn=degrees, tilt=degrees; or the test mode open at a page of its: page=0)
+bool readPlace(const std::string &word)
+{
+    const size_t is = word.find('=');
+    const std::string what = word.substr(0, is);
+    if (is == std::string::npos ||
+        (what != "at" && what != "turn" && what != "tilt" && what != "page"))
+        return false;
+    int numbers = 0;
+    std::istringstream all(word.substr(is + 1));
+    for (std::string each; std::getline(all, each, '/'); ++numbers)
+        if (float value = 0.0f; !readNumber(each.c_str(), -10000.0f, 10000.0f, value))
+            return false;
+    return numbers == (what == "at" ? 3 : 1);
+}
+
+bool readTestSteps(const char *text, std::string &value)
+{
+    value = text;
+    std::istringstream words(value);
+    for (std::string word; std::getline(words, word, ',');)
+    {
+        float seconds = 0.0f;
+        if (!JourneyTestMode::find(word) && !readNumber(word.c_str(), 0.0f, 600.0f, seconds) &&
+            !(word.size() == 1 && std::strchr("wasdem_-", word[0])) && !readPlace(word))
+            return false;
+    }
+    return !value.empty();
+}
+
 bool readGraphics(const char *text, int &value)
 {
     GraphicsSettings::Preset preset = GraphicsSettings::Preset::High;
@@ -280,6 +314,7 @@ const ValueOption kValueOptions[] = {
          o.journeyRide = true;
          return true;
      }},
+    {"--test-steps", [](const char *v, Options &o) { return readTestSteps(v, o.testSteps); }},
     // the run
     {"--frames", [](const char *v, Options &o) { return readFrames(v, o.frames); }},
     {"--size", [](const char *v, Options &o) { return readSize(v, o.width, o.height); }},
@@ -336,12 +371,12 @@ bool checkTogether(Options &options, std::string &error)
         error = "tour preview uses the Grand Tour clock and track";
         return false;
     }
-    if (options.journeyAt >= 0 &&
+    if ((options.journeyAt >= 0 || options.tests()) &&
         ((options.rendererGiven && options.renderer == Renderer::OpenGL) ||
          options.camera != Camera::Keep || options.menu != Menu::None || !options.track.empty() ||
          options.tourAt >= 0 || options.trainU >= 0 || options.time >= 0))
     {
-        error = "--journey has its own track, train, camera and hour, on Vulkan";
+        error = "--journey and --test-mode have their own track, train, camera and hour, on Vulkan";
         return false;
     }
     return true;
@@ -447,7 +482,8 @@ const char *usage()
         "                      [--time <0-24>] [--u <train position>] [--tour-at <0-124> | "
         "--tour-elapsed <seconds> "
         "[--director]]\n"
-        "                      [--journey <seconds> | --journey-ride <0..60>]\n"
+        "                      [--journey <seconds> | --journey-ride <0..60>] [--test-mode]\n"
+        "                      [--test-steps <step>[,<step>...]]\n"
         "                      [--frames <1-600>] [--size <width>x<height>]\n"
         "Exit codes: 0 passed, 1 a check failed, 2 wrong command line.\n";
     return text.c_str();
@@ -461,6 +497,12 @@ bool parse(int argc, const char *const *argv, Options &options, std::string &err
     for (int i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
+        if (arg == "--test-mode")
+        {
+            options.testMode = true;
+            sceneOptions = true;
+            continue;
+        }
         if (arg == "--director")
         {
             options.director = true;

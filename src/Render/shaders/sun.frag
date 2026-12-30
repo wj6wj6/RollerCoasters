@@ -37,6 +37,7 @@ layout(set = 1, binding = 0) uniform sampler2D picture;
 // the sun's data for this frame, set 2
 #define SUN_SET 2
 #include "sunData.glsl"
+#include "crossFade.glsl"
 // The two shadow maps, read with a comparison (VulkanSun's sampler):
 // texture(map, vec3(uv, depth)) is 1 where depth <= the map's, else 0,
 // blended between the four texels round uv.
@@ -613,6 +614,35 @@ float glint(vec3 p, vec3 n, vec3 l, vec3 v, float sparkle, out vec3 hue)
     vec3 facet = normalize(n + (r - 0.5) * 0.8);
     return pow(max(dot(facet, lv / sqrt(dot(lv, lv))), 0.0), 900.0) * ndl;
 }
+bool inTunnel(vec3 p)
+{
+    vec4 bounds = sun.tunnel[0];
+    if (bounds.x == 0.0)
+        return false;
+    vec4 first = sun.tunnel[2];
+    float index = (p.x + p.z - first.x - first.z) * bounds.x;
+    if (index < -1.0 || index > 64.0)
+        return false;
+    int i = int(clamp(index, 0.0, 62.0)) + 2;
+    vec4 a = sun.tunnel[i], axis = sun.tunnel[i + 1] - a;
+    float t = dot(p.xz - a.xz, axis.xz) / dot(axis.xz, axis.xz);
+    vec4 rail = a + axis * t;
+    if (rail.w < bounds.z || rail.w > bounds.w)
+        return false;
+    vec2 offset = p.xz - rail.xz;
+    float side2 = dot(offset, offset);
+    vec4 shape = sun.tunnel[1];
+    float up = p.y - rail.y;
+    if (up < -4.5)
+        return false;
+    float h = up - shape.x;
+    if (side2 + h * h <= shape.y * shape.y)
+        return true;
+    // Half cylinder over the station platforms.
+    h = up + 2.5;
+    return abs(p.x - bounds.y) <= shape.z + 1.25 &&
+           side2 + h * h <= (shape.w + 2.5) * (shape.w + 2.5);
+}
 
 // This pixel, its row counted from the bottom as in OpenGL, so the dither
 // matches AdvancedLighting's pixel for pixel (the sea's pictures have
@@ -740,7 +770,10 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     // black dots from nowhere. (All four pixels of a block alike, or they
     // would seem to disagree below.)
     float fades = fract(skyIgn(floor(gl_FragCoord.xy * 0.5)) + sun.headColour.w * 0.6180339887);
-    uint mask = kRaySolid | kRayMovers | kRaySeaLife;
+    // (one of two levels changing places meets its own, and the ride)
+    bool changing = abs(material) >= 16.0;
+    uint land = !changing ? kRaySolid : kRayRide | (material > 0.0 ? kRayKept : kRayRest);
+    uint mask = land | kRayMovers | kRaySeaLife;
     if (!sways && fades >= smoothstep(90.0, 160.0, far))
         mask |= kRayPlants;
     vec3 a, b;
@@ -753,8 +786,9 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     // rays still look for what they do not hold (the flowers, what moves), or
     // hold too coarsely (the ride's thin posts), which is quickly done: not
     // for the island, most of the cost. (Under water the light is bent, and
-    // comes another way than the maps were drawn.)
-    int says = asks && under <= 0.0 ? rayMapsSay(from, off, kSunSpread) : kMapsAsk;
+    // comes another way than the maps were drawn; and of two levels changing
+    // places they hold one.)
+    int says = asks && under <= 0.0 && !changing ? rayMapsSay(from, off, kSunSpread) : kMapsAsk;
     if (says == kMapsClear)
         mask = (mask & ~kRaySolid) | kRayRide;
     bool dark = says == kMapsDark || (says == kMapsShaded && rayBlocked(from, l, mask));
@@ -977,6 +1011,7 @@ vec3 blinnPhong(vec3 albedo, vec3 n, vec3 l, vec3 v, float wet, float specScale)
 
 void main()
 {
+    float matValue = material;
     // (OpenGL's mirrored picture is clipped at the water by gl_ClipVertex: a
     // discard here would keep the card from testing the depth before the
     // shader. Vulkan's builds with no cut-out, SUN_OPAQUE, are clipped by the
@@ -990,6 +1025,13 @@ void main()
     if (cut)
         discard;
 #endif
+    if (abs(material) >= 16.0) {
+        // One of two levels changing places (blocksSun.vert put both in here).
+        // Thrown away only after its texel is read, below: the pixels beside
+        // it need this one's place in the picture for the size of theirs.
+        matValue = (floor(abs(material)) - 16.0) * 0.25;
+        cut = cut || leftOut(sign(material) * (1.0 + fract(abs(material))), openGlPixel());
+    }
 #endif
 #endif
     vec3 n = normalize(worldNormal);
@@ -1020,7 +1062,7 @@ void main()
 
     // What it is made of (Materials.h), and how much of this texel is: an
     // ore's flecks, not the stone round them.
-    float matTag = sun.zenith.w > 0.5 ? material : 0.0;
+    float matTag = sun.zenith.w > 0.5 ? matValue : 0.0;
     int mat = int(floor(matTag + 0.05));
     float matMask = 0.0;
     vec4 mA = vec4(0.5, 0.0, 0.04, 0.0); // roughness, metallic, F0, clear coat
@@ -1041,7 +1083,11 @@ void main()
     // wet in streaks where the water runs down them.
     float exposure = smoothstep(0.5, 0.95, extra.w);
     float wet = 0.0;
-    if (worldPosition.y > sun.lightDirection.w) {
+    bool dry = false;
+#ifdef VULKAN
+    dry = inTunnel(worldPosition);
+#endif
+    if (!dry && worldPosition.y > sun.lightDirection.w) {
         float shore = 1.0 - smoothstep(0.2, 1.8, worldPosition.y - sun.lightDirection.w);
         float rain = sun.scene.w * exposure * (0.6 + 0.4 * max(n.y, 0.0));
         if (abs(n.y) < 0.5) {
@@ -1055,7 +1101,7 @@ void main()
 
     vec3 l = normalize(sun.lightDirection.xyz);
     float submerge = 0.0;
-    if (worldPosition.y < sun.lightDirection.w)
+    if (!dry && worldPosition.y < sun.lightDirection.w)
         submerge = smoothstep(0.0, 0.9, sun.lightDirection.w - worldPosition.y);
     // A narrow shadow edge can sweep a whole flower as the crossed quads
     // bend. Keep most of the direct-light lookup in the plant's rest pose.
@@ -1101,7 +1147,7 @@ void main()
     vec3 skyAmbient = sun.skyAmbient.rgb * extra.w;
     vec3 groundAmbient = sun.groundAmbient.rgb * extra.w;
     vec3 waterFill = vec3(0.0);
-    if (worldPosition.y < sun.lightDirection.w) {
+    if (!dry && worldPosition.y < sun.lightDirection.w) {
         // Under water sunlight bends steeper (Snell), loses red first and
         // focuses into moving coloured caustics. Transition softly near the
         // surface, tone caustics down on vertical walls so they do not stretch
@@ -1208,6 +1254,9 @@ void main()
     ambient = tracedAmbient(ambient, shadeCool); // (or as rays found it, ADR 0037)
 #endif
 
+    // Warm bounce from the lamps along the covered line.
+    if (dry)
+        ambient += vec3(0.16, 0.095, 0.045);
     vec3 color = albedo * (ambient + waterFill * max(dot(n, lightVec), 0.0));
     float specScale = mix(foliage ? 0.15 : 1.0, 0.25, submerge);
     color += blinnPhong(albedo, n, lightVec, v, wet, specScale) * light;

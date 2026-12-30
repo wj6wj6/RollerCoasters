@@ -70,6 +70,8 @@ struct Abilities
     float thrust = 1.0f;  // of the furnace
     float climbs = 0.42f; // the steepest slope it starts on from a stand
     float glideSpeed = 1.0f, glideFall = 1.0f;
+    // what the relics add: the furnace's steam lasts, one swims, one jumps
+    float steam = 1.0f, swims = 1.0f, leaps = 1.0f;
     bool underSea = false;    // watertight rails and the glass over them
     bool throughRock = false; // tunnels, and long suspension bridges
     bool cloudRail = false;   // the cog rail over the clouds
@@ -82,6 +84,10 @@ class Blueprints
     // They get on, bringing it. False: they are aboard already.
     bool reunite(int traveler);
     bool aboard(int traveler) const;
+    void setAboard(unsigned int mask) // these, and nobody else
+    {
+        m_aboard = mask & ((1u << TRAVELERS) - 1u);
+    }
     unsigned int mask() const // a bit for each
     {
         return m_aboard;
@@ -142,9 +148,42 @@ struct Ticket
 // All of them, always the same: one at each place and each station.
 const std::vector<Ticket> &tickets();
 
+// What was left behind where nobody walks: on the bed of the sea, and on tops
+// only the wind leads to. Each is a thing of its own (RelicShapes), taken by
+// touching it, on the wing as well, and good for something from then on.
+enum Relic
+{
+    HELMET,  // under the shipwreck
+    GAUGE,   // in the drowned gate
+    LENS,    // at the foot of the drowned light
+    SAIL,    // on the tip of the fire pagoda
+    GOGGLES, // on the gallery of the harbour light
+    FEATHER, // in the crown of the elder tree
+    RELICS
+};
+struct RelicPlace
+{
+    const char *name;
+    const char *gives;
+    int region;
+    Pnt3f at;  // its foot
+    bool dive; // else one comes to it through the air
+};
+const RelicPlace &relicPlace(int relic);
+
 class Album
 {
   public:
+    static constexpr float kTouches = 5.5f; // units, to a relic
+    // The relic one touches there that is still there; -1: none.
+    int touched(const Pnt3f &feet) const;
+    bool take(int relic); // false: it has been, or there is none
+    void put(int relic);  // back, for who tries things out
+    bool took(int relic) const
+    {
+        return relic >= 0 && relic < RELICS && m_took[static_cast<size_t>(relic)];
+    }
+    int relics() const;       // how many
     bool collect(int ticket); // false: it has it, or there is none
     bool has(int ticket) const;
     int count() const;
@@ -159,6 +198,7 @@ class Album
   private:
     std::vector<bool> m_has;
     std::array<int, static_cast<size_t>(Gift::Kinds)> m_gifts = {};
+    std::array<bool, RELICS> m_took = {};
 };
 
 Abilities abilities(const Blueprints &blueprints, const Album &album);
@@ -181,7 +221,9 @@ class TideGate
     static constexpr float kShuts = 90.0f;   // units round it no rails go under water
 
     TideGate() = default;
-    TideGate(float x, float z) : m_x(x), m_z(z)
+    // `byHand`: a wheel winds its spring (HandWorks), and no wave does; it does
+    // not unwind either.
+    TideGate(float x, float z, bool byHand = false) : m_x(x), m_z(z), m_byHand(byHand)
     {
     }
     float x() const // of the float, and of the gate deep under it
@@ -233,6 +275,7 @@ class TideGate
         float width;  // seconds
     };
     float m_x = 0.0f, m_z = 0.0f;
+    bool m_byHand = false;
     std::vector<Ring> m_rings;
     float m_height = 0.0f;
     float m_turned = 0.0f; // where it last turned back
@@ -251,6 +294,7 @@ struct GatePlace
 {
     const char *name;
     float x, z;
+    bool byHand;
 };
 const GatePlace &gatePlace(int gate);
 
@@ -363,8 +407,10 @@ class Scrapbook
 //
 // * Echoes of the old days
 //========================================================================
-// Who still sits, waits or works where they always did: seen only from close
-// by, as light, and gone again when one goes. Nothing depends on them.
+// Who sat, waited or worked there once. They come when the great bell in the
+// clock tower has been rung by hand, and for as long as the islands remember it:
+// seen only from close by, as light, and gone again when one goes. Nothing
+// depends on them.
 struct Echo
 {
     enum Doing : unsigned char
@@ -372,7 +418,8 @@ struct Echo
         Sitting,
         Standing,
         Waving,
-        Working
+        Working,
+        Strolling // to and fro, the way they face
     };
     const char *name;
     int region;
@@ -383,12 +430,34 @@ struct Echo
     float faces; // radians, 0 towards +x
 };
 const std::vector<Echo> &echoes();
+// Who else is at the market under the clock (MARKET), and comes and goes with it.
+constexpr int MARKET = 0;
+const std::vector<Echo> &market();
 
 class Echoes
 {
   public:
     static constexpr float kNear = 42.0f, kFar = 95.0f; // units: all of it, nothing
     static constexpr float kComes = 1.6f;               // seconds
+    static constexpr float kRemembers = 420.0f;         // ... after the bell
+    static constexpr float kFades = 12.0f;              // ... the last of them
+    // The great bell has been struck.
+    void ring()
+    {
+        m_rung = kRemembers;
+    }
+    void forget()
+    {
+        m_rung = 0.0f;
+    }
+    float rung() const // seconds the islands still remember it
+    {
+        return m_rung;
+    }
+    void remember(float seconds)
+    {
+        m_rung = seconds >= 0.0f && seconds <= kRemembers ? seconds : 0.0f;
+    }
     // Someone is at (x, z): the echo they have come upon, once each time they
     // do; -1: none.
     int advance(float x, float z, float seconds);
@@ -404,6 +473,7 @@ class Echoes
   private:
     unsigned int m_met = 0;
     int m_at = -1; // the one they are with
+    float m_rung = 0.0f;
     std::vector<float> m_strength;
 };
 
@@ -437,10 +507,10 @@ struct Progress
     // What the player comes upon there; -1: nothing new.
     struct Found
     {
-        int ticket = -1, secret = -1, scrap = -1, echo = -1;
+        int ticket = -1, secret = -1, scrap = -1, echo = -1, relic = -1;
         bool any() const
         {
-            return ticket >= 0 || secret >= 0 || scrap >= 0 || echo >= 0;
+            return ticket >= 0 || secret >= 0 || scrap >= 0 || echo >= 0 || relic >= 0;
         }
     };
     Found explore(const Moment &moment, const Weather &weather, float seconds);

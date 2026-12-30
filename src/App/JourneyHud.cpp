@@ -16,6 +16,8 @@
 #include "JourneyMap.h"
 #include "Realm.h"
 #include "RealmRails.h"
+#include "TrainModel.h"
+#include "WorkPlaces.h"
 #include "Ui/PixelFont.h"
 
 namespace
@@ -96,6 +98,47 @@ std::string clockOf(float hour)
 
 //************************************************************************
 //
+// * The first steps
+//========================================================================
+void JourneyTutorial::start(int step)
+{
+    *this = JourneyTutorial();
+    m_step = m_shown = (std::min)(static_cast<int>(Done), (std::max)(0, step));
+}
+
+void JourneyTutorial::did(Step step)
+{
+    if (step < Done)
+        m_did[step] = true;
+}
+
+void JourneyTutorial::advance(float seconds)
+{
+    if (m_shown == m_step)
+    {
+        m_there = (std::min)(1.0f, m_there + seconds / kFades);
+        m_since += seconds;
+        // (long enough to see what it was that is done)
+        if (m_step < Done && m_since > 2.0f &&
+            (m_did[m_step] || (m_step == World && m_since > kReads) ||
+             (m_step == Hands && m_since > 4.0f * kReads)))
+            ++m_step;
+        return;
+    }
+    m_there -= seconds / kFades;
+    if (m_there > 0.0f)
+        return;
+    m_there = m_since = 0.0f;
+    m_shown = m_step;
+}
+
+float JourneyTutorial::strength() const
+{
+    return m_shown < Done ? smooth(0.0f, 1.0f, m_there) : 0.0f;
+}
+
+//************************************************************************
+//
 // * What is said
 //========================================================================
 void JourneyHud::reset()
@@ -136,6 +179,16 @@ void JourneyHud::announce(const std::string &title, const std::string &under)
         m_waiting.emplace_back(title, under);
         return;
     }
+    m_title = title;
+    m_under = under;
+    m_titleAt = m_time;
+}
+
+void JourneyHud::announceNow(const std::string &title, const std::string &under)
+{
+    constexpr float kRead = 2.0f; // seconds
+    if (m_time - m_titleAt < kRead)
+        m_waiting.emplace(m_waiting.begin(), m_title, m_under);
     m_title = title;
     m_under = under;
     m_titleAt = m_time;
@@ -234,8 +287,9 @@ float JourneyHud::View::shines() const
 Pnt3f JourneyHud::View::lamp() const
 {
     const RailRoute::Place front = game.front();
-    return Pnt3f(front.at.x + front.forward.x * 3.4f, front.at.y + front.forward.y * 3.4f + 2.6f,
-                 front.at.z + front.forward.z * 3.4f);
+    // (the lantern on the smokebox's door)
+    return Pnt3f(front.at.x - front.forward.x * 1.7f, front.at.y - front.forward.y * 1.7f + 4.78f,
+                 front.at.z - front.forward.z * 1.7f);
 }
 
 //************************************************************************
@@ -369,12 +423,15 @@ void JourneyHud::paintLamps(EditOverlay::Painter &painter, const View &v) const
 // that comes with them.
 void JourneyHud::paintTravelers(EditOverlay::Painter &painter, const View &v) const
 {
+    if (v.cutscene.playing())
+        return;
     painter.inWorld(3.0f);
     const Pnt3f here = v.game.whereabouts();
     const float beat = 0.5f + 0.5f * sinf(m_time * 3.0f);
     for (const JourneyGame::Station &stop : v.game.stations())
     {
-        if (stop.traveler < 0 || v.game.progress().blueprints.aboard(stop.traveler))
+        if (stop.traveler < 0 || !v.game.travelersEnabled() ||
+            v.game.progress().blueprints.aboard(stop.traveler))
             continue;
         const Pnt3f lantern(stop.at.x, stop.at.y + 9.0f, stop.at.z);
         const float near =
@@ -387,7 +444,9 @@ void JourneyHud::paintTravelers(EditOverlay::Painter &painter, const View &v) co
         v.game.meeting() && comes >= 0.0f && comes < 0.9f)
     {
         const Pnt3f at =
-            v.game.route().place(v.game.distance() - 6.0f * static_cast<float>(v.game.cars())).at;
+            v.game.route()
+                .place(v.game.distance() - v.game.train() - 0.5f * TrainModel::kGrandCoach)
+                .at;
         const Pnt3f over(at.x, at.y + 3.0f, at.z);
         glow(painter, over, v.sizeAt(over, 9.0f + 14.0f * comes), 1.0f - comes / 0.9f, 1.0f, 0.82f,
              0.45f);
@@ -445,91 +504,117 @@ void JourneyHud::paintGates(EditOverlay::Painter &painter, const View &v) const
     }
 }
 
-// People of the old days, drawn with light: a head, shoulders, arms that move
-// a little, and motes that rise from them.
-void JourneyHud::paintEchoes(EditOverlay::Painter &painter, const View &v) const
+// Who is there while the great bell is remembered, where they stand this moment:
+// who strolls goes to and fro, and turns at each end.
+std::vector<JourneyHud::Figure> JourneyHud::figures(const JourneyGame &game, float time)
 {
-    if (!v.game.expedition() || v.cutscene.playing())
-        return;
     using Expedition::Echo;
-    const std::vector<Echo> &all = Expedition::echoes();
-    painter.inWorld(0.6f);
-    for (size_t i = 0; i < all.size(); ++i)
+    std::vector<Figure> out;
+    const std::vector<Echo> &all = Expedition::echoes(), &market = Expedition::market();
+    for (size_t i = 0; i < all.size() + market.size(); ++i)
     {
-        const float strength = v.game.progress().echoes.strength(static_cast<int>(i));
+        const bool chief = i < all.size();
+        const float strength =
+            game.progress().echoes.strength(chief ? static_cast<int>(i) : Expedition::MARKET);
         if (strength <= 0.01f)
             continue;
-        const Echo &echo = all[i];
-        const float cx = cosf(echo.faces), cz = sinf(echo.faces);
+        const Echo &echo = chief ? all[i] : market[i - all.size()];
+        const bool strolls = echo.doing == Echo::Strolling;
+        const float pace = 0.3f * time + 1.9f * static_cast<float>(i);
+        const float gone = strolls ? 11.0f * sinf(pace) : 0.0f;
+        const float on = strolls && cosf(pace) < 0.0f ? -1.0f : 1.0f;
+        const float ax = cosf(echo.faces), az = sinf(echo.faces);
         for (int who = 0; who < echo.people; ++who)
         {
             const float aside =
-                3.6f * (static_cast<float>(who) - 0.5f * static_cast<float>(echo.people - 1));
-            const float x = echo.x - cz * aside, z = echo.z + cx * aside;
-            float foot = v.game.land().ground ? v.game.land().ground(x, z) : 0.0f;
+                3.4f * (static_cast<float>(who) - 0.5f * static_cast<float>(echo.people - 1));
+            Figure figure;
+            figure.feet =
+                Pnt3f(echo.x + ax * gone - az * aside, 0.0f, echo.z + az * gone + ax * aside);
+            figure.feet.y =
+                game.land().ground ? game.land().ground(figure.feet.x, figure.feet.z) : 0.0f;
             if (echo.platform)
                 for (const RealmRails::Station &station : RealmRails::stations())
                 {
                     const RealmRails::Point p = RealmRails::at(
                         RealmRails::lines()[static_cast<size_t>(station.line)], station.point);
-                    if (hypotf(p.x - x, p.z - z) < 40.0f)
-                        foot = Realm::platformOver(p.y);
+                    if (hypotf(p.x - figure.feet.x, p.z - figure.feet.z) < 40.0f)
+                        figure.feet.y = Realm::platformOver(p.y);
                 }
-            const float phase = m_time * 0.9f + 1.7f * static_cast<float>(who);
-            const bool sits = echo.doing == Echo::Sitting;
-            const float hips = sits ? 1.7f : 2.1f, breathes = 0.05f * sinf(1.3f * phase);
-            const auto dab = [&](float ahead, float right, float up, float size, float much) {
-                const Pnt3f at(x + cx * ahead - cz * right, foot + up + breathes,
-                               z + cz * ahead + cx * right);
-                const float p[3] = {at.x, at.y, at.z};
-                painter.dot(p, v.sizeAt(at, size * 2.1f),
-                            EditOverlay::colour(1.0f, 0.72f, 0.38f, 0.10f * much * strength), true);
-                painter.dot(p, v.sizeAt(at, size),
-                            EditOverlay::colour(1.0f, 0.88f, 0.64f, 0.34f * much * strength), true);
-            };
-            const auto limb = [&](const Pnt3f &a, const Pnt3f &b,
-                                  float size) { // (ahead, right, up)
-                for (int k = 0; k <= 4; ++k)
-                {
-                    const Pnt3f at = mixed(a, b, 0.25f * static_cast<float>(k));
-                    dab(at.x, at.y, at.z, size, 0.8f);
-                }
-            };
-            dab(0.0f, 0.0f, hips + 2.5f, 1.15f, 1.3f); // the head
-            limb(Pnt3f(0.0f, 0.0f, hips), Pnt3f(0.0f, 0.0f, hips + 1.6f), 1.25f);
-            for (const float side : {-0.38f, 0.38f})
-            {
-                if (sits)
-                {
-                    limb(Pnt3f(0.0f, side, hips), Pnt3f(1.3f, side, hips), 0.62f);
-                    limb(Pnt3f(1.3f, side, hips), Pnt3f(1.35f, side, 0.2f), 0.55f);
-                }
-                else
-                    limb(Pnt3f(0.0f, side, hips), Pnt3f(0.0f, side, 0.2f), 0.62f);
-                // the arms: in the lap, waving, or at work
-                const bool right = side > 0.0f;
-                Pnt3f hand(sits ? 0.9f : 0.15f, 1.9f * side, hips + 0.2f);
-                if (echo.doing == Echo::Waving && right)
-                    hand = Pnt3f(0.2f, 1.1f + 0.5f * sinf(3.2f * phase), hips + 3.2f);
-                else if (echo.doing == Echo::Working)
-                    hand = Pnt3f(1.2f, 0.9f * side, hips + 0.9f + 0.5f * sinf(2.4f * phase + side));
-                else if (sits && right)
-                    hand = Pnt3f(0.9f, 0.4f,
-                                 hips + 0.6f + 1.0f * smooth(0.6f, 1.0f, sinf(0.6f * phase)));
-                limb(Pnt3f(0.0f, 1.9f * side, hips + 1.4f), hand, 0.5f);
-            }
-            for (int k = 0; k < 9; ++k)
-            {
-                const float turn = 0.22f * m_time + 0.618034f * static_cast<float>(k + 3 * who);
-                const float up = turn - floorf(turn), round = 2.4f * static_cast<float>(k);
-                const Pnt3f at(x + 1.5f * cosf(round + up), foot + 0.5f + 6.0f * up,
-                               z + 1.5f * sinf(round + up));
-                const float p[3] = {at.x, at.y, at.z};
-                painter.dot(p, (std::max)(2.0f, v.sizeAt(at, 0.22f)),
-                            EditOverlay::colour(1.0f, 0.86f, 0.56f,
-                                                0.7f * strength * sinf(3.1415927f * up)),
-                            true);
-            }
+            figure.faces = echo.faces + (on < 0.0f ? 3.1415927f : 0.0f);
+            figure.doing = echo.doing;
+            // (they walk slower where they turn)
+            figure.pace = strolls ? fabsf(cosf(pace)) : 0.0f;
+            figure.stride = strolls ? 1.15f * fabsf(gone) : 0.0f;
+            figure.strength = strength;
+            figure.who = static_cast<int>(3 * i) + who;
+            out.push_back(figure);
+        }
+    }
+    return out;
+}
+
+// The people themselves are drawn as those of the train are (JourneyPlay::
+// echoes()); round them hangs the light they came with.
+void JourneyHud::paintEchoes(EditOverlay::Painter &painter, const View &v) const
+{
+    if (!v.game.expedition() || v.cutscene.playing())
+        return;
+    painter.inWorld(0.6f);
+    for (const Figure &figure : figures(v.game, m_time))
+    {
+        // (the most while they come and go)
+        const float comes = 4.0f * figure.strength * (1.0f - figure.strength);
+        const Pnt3f middle = figure.feet + Pnt3f(0.0f, 2.4f, 0.0f);
+        glow(painter, middle, v.sizeAt(middle, 7.0f), 0.16f * figure.strength + 0.5f * comes, 1.0f,
+             0.80f, 0.46f);
+        for (int k = 0; k < 10; ++k)
+        {
+            const float turn = 0.22f * m_time + 0.618034f * static_cast<float>(k + 3 * figure.who);
+            const float up = turn - floorf(turn), round = 2.4f * static_cast<float>(k);
+            const Pnt3f at(figure.feet.x + 1.6f * cosf(round + up),
+                           figure.feet.y + 0.3f + 6.5f * up,
+                           figure.feet.z + 1.6f * sinf(round + up));
+            const float p[3] = {at.x, at.y, at.z};
+            painter.dot(p, (std::max)(2.0f, v.sizeAt(at, 0.2f)),
+                        EditOverlay::colour(1.0f, 0.86f, 0.56f,
+                                            0.8f * figure.strength * sinf(3.1415927f * up)),
+                        true);
+        }
+    }
+}
+
+// A gleam over what nobody has taken yet: a star that comes and goes, and motes
+// that rise from it. From the seat under the glass it is seen from further away.
+void JourneyHud::paintRelics(EditOverlay::Painter &painter, const View &v) const
+{
+    if (!v.game.expedition() || !v.game.works().any() || v.cutscene.playing())
+        return;
+    painter.inWorld(0.8f);
+    const float far = v.domed ? 1600.0f : 750.0f;
+    for (int i = 0; i < Expedition::RELICS; ++i)
+    {
+        const Expedition::RelicPlace &relic = Expedition::relicPlace(i);
+        const float away = hypotf(relic.at.x - v.eye.x, relic.at.z - v.eye.z);
+        if (away > far || v.game.progress().album.took(i))
+            continue;
+        const float strength =
+            (1.0f - smooth(0.8f * far, far, away)) * (0.55f + 0.45f * smooth(8.0f, 40.0f, away));
+        const float beat = 0.5f + 0.5f * sinf(2.1f * m_time + 1.3f * static_cast<float>(i));
+        const Pnt3f over = relic.at + Pnt3f(0.0f, 5.6f, 0.0f);
+        glow(painter, over, (std::max)(v.height * 0.020f, v.sizeAt(over, 1.4f + 0.9f * beat)),
+             strength * (0.7f + 0.5f * beat), 1.0f, 0.84f, 0.42f);
+        for (int k = 0; k < 14; ++k)
+        {
+            const float turn = 0.17f * m_time + 0.618034f * static_cast<float>(k);
+            const float up = turn - floorf(turn), round = 2.4f * static_cast<float>(k) + 2.0f * up;
+            const Pnt3f at(relic.at.x + 2.3f * cosf(round), relic.at.y + 0.4f + 8.0f * up,
+                           relic.at.z + 2.3f * sinf(round));
+            const float p[3] = {at.x, at.y, at.z};
+            painter.dot(
+                p, (std::max)(2.0f, v.sizeAt(at, 0.2f)),
+                EditOverlay::colour(1.0f, 0.90f, 0.60f, 0.8f * strength * sinf(3.1415927f * up)),
+                true);
         }
     }
 }
@@ -540,9 +625,12 @@ void JourneyHud::paint(EditOverlay::Painter &painter, const View &v) const
     paintLamps(painter, v);
     painter.inWorld(0.0f);
     paintSteam(painter, v);
+    paintPuffs(painter, v);
+    paintScene(painter, v);
     paintTravelers(painter, v);
     paintGates(painter, v);
     paintEchoes(painter, v);
+    paintRelics(painter, v);
     painter.onTop();
     paintThermals(painter, v);
     paintGlider(painter, v);
@@ -565,9 +653,7 @@ void JourneyHud::paintSky(EditOverlay::Painter &painter, const View &v) const
 {
     painter.inWorld(0.0f);
     const float night = smooth(18.8f, 20.6f, v.hour) + 1.0f - smooth(4.0f, 5.4f, v.hour);
-    const float aurora = v.game.expedition() || v.cutscene.playing()
-                             ? night * v.cutscene.weather(v.game).aurora
-                             : 0.0f;
+    const float aurora = night * v.aurora;
     if (aurora > 0.01f && v.eye.y > PlayerController::kSea)
     {
         constexpr int kCurtains = 3, kFolds = 72, kSteps = 5;
@@ -668,7 +754,8 @@ void JourneyHud::paintSteam(EditOverlay::Painter &painter, const View &v) const
     const RailRoute &route = v.game.route();
     const float speed = v.game.speed();
     const int lever = v.game.lever();
-    const bool works = !v.game.coasts() && lever != JourneyGame::Stop;
+    // (in a scene nobody has a hand on the lever: paintScene())
+    const bool works = !v.cutscene.playing() && !v.game.coasts() && lever != JourneyGame::Stop;
     const float power = v.game.rushes() ? 1.0f : lever == JourneyGame::Full ? 0.55f : 0.32f;
     constexpr int kPuffs = 48;     // small ones, many: a few big ones are bubbles
     constexpr float kLasts = 1.1f; // seconds
@@ -705,6 +792,162 @@ void JourneyHud::paintSteam(EditOverlay::Painter &painter, const View &v) const
                        wheel.at.y + 0.5f + (3.0f + 2.0f * c) * age - 6.0f * age * age,
                        wheel.at.z + wheel.forward.x * (side + 2.4f * b * age));
         glow(painter, at, v.sizeAt(at, 1.1f), grinds * (1.0f - age), 1.0f, 0.62f, 0.22f);
+    }
+}
+
+namespace
+{
+// How bright what floats in the air is: by day white, in the evening as the sky.
+ui::Color vapour(float hour, float strength)
+{
+    const float day = smooth(5.4f, 7.6f, hour) * (1.0f - smooth(16.8f, 19.4f, hour));
+    const float warm = smooth(16.0f, 17.4f, hour) * (1.0f - smooth(18.6f, 19.6f, hour));
+    const float light = 0.34f + 0.62f * day;
+    return EditOverlay::colour(light + 0.10f * warm, light, light + 0.03f - 0.08f * warm, strength);
+}
+
+// One cloudlet: soft at its edge, as much as two rounds can be.
+void cloudlet(EditOverlay::Painter &painter, const JourneyHud::View &v, const Pnt3f &at, float wide,
+              float strength)
+{
+    // (not right before the camera: that would be fog)
+    const float off = std::hypot(at.x - v.eye.x, at.y - v.eye.y, at.z - v.eye.z);
+    strength *= smooth(3.0f + wide, 9.0f + 2.0f * wide, off);
+    if (strength <= 0.004f)
+        return;
+    const float p[3] = {at.x, at.y, at.z};
+    painter.dot(p, v.sizeAt(at, wide), vapour(v.hour, 0.45f * strength), true);
+    painter.dot(p, v.sizeAt(at, 0.62f * wide), vapour(v.hour, 0.55f * strength), true);
+}
+
+// What an engine lets go: out of its chimney in great white billows that stay
+// where they were; while it draws away, low jets at both sides of its wheels.
+// `behind`: where its rails are so far behind its front.
+template <class Behind>
+void billows(EditOverlay::Painter &painter, const JourneyHud::View &v, const Behind &behind,
+             float speed, float time)
+{
+    constexpr int kPuffs = 130;
+    const float kLasts = 3.4f - 1.5f * smooth(20.0f, 50.0f, speed);
+    constexpr float kChimney = 3.6f, kTop = 7.2f;
+    const float works = 0.40f + 0.60f * smooth(2.0f, 14.0f, speed);
+    for (int i = 0; i < kPuffs; ++i)
+    {
+        const float turn = time / kLasts + static_cast<float>(i) / kPuffs;
+        const float age = turn - floorf(turn);
+        const float seed = 12.9f * floorf(turn) + 7.7f * static_cast<float>(i);
+        const float a = sinf(seed), b = sinf(1.9f * seed + 1.0f), c = sinf(2.7f * seed + 3.0f);
+        const RailRoute::Place from = behind(kChimney + speed * age * kLasts);
+        // (it shoots up, is held by the air, and drifts off with it)
+        const float up = 13.0f * (1.0f - (1.0f - age) * (1.0f - age)) * (0.75f + 0.25f * b);
+        const float wide = 0.25f + 3.4f * age;
+        const Pnt3f at(from.at.x + wide * 0.8f * a + 5.0f * age * age, from.at.y + kTop + up,
+                       from.at.z + wide * 0.8f * c + 3.0f * age * age);
+        cloudlet(painter, v, at, (0.9f + 3.6f * age) * (1.0f + 0.5f * smooth(20.0f, 50.0f, speed)),
+                 works * 0.62f * smooth(0.0f, 0.05f, age) * (1.0f - age) * (1.0f - age));
+    }
+    const float draws = 1.0f - smooth(16.0f, 34.0f, speed);
+    for (int i = 0; draws > 0.01f && i < 44; ++i)
+    {
+        const float turn = 0.62f * time + static_cast<float>(i) / 44.0f;
+        const float age = turn - floorf(turn);
+        const float seed = 31.3f * floorf(turn) + 5.3f * static_cast<float>(i);
+        const float a = sinf(seed), c = sinf(2.3f * seed + 1.0f);
+        const RailRoute::Place wheel = behind(4.0f + 1.5f * a);
+        const float side = (i % 2 == 0 ? 1.0f : -1.0f) * (2.1f + 5.0f * age);
+        const Pnt3f at(wheel.at.x - wheel.forward.z * side + wheel.forward.x * 2.0f * c * age,
+                       wheel.at.y + 1.3f + 1.8f * age + 0.5f * c * age,
+                       wheel.at.z + wheel.forward.x * side + wheel.forward.z * 2.0f * c * age);
+        cloudlet(painter, v, at, 0.5f + 2.0f * age,
+                 0.42f * draws * smooth(0.0f, 0.08f, age) * (1.0f - age));
+    }
+}
+} // namespace
+
+void JourneyHud::paintPuffs(EditOverlay::Painter &painter, const View &v) const
+{
+    painter.inWorld(1.0f);
+    if (v.puffs)
+        for (const Puff &puff : *v.puffs)
+            if (puff.age > 0.0f)
+                cloudlet(painter, v, puff.at, puff.wide * (0.8f + 2.6f * puff.age),
+                         0.9f * smooth(0.0f, 0.06f, puff.age) * (1.0f - puff.age));
+}
+
+// What makes the pictures of a scene live: the steam of every train there is,
+// the smoke over the roofs of the old days, and the dust in the light of the
+// great hall.
+void JourneyHud::paintScene(EditOverlay::Painter &painter, const View &v) const
+{
+    if (!v.cutscene.playing())
+        return;
+    // (in a tunnel it would only be fog)
+    const RailRoute &route = v.game.route();
+    if (v.cutscene.kind() != ExpeditionCutscene::Kind::Intro || !v.cutscene.underRock())
+        billows(
+            painter, v,
+            [&](float d) { return route.place((std::max)(0.0f, v.game.distance() - d)); },
+            v.game.speed(), m_time);
+    if (const ExpeditionCutscene::Companion other = v.cutscene.companion(); other.way)
+    {
+        const std::vector<Pnt3f> &way = *other.way;
+        const auto behind = [&](float d) {
+            const float at = kept((other.along - d) / ExpeditionCutscene::Companion::kStep, 0.0f,
+                                  static_cast<float>(way.size()) - 1.01f);
+            const size_t i = static_cast<size_t>(at);
+            RailRoute::Place place;
+            place.at = mixed(way[i], way[i + 1], at - static_cast<float>(i));
+            place.forward =
+                Pnt3f(way[i + 1].x - way[i].x, way[i + 1].y - way[i].y, way[i + 1].z - way[i].z);
+            place.forward.normalize();
+            return place;
+        };
+        billows(painter, v, behind, other.speed, m_time + 0.7f);
+        painter.inWorld(2.0f);
+        const Pnt3f lamp = behind(1.7f).at;
+        const Pnt3f shines(lamp.x, lamp.y + 4.8f, lamp.z);
+        glow(painter, shines,
+             (std::max)(0.010f * v.height, (std::min)(0.10f * v.height, v.sizeAt(shines, 9.0f))),
+             0.8f * v.shines(), 1.0f, 0.72f, 0.34f);
+        painter.inWorld(0.0f);
+    }
+    if (v.cutscene.kind() != ExpeditionCutscene::Kind::Intro || !v.game.era().intactOldBridges())
+        return;
+    for (size_t k = 0; v.chimneys && k < v.chimneys->size(); ++k)
+    {
+        const Pnt3f &top = (*v.chimneys)[k];
+        constexpr int kPuffs = 26;
+        for (int i = 0; i < kPuffs; ++i)
+        {
+            const float turn =
+                0.11f * m_time + static_cast<float>(i) / kPuffs + 0.37f * static_cast<float>(k);
+            const float age = turn - floorf(turn);
+            const float seed = 9.7f * floorf(turn) + 3.1f * static_cast<float>(i);
+            const Pnt3f at(top.x + 15.0f * age * age + 1.2f * age * sinf(seed), top.y + 24.0f * age,
+                           top.z + 9.0f * age * age + 1.2f * age * sinf(1.7f * seed));
+            cloudlet(painter, v, at, 1.1f + 4.6f * age,
+                     0.40f * smooth(0.0f, 0.08f, age) * (1.0f - age));
+        }
+    }
+    // the dust in the hall, warm where the lamps are
+    const RailRoute::Place middle = route.place(v.game.distance());
+    if (v.cutscene.time() > 20.0f)
+        return;
+    for (int i = 0; i < 110; ++i)
+    {
+        const auto n = static_cast<float>(i);
+        const float x = 43.0f * sinf(12.9f * n) + 2.0f * sinf(0.21f * m_time + n);
+        const float z = 30.0f * sinf(7.3f * n + 1.0f) + 2.0f * sinf(0.17f * m_time + 2.0f * n);
+        const float y = 15.0f + 12.0f * sinf(3.7f * n) + 1.5f * sinf(0.3f * m_time + 3.0f * n);
+        const Pnt3f at(middle.at.x + x, middle.at.y + y, middle.at.z + z);
+        const float beat = 0.55f + 0.45f * sinf(0.9f * m_time + 5.0f * n);
+        const float off = std::hypot(at.x - v.eye.x, at.y - v.eye.y, at.z - v.eye.z);
+        const float p[3] = {at.x, at.y, at.z};
+        painter.dot(p, (std::min)(0.012f * v.height, v.sizeAt(at, 0.22f)),
+                    EditOverlay::colour(1.0f, 0.86f, 0.56f,
+                                        0.55f * beat * smooth(4.0f, 14.0f, off) *
+                                            (1.0f - smooth(70.0f, 120.0f, off))),
+                    true);
     }
 }
 
@@ -804,7 +1047,7 @@ void JourneyHud::paintGlider(EditOverlay::Painter &painter, const View &v) const
     for (int i = 0; i <= kCells; i += i == 0 || i == 5 ? 2 : 3)
         for (float ahead : {2.6f, -2.2f})
         {
-            const Pnt3f top = rib(i, ahead), hand = at(0.3f, i * 2 < kCells ? -0.9f : 0.9f, 0.0f);
+            const Pnt3f top = rib(i, ahead), hand = at(0.3f, i * 2 < kCells ? -1.1f : 1.1f, 2.9f);
             const float a[3] = {top.x, top.y, top.z}, b[3] = {hand.x, hand.y, hand.z};
             painter.line(a, b, 1.0f, EditOverlay::colour(0.16f, 0.14f, 0.13f, 0.7f));
         }
@@ -902,8 +1145,12 @@ std::string JourneyHud::help(const View &v)
                        ? (v.from.none() ? "Rails go on from here" : "Joins the rails there")
                    : v.from.none() ? (v.unfit ? v.unfit : "An anchor there")
                                    : "Rails to there";
+        if (!v.hands.empty())
+            return v.hands;
         if (v.player.mode() == PlayerController::Mode::Swim)
-            return "Hold [R]  Back to the nearest rails";
+            return v.player.diving()
+                       ? "[Space]  Up      [Shift]  Down      Hold [R]  Back to the rails"
+                       : "[Shift]  Dive      Hold [R]  Back to the nearest rails";
         if (v.player.mode() == PlayerController::Mode::Air && v.player.altitude() > 5.0f)
             return "[Space]  Open the paraglider";
         if (v.byRails && !v.player.gliding())
@@ -922,112 +1169,43 @@ std::string JourneyHud::help(const View &v)
         if (!v.over.none() && !(v.over == v.from))
             return "[Left click]  Join the rails there";
         if (v.over == v.from)
-            return "Point at where they should go    [Right click]  Take this away";
-        return "[Left click]  Rails to right there      [Wheel]  Higher or lower";
+            return "Point at where the rails should go";
+        return "[Left click]  Rails to right there";
     }
     switch (v.game.step())
     {
     case Step::Start:
         if (v.game.expedition())
-            return v.guide ? "Find 5 travelers   [P] Auto Ride   [W] Drive"
-                           : "[P] Auto Ride   [W] Drive";
+            return v.guide ? "[W]  Drive on      [P]  Auto Ride      [E]  Step off"
+                           : "[W]  Start the train      [P]  Auto Ride";
         return "The great lamps have gone dark.  [W]  Start the train";
     case Step::Turn:
         return "The end of the line.  [R]  Turn the train round";
-    case Step::Go:
-        if (v.game.expedition() && v.game.route().length() - v.game.distance() > 5.0f)
-            return "[P] Auto Ride   [W] Drive";
-        return v.game.route().length() - v.game.distance() > 5.0f ? "[W]  Drive on"
-                                                                  : "[R]  Turn the train round";
-    case Step::Fork:
-        return "A fork:  [A]  Left      [D]  Right";
-    case Step::Meet:
+    case Step::Faster: // (on an expedition a great lamp wakes with its town)
+        return v.game.expedition() ? std::string() : "It wants more light.  Faster is brighter";
+    default: // (a fork has its own arrows; where the rails end the train just stands)
         return std::string();
-    case Step::Lay:
-        if (v.game.expedition() && v.game.standing())
-        {
-            if (v.game.route().length() - v.game.distance() > 1.1f)
-                return "[P] Auto Ride   [W] Drive   [Left click] Extend";
-            if (v.plan.ok() && !v.tooFar && !v.nowhere)
-            {
-                if (v.game.waitingForTrack())
-                    return v.plan.to.none() ? "Stopped.   [Left click] Extend and ride"
-                                            : "Stopped.   [Left click] Join and ride";
-                return v.plan.to.none() ? "Stopped.   [Left click] Extend rails   [Tab] Drone"
-                                        : "Stopped.   [Left click] Join the rails";
-            }
-            return "Stopped. Aim across the gap   [Tab] Drone";
-        }
-        if (v.autoRide)
-            return "End of track ahead.  Slowing to a stop";
-        return v.follows ? std::string()
-                         : "The rails end.  Point at where they should go, and [Left click]";
-    case Step::Faster:
-        return "It wants more light.  Faster is brighter: [Wheel] lay the rails high, then down";
-    default:
-        break;
     }
-    if (v.follows || v.autoRide)
-        return std::string();
-    if (v.byHand > 0 && v.byHand < 4)
-        return v.tooFar ? "[Tab]  Build with the drone: forks, loops"
-                        : "[Left click]  Rails to where you point      [Tab]  With the drone: "
-                          "forks, loops";
-    if (v.byHand >= 4 && v.byHand < 7)
-        return "[F]  Let the rails follow where you look      [M]  Map";
-    return std::string();
 }
 
-// What the keys do there, for the line at the foot of the picture; less of it
-// once one knows.
+// What the keys do while one builds or looks round. Those of the train and of
+// who walks are in the pause menu, and not over the picture.
 std::string JourneyHud::keysLine(const View &v)
 {
     switch (v.mode)
     {
     case JourneyMode::Drone:
-        return v.from.none() ? "Left: choose   Ctrl+Z: undo   Space Shift: up, down   Tab: back"
-                             : "Left: lay   Right: take away   Ctrl+Z: undo   Tab: back";
+        return v.from.none() ? "Ctrl+Z: undo   Space Shift: up, down   Tab: back"
+                             : "Right: let go of it, take it away   Ctrl+Z: undo   Tab: back";
     case JourneyMode::Look:
         return "W A S D   E Q: up, down   Wheel: speed   M: map   G: back";
     case JourneyMode::Foot:
         if (v.planting)
             return "Let go of F: set it    Right: rather not    Wheel: height";
-        if (v.player.gliding())
-            return "W: dive   S: brake   A D: turn   Space: put it away";
-        if (v.player.mode() == PlayerController::Mode::Swim)
-            return "Space: leap   Shift: faster   Hold R: back to the rails";
-        if (v.onFootFor < 30.0f)
-            return "W A S D: walk   Shift: run   Space: jump, again: glide";
-        if (v.onFootFor < 75.0f)
-            return "E: board   Hold R: call the train   Hold F: anchor   Tab: drone";
-        if (v.game.expedition() && v.onFootFor < 100.0f)
-            return "B: throw a stone   Hold T: pocket watch   M: map";
-        return std::string();
+        break;
     case JourneyMode::Ride:
         break;
     }
-    // (each no wider than the smallest window)
-    if (v.game.waitingForTrack())
-        return "[Tab] Drone   [X] Stay parked   [R] Turn around";
-    if (v.autoRide)
-        return "[P] Take over   [V] View   [X] Brake";
-    if (v.game.expedition() && v.game.standing())
-    {
-        if (v.game.step() == JourneyGame::Step::Lay &&
-            v.game.route().length() - v.game.distance() <= 1.1f)
-            return "[Wheel] Height   [R] Turn around   [M] Map";
-        return "[E] Step off   [V] View   [M] Map";
-    }
-    if (v.driven < 25.0f)
-        return "P: Auto Ride   W S: speed   X: brake   C: roll";
-    if (v.driven < 45.0f)
-        return "E: step off   Space: jump off, again: glide   Tab: drone";
-    if (v.driven < 65.0f)
-        return "A D: forks   R: turn round   H: whistle   V: view";
-    if (v.driven < 85.0f)
-        return "M: map   G: look round   F: rails follow the look";
-    if (v.byHand > 0 && v.byHand < 7)
-        return "Right: undo   R: turn round   F: follow   M: map   Tab: drone";
     return std::string();
 }
 
@@ -1089,10 +1267,21 @@ void JourneyHud::layOutCard(ui::Gui &gui) const
     gui.text(x + 10, y + 17, two, {140, 104, 74, alpha(in)});
 }
 
-// Only the game's name, and how far a key that is held has skipped it.
+// Dark edges, as a film has them; the game's name and now and then a line; and
+// how far a key that is held has skipped it.
 void JourneyHud::layOutCutscene(ui::Gui &gui, const View &v) const
 {
     const int cx = gui.width() / 2;
+    const int bar = gui.height() * 11 / 100;
+    if (const int high = static_cast<int>(lroundf(static_cast<float>(bar) * v.bars)); high > 0)
+    {
+        gui.fill({0, 0, gui.width(), high}, {0, 0, 0, 255});
+        gui.fill({0, gui.height() - high, gui.width(), high}, {0, 0, 0, 255});
+    }
+    float strength = 0.0f;
+    if (const char *const line = v.cutscene.subtitle(strength); line && strength > 0.0f)
+        gui.text(cx, gui.height() - bar - 18, line, {244, 238, 224, alpha(0.92f * strength)},
+                 ui::Align::Center);
     if (const float title = v.cutscene.title(); title > 0.0f)
     {
         const int y = gui.height() / 3;
@@ -1132,7 +1321,7 @@ void JourneyHud::layOutCutscene(ui::Gui &gui, const View &v) const
 
 // Where the great lamps are, and what may be found nearby: for a while after
 // the train has whistled. How far off, only for tests and with F3.
-void JourneyHud::layOutMarks(ui::Gui &gui, const View &v) const
+void JourneyHud::layOutMarks(ui::Gui &gui, const View &v, const ui::Rect &card) const
 {
     if (!v.camera)
         return;
@@ -1150,6 +1339,9 @@ void JourneyHud::layOutMarks(ui::Gui &gui, const View &v) const
         const int aside = abs(x - gui.width() / 2);
         const bool meter = aside < 90 && v.game.landmark() > 0.0f && !v.game.lit();
         y = (std::max)(meter ? 86 : 62, static_cast<int>(py / scale));
+        // (nor under the card of the first steps, however long its name)
+        if (card.w > 0 && (meter || x < card.x + card.w + 50))
+            y = (std::max)(y, card.y + card.h + (meter ? 60 : 34));
         const int banner = gui.height() / 4;
         return !(m_time - m_titleAt < kBannerSeconds && aside < 110 && y > banner - 16 &&
                  y < banner + 64);
@@ -1164,6 +1356,12 @@ void JourneyHud::layOutMarks(ui::Gui &gui, const View &v) const
                   (1.0f - smooth(JourneyGame::kEcho - 1.5f, JourneyGame::kEcho, whistled));
     const ui::Color blue{190, 228, 255, alpha(0.9f * seen)};
     char text[96];
+    // over its place, but whole, however near the edge that is
+    const auto label = [&gui](int at, int top, const std::string &words, const ui::Color &color) {
+        const int half = ui::PixelFont::textWidth(words) / 2 + 3;
+        gui.text((std::min)(gui.width() - half, (std::max)(half, at)), top, words, color,
+                 ui::Align::Center);
+    };
     for (const JourneyGame::Beacon &beacon : v.game.beacons())
     {
         if (seen <= 0.0f)
@@ -1177,10 +1375,9 @@ void JourneyHud::layOutMarks(ui::Gui &gui, const View &v) const
         if (place(lamp, x, y))
         {
             if (v.game.visited(beacon.isle) || next || !measured)
-                gui.text(x, y - 30, v.game.visited(beacon.isle) ? beacon.name : "?", blue,
-                         ui::Align::Center);
+                label(x, y - 30, v.game.visited(beacon.isle) ? beacon.name : "?", blue);
             if (measured)
-                gui.text(x, y - 20, text, blue, ui::Align::Center);
+                label(x, y - 20, text, blue);
         }
         else if (next &&
                  (v.mode == JourneyMode::Drone || away > 220.0f)) // (nearer it is only too high)
@@ -1196,19 +1393,33 @@ void JourneyHud::layOutMarks(ui::Gui &gui, const View &v) const
                 gui.text(gui.width() - 6, gui.height() / 2, what + " >", blue, ui::Align::Right);
         }
     }
+    // (under the glass one sees twice as far, and what lies hidden as well)
+    const float sees = v.domed ? 2.0f * kSeesPlaces : kSeesPlaces;
+    if (v.domed && v.game.works().any())
+        for (int i = 0; i < Expedition::RELICS; ++i)
+        {
+            const Pnt3f at = Expedition::relicPlace(i).at;
+            const float away = hypotf(at.x - v.eye.x, at.z - v.eye.z);
+            if (away > sees || v.game.progress().album.took(i) ||
+                !place(at + Pnt3f(0.0f, 6.0f, 0.0f), x, y))
+                continue;
+            const ui::Color gold{255, 206, 96, alpha(1.0f - smooth(0.75f * sees, sees, away))};
+            snprintf(text, sizeof(text), "%d m", static_cast<int>(away));
+            label(x, y - 26, "Something hidden", gold);
+            label(x, y - 16, text, gold);
+        }
     for (const JourneyGame::Find &find : v.game.finds())
     {
         if (!place(find.mark, x, y))
             continue;
         const float away = hypotf(find.at.x - v.eye.x, find.at.z - v.eye.z);
-        if (find.since < 0.0f && away < kSeesPlaces)
+        if (find.since < 0.0f && away < sees)
             gui.text(x, y - 16, "?",
-                     {255, 228, 160, alpha(1.0f - smooth(0.75f * kSeesPlaces, kSeesPlaces, away))},
+                     {255, 228, 160, alpha(1.0f - smooth(0.75f * sees, sees, away))},
                      ui::Align::Center);
         else if (find.since > kBannerSeconds - 0.6f && find.since < 9.0f)
-            gui.text(x, y - 16, find.name,
-                     {255, 236, 190, alpha(1.0f - smooth(7.0f, 9.0f, find.since))},
-                     ui::Align::Center);
+            label(x, y - 16, find.name,
+                  {255, 236, 190, alpha(1.0f - smooth(7.0f, 9.0f, find.since))});
     }
 }
 
@@ -1304,8 +1515,8 @@ void JourneyHud::layOutMap(ui::Gui &gui, const View &v) const
             from = column;
         }
     }
-    const auto across = [&](float coordinate, float middle) {
-        return static_cast<int>(((coordinate - middle) / JourneyWake::kSpan + 0.5f) *
+    const auto across = [&](float place, float middle) {
+        return static_cast<int>(((place - middle) / JourneyWake::kSpan + 0.5f) *
                                 static_cast<float>(side));
     };
     const auto at = [&](const Pnt3f &p, int &x, int &y) {
@@ -1372,8 +1583,8 @@ void JourneyHud::layOutMap(ui::Gui &gui, const View &v) const
         }
     // who waits, and what is awake again
     for (const JourneyGame::Station &stop : v.game.stations())
-        if (stop.traveler >= 0 && !v.game.progress().blueprints.aboard(stop.traveler) &&
-            v.game.visited(stop.region + 1))
+        if (v.game.travelersEnabled() && stop.traveler >= 0 &&
+            !v.game.progress().blueprints.aboard(stop.traveler) && v.game.visited(stop.region + 1))
         {
             at(stop.at, x, y);
             gui.fill({x - 1, y - 1, 3, 3}, sinf(m_time * 3.0f) > -0.3f
@@ -1412,65 +1623,161 @@ void JourneyHud::layOutMap(ui::Gui &gui, const View &v) const
         gui.fill({x - 2, y - 2, 5, 5}, {0, 30, 40, 255});
         gui.fill({x - 1, y - 1, 3, 3}, {120, 230, 255, 255});
     }
+    // What is worked by hand, once it was seen: red while it keeps the train
+    // from going on. And the cars that wait.
+    const HandWorks &works = v.game.works();
+    for (int work = 0; work < WorkPlaces::OBSTACLES && works.any(); ++work)
+        if (works.seen(work))
+        {
+            const WorkPlaces::Point &p = WorkPlaces::control(work).at;
+            at(Pnt3f(p.x, p.y, p.z), x, y);
+            const bool open = works.open(work);
+            gui.fill({x - 3, y - 3, 7, 7}, {20, 14, 12, 255});
+            gui.fill({x - 2, y - 2, 5, 5},
+                     open ? ui::Color{96, 214, 120, 255} : ui::Color{236, 74, 56, 255});
+            gui.fill({x, y - 1, 1, open ? 3 : 2}, ui::kWhite);
+        }
+    for (int yard = 0; yard < WorkPlaces::YARDS; ++yard)
+        if (const int kind = works.standing(yard);
+            kind >= 0 && works.seen(WorkPlaces::GLIMMER_CAR + kind))
+        {
+            const WorkPlaces::Point p = WorkPlaces::onSpur(yard, works.car(kind).along);
+            at(Pnt3f(p.x, p.y, p.z), x, y);
+            gui.fill({x - 4, y - 2, 9, 5}, {20, 14, 12, 255});
+            gui.fill({x - 3, y - 1, 7, 2}, {92, 150, 255, 255});
+            gui.fill({x - 2, y + 1, 2, 1}, ui::kWhite);
+            gui.fill({x + 1, y + 1, 2, 1}, ui::kWhite);
+        }
     // the train
     at(v.game.front().at, x, y);
     gui.fill({x - 2, y - 2, 5, 5}, {40, 0, 0, 255});
     gui.fill({x - 1, y - 1, 3, 3}, {255, 90, 60, 255});
+    // how much there is still to find: here, not over the picture
+    const int lamps = v.game.beaconsLit(), allLamps = static_cast<int>(v.game.beacons().size());
+    const int places = v.game.found(), allPlaces = static_cast<int>(v.game.finds().size());
+    if (v.game.expedition())
+        snprintf(text, sizeof(text), "Places %d / %d      Tickets %d / %d", places, allPlaces,
+                 v.game.progress().album.count(), static_cast<int>(Expedition::tickets().size()));
+    else
+        snprintf(text, sizeof(text), "Lamps %d / %d      Places %d / %d", lamps, allLamps, places,
+                 allPlaces);
+    gui.text(gui.width() / 2, y0 + side + 5, text, {236, 230, 214, 230}, ui::Align::Center);
+    if (gui.height() - 12 >= y0 + side + 15) // (where there is a line left)
+        gui.text(gui.width() / 2, gui.height() - 12, "[M] Close   Red: train   Orange: route",
+                 ui::kWhite, ui::Align::Center);
 }
 
-// How long and how high the new rails are, and what is wrong with them.
+// How to build, small in the corner, while one does.
+// The card of the first steps, in the corner under what Esc does: dark, small
+// and see-through, over nothing one looks at.
+ui::Rect JourneyHud::layOutLesson(ui::Gui &gui, const View &v) const
+{
+    constexpr int kTop = 14;
+    const float strength = v.lesson ? v.lesson->strength() : 0.0f;
+    if (strength <= 0.0f)
+        return {};
+    struct Card
+    {
+        const char *title;
+        const char *lines[2];
+    };
+    constexpr Card kCards[JourneyTutorial::Done] = {
+        {"Drive the Train", {"[W] [S]  Throttle: R, 0, 1 to 4", "[X]  Brake      [V]  Camera"}},
+        {"Explore & Glide",
+         {"[E]  Step off      [W A S D]  Walk", "[Space]  Jump, in the air: paraglider"}},
+        {"Build & Repair",
+         {"[Tab] or [B]  Engineering Drone", "[Left click]  Lay   [Right click]  Remove"}},
+        {"World & Dive",
+         {"[M]  Map      [F9]  Event Test Mode", "In water: [Shift] Dive   [Space] Rise"}},
+        {"Work by Hand",
+         {"A red signal: walk to the lantern", "[E]  Hold: levers, wheels, points"}}};
+    const int step = v.lesson->shown();
+    const Card &card = kCards[step];
+    // (on foot B throws a stone)
+    const char *const first = step == JourneyTutorial::Build && v.afoot
+                                  ? "[Tab]  Engineering Drone, or hold [F]"
+                                  : card.lines[0];
+    constexpr const char *kHide = "[Enter] hide";
+    const int wide =
+        (std::max)({ui::PixelFont::textWidth(first), ui::PixelFont::textWidth(card.lines[1]),
+                    ui::PixelFont::textWidth(card.title) + 24 + ui::PixelFont::textWidth(kHide)}) +
+        18;
+    constexpr int kHigh = 42;
+    const ui::Color dark{10, 14, 20, alpha(0.62f * strength)};
+    // (its corners rounded, as far as square pixels can be)
+    gui.fill({4, kTop, wide - 4, 1}, dark);
+    gui.fill({3, kTop + 1, wide - 2, 1}, dark);
+    gui.fill({2, kTop + 2, wide, kHigh - 4}, dark);
+    gui.fill({3, kTop + kHigh - 2, wide - 2, 1}, dark);
+    gui.fill({4, kTop + kHigh - 1, wide - 4, 1}, dark);
+    gui.fill({2, kTop + 3, 2, kHigh - 6}, {255, 196, 92, alpha(0.9f * strength)});
+    gui.text(10, kTop + 5, card.title, {255, 226, 160, alpha(strength)});
+    gui.text(wide - 4, kTop + 5, kHide, {200, 206, 214, alpha(0.55f * strength)}, ui::Align::Right);
+    gui.text(10, kTop + 17, first, {236, 240, 246, alpha(0.95f * strength)});
+    gui.text(10, kTop + 28, card.lines[1], {236, 240, 246, alpha(0.95f * strength)});
+    // how far one is
+    for (int i = 0; i < JourneyTutorial::Done; ++i)
+        gui.fill({10 + 9 * i, kTop + kHigh - 3, 7, 1},
+                 i <= step ? ui::Color{255, 196, 92, alpha(0.9f * strength)}
+                           : ui::Color{200, 206, 214, alpha(0.3f * strength)});
+    return {2, kTop, wide, kHigh};
+}
+
+void JourneyHud::layOutBuilding(ui::Gui &gui, const View &v, int y) const
+{
+    for (const std::string &text : {help(v), keysLine(v)})
+        for (const std::string &line : wrapped(text, gui.width() - 12))
+        {
+            if (line.empty())
+                continue;
+            gui.text(2, y, line, {225, 232, 240, 170});
+            y += kLine;
+        }
+}
+
+// How long and how high the new rails are, and what is wrong with them: only
+// while one builds. On foot a faint cross, to throw at.
 void JourneyHud::layOutParts(ui::Gui &gui, const View &v) const
 {
     const int cx = gui.width() / 2, bottom = gui.height();
-    if (v.mode == JourneyMode::Look ||
-        (v.mode == JourneyMode::Ride && v.autoRide && !v.game.standing()))
+    if (!v.chooses && v.mode != JourneyMode::Foot)
         return;
-    const unsigned char seen = v.chooses ? 220 : 150;
-    gui.fill({cx - 4, bottom / 2, 9, 1}, {255, 255, 255, seen});
-    gui.fill({cx, bottom / 2 - 4, 1, 9}, {255, 255, 255, seen});
-    if (v.mode == JourneyMode::Ride ? v.game.begun() : v.chooses)
+    const unsigned char seen = v.chooses ? 200 : 80;
+    gui.fill({cx - 3, bottom / 2, 7, 1}, {255, 255, 255, seen});
+    gui.fill({cx, bottom / 2 - 3, 1, 7}, {255, 255, 255, seen});
+    if (!v.chooses)
+        return;
+    char text[96];
+    if (v.plan.why && !v.nowhere)
+        block(gui, bottom / 2 + 12, v.plan.why, {240, 150, 135, 255});
+    else if (v.plan.ok())
     {
-        char text[96];
-        if (v.plan.why && !v.nowhere && !v.quiet)
-            block(gui, bottom / 2 + 12, v.plan.why, {255, 130, 110, 255});
-        else if (v.plan.ok() && !v.tooFar)
-        {
-            // (how long only while building, where it matters)
-            snprintf(text, sizeof(text), "%s%s", v.plan.steep() ? "steep   " : "",
-                     !v.plan.to.none() ? "joins" : "");
-            if (v.chooses || v.measured)
-                snprintf(text, sizeof(text), "%d m%s%s", static_cast<int>(lroundf(v.plan.length)),
-                         v.plan.steep() ? "   steep" : "", !v.plan.to.none() ? "   joins" : "");
-            gui.text(cx, bottom / 2 + 12, text,
-                     v.plan.steep() ? ui::Color{255, 214, 90, 255} : ui::Color{150, 255, 170, 255},
-                     ui::Align::Center);
-            // (it may be laid, but the furnace is not made for it yet)
-            if (v.game.expedition() && v.plan.steepest > v.game.abilities().climbs + 0.02f)
-                block(gui, bottom / 2 + 24,
-                      v.game.progress().blueprints.has(Expedition::MOUNTAIN_CARPENTER)
-                          ? "Too steep from a stand: take a run-up"
-                          : "Take a run-up, or Lv.3 Reinforced Furnace",
-                      {255, 214, 90, 230});
-        }
-        // (above the lever, and only where it is of use)
-        const int low = v.chooses ? bottom : bottom - 42;
-        if (v.chooses || v.raise > 0.0f || (v.game.step() == JourneyGame::Step::Lay && !v.guide))
-        {
-            if (v.game.expedition() && !v.game.progress().blueprints.sandbox())
-            {
-                const int used = v.game.anchorsUsed(), all = v.game.abilities().anchors;
-                snprintf(text, sizeof(text), "Anchors %d / %d", used, all);
-                gui.text(gui.width() - 6, low - 34, text,
-                         used < all ? ui::Color{200, 206, 214, 200} : ui::Color{255, 130, 110, 255},
-                         ui::Align::Right);
-            }
-            snprintf(text, sizeof(text), "Height +%d", static_cast<int>(v.raise));
-            gui.text(gui.width() - 6, low - 23, text,
-                     v.raise > 0.0f ? ui::Color{255, 214, 120, 255} : ui::Color{200, 206, 214, 200},
-                     ui::Align::Right);
-            gui.text(gui.width() - 6, low - 12, "[Wheel]", {200, 206, 214, 160}, ui::Align::Right);
-        }
+        const ui::Color warm{250, 214, 140, 230};
+        snprintf(text, sizeof(text), "%d m%s%s", static_cast<int>(lroundf(v.plan.length)),
+                 v.plan.steep() ? "   steep" : "", !v.plan.to.none() ? "   joins" : "");
+        gui.text(cx, bottom / 2 + 12, text, v.plan.steep() ? warm : ui::Color{222, 234, 248, 220},
+                 ui::Align::Center);
+        // (it may be laid, but the furnace is not made for it yet)
+        if (v.game.expedition() && v.plan.steepest > v.game.abilities().climbs + 0.02f)
+            block(gui, bottom / 2 + 24,
+                  v.game.progress().blueprints.has(Expedition::MOUNTAIN_CARPENTER)
+                      ? "Too steep from a stand: take a run-up"
+                      : "Take a run-up, or Lv.3 Reinforced Furnace",
+                  warm);
     }
+    if (v.game.expedition() && !v.game.progress().blueprints.sandbox())
+    {
+        const int used = v.game.anchorsUsed(), all = v.game.abilities().anchors;
+        snprintf(text, sizeof(text), "Anchors %d / %d", used, all);
+        gui.text(gui.width() - 6, bottom - 34, text,
+                 used < all ? ui::Color{200, 206, 214, 200} : ui::Color{240, 150, 135, 255},
+                 ui::Align::Right);
+    }
+    snprintf(text, sizeof(text), "Height +%d", static_cast<int>(v.raise));
+    gui.text(gui.width() - 6, bottom - 23, text,
+             v.raise > 0.0f ? ui::Color{250, 214, 140, 230} : ui::Color{200, 206, 214, 200},
+             ui::Align::Right);
+    gui.text(gui.width() - 6, bottom - 12, "[Wheel]", {200, 206, 214, 160}, ui::Align::Right);
 }
 
 void JourneyHud::layOutFoot(ui::Gui &gui, const View &v) const
@@ -1493,12 +1800,12 @@ void JourneyHud::layOutFoot(ui::Gui &gui, const View &v) const
                  lifted ? ui::Color{255, 220, 150, 255} : ui::Color{190, 228, 255, 255},
                  ui::Align::Center);
     }
-    if (v.calling >= 0.0f && v.calling < 1.0f)
+    if (const float held = v.grips >= 0.0f ? v.grips : v.calling; held >= 0.0f && held < 1.0f)
     {
         constexpr int kWide = 60;
         const int x = cx - kWide / 2, y = bottom / 2 + 14;
         gui.fill({x - 1, y - 1, kWide + 2, 5}, {0, 0, 0, 150});
-        gui.fill({x, y, static_cast<int>(kWide * v.calling), 3}, {255, 214, 120, 255});
+        gui.fill({x, y, static_cast<int>(kWide * held), 3}, {255, 214, 120, 255});
     }
 }
 
@@ -1532,13 +1839,13 @@ void JourneyHud::layOutDrone(ui::Gui &gui, const View &v) const
 // The lever, and the steam there is, beside the train's light.
 void JourneyHud::layOutLever(ui::Gui &gui, const View &v) const
 {
-    constexpr const char *kNames[] = {"R", "0", "1", "2", "3"};
-    constexpr int kWide = 14;
+    constexpr const char *kNames[] = {"R", "0", "1", "2", "3", "4"};
+    constexpr int kWide = 14, kNotches = 6;
     // (beside the light, but inside the smallest window)
-    const int x0 = (std::min)(gui.width() / 2 + 88, gui.width() - 5 * (kWide + 2) - 2);
+    const int x0 = (std::min)(gui.width() / 2 + 88, gui.width() - kNotches * (kWide + 2) - 2);
     const int y = gui.height() - 28;
     const bool rolls = v.game.coasts();
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < kNotches; ++i)
     {
         const int x = x0 + i * (kWide + 2);
         const bool here = v.game.lever() == i - 1;
@@ -1546,17 +1853,16 @@ void JourneyHud::layOutLever(ui::Gui &gui, const View &v) const
         const ui::Color on = i == 0   ? ui::Color{120, 170, 255, 235}
                              : i == 1 ? ui::Color{235, 96, 80, 235}
                                       : ui::Color{255, 190, 80, 235};
-        gui.fill({x, y, kWide, 12}, here && !rolls ? on : dark);
-        if (!rolls)
+        gui.fill({x, y, kWide, 12}, here && !rolls && !v.autoRide ? on : dark);
+        if (!rolls && !v.autoRide)
             gui.text(x + kWide / 2, y + 2, kNames[i],
                      here ? ui::kWhite : ui::Color{200, 206, 214, 170}, ui::Align::Center);
     }
-    const int wide = 5 * kWide + 8;
+    const int wide = kNotches * (kWide + 2) - 2;
     if (v.autoRide)
     {
         gui.fill({x0, y, wide, 12}, {24, 84, 83, 235});
-        gui.text(x0 + wide / 2, y + 2, v.game.waitingForTrack() ? "WAIT" : "AUTO [P]", ui::kYellow,
-                 ui::Align::Center);
+        gui.text(x0 + wide / 2, y + 2, "AUTO [P]", ui::kYellow, ui::Align::Center);
     }
     else if (rolls)
     {
@@ -1570,35 +1876,6 @@ void JourneyHud::layOutLever(ui::Gui &gui, const View &v) const
              rushes          ? ui::Color{255, 255, 255, 255}
              : steam < 0.15f ? ui::Color{235, 96, 80, 255}
                              : ui::Color{186, 214, 226, 255});
-}
-
-// How much of it there is still to do.
-void JourneyHud::layOutCounts(ui::Gui &gui, const View &v) const
-{
-    const int bottom = gui.height();
-    char text[48];
-    if (v.game.expedition())
-        snprintf(text, sizeof(text), "Travelers %d / %d", v.game.progress().blueprints.reunited(),
-                 static_cast<int>(Expedition::TRAVELERS));
-    else
-        snprintf(text, sizeof(text), "Lamps %d / %d", v.game.beaconsLit(),
-                 static_cast<int>(v.game.beacons().size()));
-    if (v.mode == JourneyMode::Ride && v.game.expedition() && !v.map)
-    {
-        gui.text(6, bottom - 12, text, {190, 228, 255, 230});
-        return;
-    }
-    gui.text(6, bottom - 34, text, {190, 228, 255, 230});
-    snprintf(text, sizeof(text), "Places %d / %d", v.game.found(),
-             static_cast<int>(v.game.finds().size()));
-    gui.text(6, bottom - 23, text, {255, 228, 160, 230});
-    if (v.game.expedition())
-        snprintf(text, sizeof(text), "Tickets %d / %d", v.game.progress().album.count(),
-                 static_cast<int>(Expedition::tickets().size()));
-    else
-        snprintf(text, sizeof(text), "Awake %d%%",
-                 static_cast<int>(100.0f * v.game.map().share(-1)));
-    gui.text(6, bottom - 12, text, {210, 236, 200, 230});
 }
 
 // The train's light, as a block game's experience bar.
@@ -1658,10 +1935,6 @@ void JourneyHud::layOut(ui::Gui &gui, const View &v) const
     if (v.map)
     {
         layOutMap(gui, v);
-        if (gui.width() >= (std::max)(1, (gui.height() - 44) / kMapCells) * kMapCells + 194)
-            layOutCounts(gui, v);
-        gui.text(gui.width() / 2, bottom - 12, "[M] Close   Red: train   Orange: route", ui::kWhite,
-                 ui::Align::Center);
         return;
     }
     if (looking)
@@ -1669,14 +1942,15 @@ void JourneyHud::layOut(ui::Gui &gui, const View &v) const
         layOutBanner(gui);
         return;
     }
-    // The one line of help, at the top; the keys at the foot, and over them
-    // what is said.
-    if (const std::string text = help(v); !text.empty())
-        strip(gui, 12, text, ui::kYellow);
+    // How to build in the corner; any other help is one quiet line at the foot,
+    // and over it what is said.
+    const bool builds = v.chooses && !v.watch;
+    const ui::Rect card = layOutLesson(gui, v);
+    if (builds)
+        layOutBuilding(gui, v, card.w > 0 ? card.y + card.h + 4 : 14); // (under what Esc does)
     layOutForks(gui, v);
-    layOutMarks(gui, v);
+    layOutMarks(gui, v, card);
     layOutParts(gui, v);
-    layOutCounts(gui, v);
     if (v.mode == JourneyMode::Look)
     {
         char text[96];
@@ -1694,7 +1968,7 @@ void JourneyHud::layOut(ui::Gui &gui, const View &v) const
     // The great lamp's, once it has some.
     if (v.game.landmark() > 0.0f && !v.game.lit())
     {
-        const int wide = 120, x = cx - wide / 2, y = 34;
+        const int wide = 120, x = cx - wide / 2, y = card.w > 0 ? card.y + card.h + 6 : 34;
         gui.fill({x - 1, y - 1, wide + 2, 6}, {0, 0, 0, 150});
         gui.fill({x, y, static_cast<int>(static_cast<float>(wide) * v.game.landmark()), 4},
                  {130, 210, 255, 255});
@@ -1703,8 +1977,15 @@ void JourneyHud::layOut(ui::Gui &gui, const View &v) const
     layOutWatch(gui, v);
 
     int foot = bottom - 47;
-    if (const std::string keys = keysLine(v); !keys.empty())
-        foot -= block(gui, foot, keys, {220, 220, 220, 210}, true);
+    const std::string quiet = builds                        ? std::string()
+                              : v.mode == JourneyMode::Look ? keysLine(v)
+                              // (the card says it already)
+                              : v.mode == JourneyMode::Ride && v.lesson && v.lesson->on() &&
+                                      v.game.step() == JourneyGame::Step::Start
+                                  ? std::string()
+                                  : help(v);
+    if (!quiet.empty())
+        foot -= block(gui, foot, quiet, {220, 220, 220, 210}, true);
     else
         foot -= kLine;
     if (m_saidLeft > 0.0f)

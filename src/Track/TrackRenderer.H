@@ -9,6 +9,13 @@
                   start-up and sampled with nearest filtering. No
                   external image files are used.
 
+                  There are two of them. A loop is the minecarts' (light)
+                  track. A track with two ends (CTrack::open: Light the
+                  Archipelago's) is the grand train's: a wide gauge, heavy
+                  rails on iron plates and thick sleepers, in ballast on a
+                  timber deck; its measures are RailNetwork::Bed, so that one
+                  walks on what one sees.
+
                   Sleepers are placed at equal arc-length intervals using
                   a cumulative arc-length table, so their spacing stays
                   even no matter how the control points are spread.
@@ -46,6 +53,8 @@ class Pack;
 // texture pack gives its own). No OpenGL.
 std::vector<unsigned char> trackWoodPixels();
 std::vector<unsigned char> trackIronPixels();
+// The heavy track's ballast; no pack gives another.
+std::vector<unsigned char> trackGravelPixels();
 // Both renderers use the pack's straight rail, falling back to planks
 // and an iron block, then to the built-in textures.
 void trackPictures(const TexturePack::Pack *pack, std::vector<unsigned char> &wood,
@@ -140,6 +149,20 @@ class TrackMesh
     {
         return m_railStripVertices;
     }
+    // The grand train's track, with its deck and ballast.
+    bool heavy() const
+    {
+        return m_open;
+    }
+    // Its deck, after the rails, and its ballast after that; none of a light one.
+    int deckVertexCount() const
+    {
+        return m_deckVertices;
+    }
+    int gravelVertexCount() const
+    {
+        return m_gravelVertices;
+    }
     // twelve faces round each rail's section
     static const int kRailStrips = 24;
     // boxes on each sleeper: a plate and two spikes for each of the two rails
@@ -159,9 +182,15 @@ class TrackMesh
     // The mesh as triangles, for Vulkan, which has neither GL_QUADS nor
     // GL_QUAD_STRIP: indices into vertices(), each quad split as OpenGL
     // splits it (0 1 2, 0 2 3; a strip's quad i is 2i, 2i+1, 2i+3, 2i+2).
-    // The sleepers' (wood) come first, `woodCount` of them, then the iron's
-    // (plates, spikes and rails). No OpenGL.
+    // The wood's (the sleepers' and the deck's) come first, `woodCount` of them,
+    // then the iron's (plates, spikes and rails), then the ballast's, the last
+    // gravelIndexCount(). No OpenGL.
     void triangles(std::vector<uint32_t> &indices, int &woodCount) const;
+
+    int gravelIndexCount() const
+    {
+        return m_gravelVertices / 4 * 6;
+    }
 
   private:
     void build(const CTrack &track, TrackSplineType splineType);
@@ -175,6 +204,7 @@ class TrackMesh
     int m_sleeperVertices = 0;
     int m_plateVertices = 0;
     int m_railStripVertices = 0;
+    int m_deckVertices = 0, m_gravelVertices = 0;
     // what the mesh was worked out from
     bool m_built = false;
     std::vector<Pnt3f> m_points;
@@ -229,6 +259,7 @@ class TrackRenderer
     bool m_bufferStale = true; // m_mesh changed since it was uploaded
     unsigned int m_woodTexture;
     unsigned int m_ironTexture;
+    unsigned int m_gravelTexture;
     std::vector<unsigned char> m_woodPicture, m_ironPicture; // empty: built in
     bool m_picturesChanged = false;
 };

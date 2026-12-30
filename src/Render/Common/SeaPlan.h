@@ -22,6 +22,15 @@
 
 namespace SeaPlan
 {
+// Uniforms shared by the island lighting, the sea and its optical passes.
+// Two vec4s of dimensions, then 64 stations on the Sunken Line (x,y,z,along).
+struct Tunnel
+{
+    static constexpr int kNodes = 64;
+    float data[kNodes + 2][4] = {};
+};
+void setTunnel(LightingFrame &frame, const float eye[3], bool weathered);
+
 // The fine part of the surface, round the camera: this many cells of this
 // size; beyond it two rings of flat quads (the skirts, kSkirtSides a
 // ring) out to kSkirtMiddle and to kHorizon, so far that even from the Fly

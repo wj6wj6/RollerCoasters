@@ -487,16 +487,11 @@ void PostEffects::makePart(int part)
     case 1: {
         const char *vertex[6] = {kNoise,         kOceanWavesGlsl,         kLandWaterMotionGlsl,
                                  kCoastWaveGlsl, kWaterSurfaceVertexGlsl, kWaterVertex};
-        const char *fragment[9] = {kNoise,
-                                   kOceanWavesGlsl,
-                                   kSsrGlsl,
-                                   kCoastWaveGlsl,
-                                   kSkyHorizonGlsl,
-                                   kWaterHelpers,
-                                   kWaterSurfaceFragmentGlsl,
-                                   kWaterFragment,
-                                   kWaterFragmentTail};
-        m_water.set(makeProgramParts(vertex, 6, fragment, 9, "water"));
+        const char *fragment[11] = {kNoise,           kOceanWavesGlsl,   kSsrGlsl,
+                                    kCoastWaveGlsl,   kSkyHorizonGlsl,   SeaGlsl::kTunnelUniform,
+                                    SeaGlsl::kTunnel, kWaterHelpers,     kWaterSurfaceFragmentGlsl,
+                                    kWaterFragment,   kWaterFragmentTail};
+        m_water.set(makeProgramParts(vertex, 6, fragment, 11, "water"));
         if (m_water.made())
         {
             // The surface's textures have units of their own from the
@@ -543,8 +538,10 @@ void PostEffects::makePart(int part)
         break;
     case 8: {
         const char *vertex[1] = {kQuadVertex};
-        const char *fragment[4] = {kNoise, kOceanWavesGlsl, kUnderwaterOpticsGlsl, kShaftsFragment};
-        m_shafts.set(makeProgramParts(vertex, 1, fragment, 4, "light shafts"));
+        const char *fragment[7] = {
+            kNoise,           kOceanWavesGlsl,   kUnderwaterOpticsGlsl, SeaGlsl::kTunnelUniform,
+            SeaGlsl::kTunnel, SeaGlsl::kDryPath, kShaftsFragment};
+        m_shafts.set(makeProgramParts(vertex, 1, fragment, 7, "light shafts"));
         break;
     }
     case 9: {
@@ -554,10 +551,13 @@ void PostEffects::makePart(int part)
         m_shaftMap.set(makeProgramParts(vertex, 1, fragment, 4, "shaft map"));
         break;
     }
-    case 10:
-        m_fog.set(
-            makeProgram(kUnderwaterFragment, "underwater", kOceanWavesGlsl, kUnderwaterOpticsGlsl));
+    case 10: {
+        const char *vertex[1] = {kQuadVertex};
+        const char *fragment[6] = {kOceanWavesGlsl,  kUnderwaterOpticsGlsl, SeaGlsl::kTunnelUniform,
+                                   SeaGlsl::kTunnel, SeaGlsl::kDryPath,     kUnderwaterFragment};
+        m_fog.set(makeProgramParts(vertex, 1, fragment, 6, "underwater"));
         break;
+    }
     case 11: {
         const char *vertex[1] = {kParticleVertex};
         const char *fragment[1] = {kParticleFragment};

@@ -1,8 +1,12 @@
 // Someone on foot among blocks (PlayerController), without a window: they stand
 // on them, walk up and down steps without a jump, jump and pull themselves up,
 // float and swim, and glide: down slowly, up in warm air, and on as fast as the
-// train they jumped off.
+// train they jumped off. On the rails (RailNetwork) they walk over a bridge of
+// nothing else; the cars of a train (TrainModel's size) stop them, push them
+// aside and carry them on their roofs; and their stride goes with their way.
 #include "PlayerController.h"
+#include "RailNetwork.h"
+#include "TrainModel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -235,6 +239,116 @@ void water()
     expect(player.mode() == Player::Mode::Ground, "where it is dry under the sea it walks");
 }
 
+Player::Input under(float ahead, float pitch, bool rise = false, bool sink = false)
+{
+    Player::Input input;
+    input.ahead = ahead;
+    input.pitch = pitch;
+    input.rise = rise;
+    input.sink = sink;
+    return input;
+}
+
+void dives()
+{
+    constexpr float kFloating = Player::kSea - Player::kFloats;
+    Player player;
+    int stirred = 0;
+    // a bed 60 units down, that rises a block at a time towards a ledge and the shore
+    const auto top = [](int bx, int) {
+        return bx < 12 ? -24 : (bx < 20 ? -24 + (bx - 12) : (bx < 40 ? -14 : 1));
+    };
+    Player::World world = blocks(top);
+    world.ripple = [&](float, float, float) { ++stirred; };
+    player.setWorld(world);
+    player.place(Pnt3f(0.0f, -4.0f, 0.0f));
+    pass(player, 2.0f);
+    expect(player.mode() == Player::Mode::Swim && !player.diving(), "it floats at first");
+    pass(player, 1.0f, under(1.0f, -0.3f));
+    expect(!player.diving() && player.feet().y > kFloating - 0.3f,
+           "looking down a little it swims on at the surface");
+
+    // down with the key, to where the feet are 20 under
+    player.place(Pnt3f(0.0f, -4.0f, 0.0f));
+    pass(player, 1.0f);
+    const auto to = [&](float y, const Player::Input &input) {
+        for (int i = 0; i < 1200 && (input.sink || input.pitch < 0.0f ? player.feet().y > y
+                                                                      : player.feet().y < y);
+             ++i)
+            pass(player, 1.0f / 60.0f, input);
+    };
+    to(-20.0f, under(0.0f, 0.0f, false, true));
+    expect(player.diving() && player.feet().y <= -20.0f && player.feet().y > -21.0f,
+           "it dives to 20 under the sea");
+    pass(player, 1.0f); // (a gentle end to its way)
+    const float stays = player.feet().y;
+    expect(stays > -24.0f, "and comes to rest there");
+    stirred = 0;
+    float off = 0.0f;
+    pass(player, 30.0f, {}, [&] { off = (std::max)(off, std::fabs(player.feet().y - stays)); });
+    expect(player.diving() && off < 0.1f && std::fabs(player.velocity().y) < 0.01f,
+           "left alone it stays as deep as it is");
+    expect(std::fabs(player.eye().y - player.feet().y - Player::kEyes) < 0.01f &&
+               player.eye().y < Player::kSea,
+           "its eyes with it, under water");
+    pass(player, 1.0f, under(1.0f, 0.0f));
+    expect(std::fabs(player.feet().y - stays) < 0.1f && player.feet().x > 5.0f,
+           "looking level it swims on level");
+    expect(stirred == 0, "nothing of it is seen on the surface");
+    expect(player.jump() == Player::Did::Nothing && player.mode() == Player::Mode::Swim,
+           "nobody leaps out from down there");
+    expect(player.depth() > 15.0f, "it knows how deep it is");
+
+    // to the bed, where it looks and with the key; never into it
+    player.place(Pnt3f(-60.0f, -4.0f, 0.0f));
+    pass(player, 1.0f);
+    float lowest = 0.0f;
+    bool fits = true;
+    const auto look = [&] {
+        lowest = (std::min)(lowest, player.feet().y);
+        fits = fits && player.fits(player.feet());
+    };
+    pass(player, 9.0f, under(1.0f, -1.2f), look);
+    const float bed = -24 * kBlock;
+    expect(lowest > bed - 0.05f && lowest < bed + 0.2f, "down to the bed of the sea, no further");
+    expect(player.mode() == Player::Mode::Swim && fits, "where it goes on swimming");
+    // over the steps of the bed, and against the ledge: up each, never in one
+    pass(player, 14.0f, under(1.0f, 0.0f, false, true), look);
+    expect(fits, "it is never in a block");
+    expect(player.feet().y > bed + 5.0f * kBlock, "it goes up over the steps of the bed");
+    const float wall = 20 * kBlock;
+    player.place(Pnt3f(wall - 6.0f, -48.0f, 0.0f));
+    pass(player, 3.0f, under(1.0f, 0.0f), look);
+    expect(fits && player.feet().x < wall && player.feet().x > wall - 1.5f && player.diving(),
+           "a wall under water stops it");
+
+    // up again: by the key, and where it looks
+    const auto up = [&](const Player::Input &input, const char *what) {
+        player.place(Pnt3f(0.0f, -30.0f, 0.0f));
+        pass(player, 0.5f);
+        expect(player.diving(), "put down there it dives");
+        pass(player, 6.0f, input);
+        expect(player.mode() == Player::Mode::Swim && !player.diving() &&
+                   std::fabs(player.feet().y - kFloating) < 0.4f,
+               what);
+    };
+    up(under(0.0f, 0.0f, true), "up with the jump key, and it floats again");
+    up(under(1.0f, 1.0f), "and by swimming where it looks");
+    expect(player.jump() == Player::Did::Jumped, "from the surface it leaps out again");
+    // onto a dock as high as a block over the water
+    player.setWorld(blocks([](int bx, int) { return bx < 4 ? -24 : 1; }));
+    player.place(Pnt3f(2.0f, -30.0f, 0.0f));
+    pass(player, 5.0f, under(0.0f, 0.0f, true));
+    expect(player.jump() == Player::Did::Jumped, "at the dock");
+    pass(player, 1.5f, under(1.0f, 0.0f, true));
+    expect(player.mode() == Player::Mode::Ground && std::fabs(player.feet().y - kBlock) < 0.05f,
+           "it hops up onto it");
+    // deep under a cliff no shore can be climbed
+    player.place(Pnt3f(2.0f, -40.0f, 0.0f));
+    pass(player, 3.0f, under(1.0f, 0.0f));
+    expect(player.diving() && player.feet().y < -35.0f, "from deep down nobody climbs ashore");
+}
+
 void glides()
 {
     Player player;
@@ -329,6 +443,252 @@ void jumpsOff()
         expect(player.gliding() == held, "it opens at the top while the key is held");
     }
 }
+// Rails from (0, 47, 0) towards +x, up a slope from 100 on, over nothing.
+RailNetwork bridge()
+{
+    RailNetwork net;
+    RailNetwork::Land land;
+    land.ground = [](float, float) { return -40.0f; };
+    land.builtUp = [](float, float, float) { return false; };
+    net.start(land);
+    std::vector<Pnt3f> points;
+    for (int i = -1; i <= 31; ++i)
+    {
+        const float x = 10.0f * static_cast<float>(i);
+        points.emplace_back(x, 47.0f + 0.3f * (std::min)(80.0f, (std::max)(0.0f, x - 100.0f)),
+                            0.0f);
+    }
+    const int a = net.addOld(points[1], Pnt3f(1, 0, 0)),
+              b = net.addOld(points[points.size() - 2], Pnt3f(1, 0, 0));
+    net.addOld(a, b, points);
+    return net;
+}
+
+Player::World over(const RailNetwork &net, float ground = -40.0f)
+{
+    Player::World world;
+    world.solid = [ground](float, float y, float) { return y < ground; };
+    world.ground = [ground](float, float) { return ground; };
+    world.water = [](float, float, float) { return Player::kDry; };
+    world.rails = [&net](float x, float low, float high, float z) {
+        return net.railBlocks(x, low, high, z);
+    };
+    return world;
+}
+
+void rails()
+{
+    using Bed = RailNetwork::Bed;
+    const RailNetwork net = bridge();
+    Player player;
+    player.setWorld(over(net));
+    player.place(Pnt3f(5.0f, 60.0f, 0.0f));
+    pass(player, 2.0f);
+    expect(player.mode() == Player::Mode::Ground &&
+               std::fabs(player.feet().y - 47.0f - Bed::kSleeperTop) < 0.1f,
+           "it lands between the rails of a bridge");
+    // along it, up the slope, at a walk, a run and with slow frames
+    for (const float frame : {1.0f / 120.0f, 1.0f / 60.0f, 1.0f / 20.0f})
+    {
+        player.place(Pnt3f(5.0f, 48.0f, 0.0f));
+        float under = 0.0f, jolt = 0.0f, before = player.shown().y, slowest = 1.0e9f;
+        bool flew = false;
+        for (float s = 0.0f; s < 10.0f; s += frame)
+        {
+            player.advance(frame, ahead(frame < 0.01f));
+            const Pnt3f at = player.feet();
+            under = (std::max)(under, net.railSurfaceAt(at.x, at.y, at.z) - at.y);
+            flew = flew || player.mode() != Player::Mode::Ground;
+            jolt = (std::max)(jolt, std::fabs(player.shown().y - before) / frame);
+            before = player.shown().y;
+            slowest = s > 0.5f ? (std::min)(slowest, player.speed()) : slowest;
+        }
+        expect(player.feet().x > 130.0f && player.feet().y > 55.0f && !flew && under < 0.05f,
+               "it walks over the bridge and does not fall through");
+        expect(slowest > 0.9f * Player::kWalk, "the sleepers do not hold it up");
+        expect(jolt < 14.0f, "and it goes up them smoothly");
+    }
+    // across: over both rails, without a jump, and down at the edge
+    player.place(Pnt3f(50.0f, 48.0f, 0.0f));
+    Player::Input aside = ahead();
+    aside.heading = 1.5707963f;
+    float highest = 0.0f, last = 0.0f;
+    pass(player, 1.0f, aside, [&] {
+        highest = (std::max)(highest, player.feet().y);
+        if (player.mode() == Player::Mode::Ground && player.feet().y > 40.0f)
+            last = player.feet().z;
+    });
+    expect(std::fabs(highest - 47.0f - Bed::kRailTop) < 0.1f, "up on a rail by itself");
+    expect(last > 2.0f && last < Bed::kDeckHalf + 1.2f, "the track ends where one sees it end");
+    expect(player.feet().y < 45.0f, "and there one falls");
+    // from under it: a roof
+    player.setWorld(over(net, 38.0f));
+    player.place(Pnt3f(50.0f, 38.0f, 0.0f));
+    expect(std::fabs(player.feet().y - 38.0f) < 0.1f, "there is room under a bridge");
+    player.jump();
+    highest = 0.0f;
+    pass(player, 0.6f, {}, [&] { highest = (std::max)(highest, player.feet().y); });
+    expect(highest + Player::kHeight < 47.0f + Bed::kDeckBottom + 0.05f,
+           "nobody jumps through it from below");
+    // from the ground up on a track that lies on it, from the side
+    player.setWorld(over(net, 45.6f));
+    player.place(Pnt3f(50.0f, 45.6f, -8.0f));
+    bool jumped = false;
+    pass(player, 1.2f, aside, [&] { jumped = jumped || player.mode() != Player::Mode::Ground; });
+    expect(!jumped && player.feet().z > 5.0f && std::fabs(player.feet().y - 45.6f) < 0.1f,
+           "over a crossing it walks, up and down again");
+}
+
+// A coach at (x, 0, z), its floor over ground at 0, turned by `turn`.
+Player::Box coach(float x, float z, float turn, float speed)
+{
+    Player::Box box;
+    const float half = 0.5f * (TrainModel::kGrandTop - TrainModel::kGrandBottom);
+    box.forward = Pnt3f(std::cos(turn), 0.0f, std::sin(turn));
+    box.side = Pnt3f(-std::sin(turn), 0.0f, std::cos(turn));
+    box.half = Pnt3f(TrainModel::kGrandHalfWidth, half, 5.9f);
+    box.at = Pnt3f(x, TrainModel::kGrandBottom + half, z);
+    box.velocity = Pnt3f(box.forward.x * speed, 0.0f, box.forward.z * speed);
+    return box;
+}
+// How far the middle of a body is out of its side and its ends.
+float outOf(const Player::Box &box, const Pnt3f &feet)
+{
+    const float dx = feet.x - box.at.x, dz = feet.z - box.at.z;
+    return (std::max)(std::fabs(dx * box.side.x + dz * box.side.z) - box.half.x,
+                      std::fabs(dx * box.forward.x + dz * box.forward.z) - box.half.z);
+}
+
+void cars()
+{
+    const Player::World flat = blocks([](int, int) { return 0; });
+    Player player;
+    player.setWorld(flat);
+    // into its side, however it stands
+    for (const float turn : {0.0f, 0.4f, 0.785f, 1.2f, 1.5707963f})
+    {
+        const Player::Box car = coach(20.0f, 0.0f, turn, 0.0f);
+        player.setBoxes({car});
+        player.place(Pnt3f(0.0f, 0.0f, 0.5f));
+        float least = 1.0e9f;
+        bool climbed = false;
+        pass(player, 3.0f, ahead(true), [&] {
+            least = (std::min)(least, outOf(car, player.feet()));
+            climbed = climbed || player.feet().y > 0.1f;
+        });
+        expect(least > 0.6f && !climbed, "a car is solid from every side");
+        expect(turn < 0.3f || turn > 1.5f || player.feet().x > 20.0f, "and one goes along it");
+    }
+    // beside it on a platform there is room
+    player.setBoxes({coach(0.0f, 0.0f, 0.0f, 0.0f)});
+    const Pnt3f beside(0.0f, 0.0f, TrainModel::kGrandHalfWidth + Player::kHalfWidth + 0.1f);
+    expect(player.fits(beside), "one can stand right beside it");
+    player.place(beside);
+    pass(player, 1.0f);
+    expect(std::fabs(player.feet().z - beside.z) < 0.01f && player.feet().y < 0.05f,
+           "and it does not push");
+    // one that comes: aside, out of its way
+    for (const float speed : {12.0f, 60.0f, 125.0f})
+    {
+        player.place(Pnt3f(0.0f, 0.0f, 0.8f));
+        bool in = false;
+        float x = -40.0f;
+        for (int i = 0; i < 120; ++i)
+        {
+            x += speed * kFrame;
+            const Player::Box car = coach(x, 0.0f, 0.0f, speed);
+            player.setBoxes({car});
+            player.advance(kFrame, {});
+            in = in || outOf(car, player.feet()) < 0.6f;
+        }
+        expect(!in, "a train that comes never goes through anybody");
+        expect(player.feet().z > 3.0f && player.feet().z < 12.0f &&
+                   std::fabs(player.feet().x) < 14.0f,
+               "it pushes them to the side, not along");
+        expect(player.feet().y < 0.1f, "on the ground");
+    }
+    // on the roof: carried round a bend, and off it as fast
+    float x = 0.0f, z = 0.0f, turn = 0.0f;
+    player.setBoxes({coach(0.0f, 0.0f, 0.0f, 30.0f)});
+    player.place(Pnt3f(1.0f, 9.0f, 0.5f));
+    pass(player, 0.6f);
+    expect(player.mode() == Player::Mode::Ground &&
+               std::fabs(player.feet().y - TrainModel::kGrandTop) < 0.05f,
+           "one can stand on its roof");
+    for (int i = 0; i < 180; ++i)
+    {
+        turn += 0.5f * kFrame;
+        x += 30.0f * kFrame * std::cos(turn);
+        z += 30.0f * kFrame * std::sin(turn);
+        player.setBoxes({coach(x, z, turn, 30.0f)});
+        player.advance(kFrame, {});
+    }
+    expect(std::hypot(player.feet().x - x, player.feet().z - z) < 1.6f &&
+               std::fabs(player.feet().y - TrainModel::kGrandTop) < 0.1f,
+           "and goes along with it");
+    expect(player.poseSpeed() < 0.1f, "standing");
+    player.jump();
+    pass(player, 0.1f);
+    expect(player.speed() > 24.0f, "jumping off one is as fast as it");
+    player.setBoxes({});
+    expect(player.fits(Pnt3f(x, 1.0f, z)), "and when it is gone, it is gone");
+}
+
+void strides()
+{
+    const float turn = 6.2831853f;
+    Player player;
+    player.setWorld(blocks([](int, int) { return 0; }));
+    player.place(Pnt3f(0.0f, 0.0f, 0.0f));
+    pass(player, 0.5f);
+    const float rest = player.stridePhase();
+    pass(player, 1.0f);
+    expect(player.stridePhase() == rest && player.poseSpeed() < 0.01f, "at rest it stands still");
+    // walking, running, and to a stop: on and on, and by its way
+    float strides = 0.0f, before = rest, most = 0.0f, back = 0.0f, pace = 0.0f, jump = 0.0f;
+    const auto follow = [&] {
+        float on = player.stridePhase() - before;
+        on += on < -0.5f * turn ? turn : 0.0f;
+        before = player.stridePhase();
+        strides += on / turn;
+        most = (std::max)(most, on);
+        back = (std::min)(back, on);
+        jump = (std::max)(jump, std::fabs(player.poseSpeed() - pace));
+        pace = player.poseSpeed();
+        expect(before >= 0.0f && before < turn + 0.001f && pace >= 0.0f && pace <= 1.0f,
+               "within its bounds");
+    };
+    pass(player, 3.0f, ahead(), follow);
+    const float walks = strides, walked = player.feet().x;
+    expect(player.poseSpeed() > 0.5f && player.poseSpeed() < 0.7f, "a walk is not a run");
+    pass(player, 3.0f, ahead(true), follow);
+    const float runs = strides - walks, ran = player.feet().x - walked;
+    expect(player.poseSpeed() > 0.95f, "a run is");
+    pass(player, 1.0f, {}, follow);
+    std::printf("on foot: %.1f units a stride walking, %.1f running, %.1f and %.1f strides a "
+                "second\n",
+                walked / walks, ran / runs, walks / 3.0f, runs / 3.0f);
+    expect(walked / walks > 4.0f && walked / walks < 7.0f && ran / runs > walked / walks &&
+               ran / runs < 8.0f,
+           "a step is as long as legs are");
+    expect(back >= 0.0f && most < 0.1f * turn, "the legs go on smoothly, and never back");
+    expect(jump < 0.2f && player.poseSpeed() < 0.05f, "and come to rest softly");
+    // against a wall the legs stop, whatever is held
+    player.setWorld(blocks([](int bx, int) { return bx < 4 ? 0 : 4; }));
+    player.place(Pnt3f(5.0f, 0.0f, 0.0f));
+    pass(player, 2.0f, ahead());
+    const float stands = player.stridePhase();
+    pass(player, 0.5f, ahead());
+    expect(player.stridePhase() == stands && player.poseSpeed() < 0.05f,
+           "nobody walks on the spot at a wall");
+    // in the water they kick, at rest too
+    player.setWorld(blocks([](int, int) { return -12; }));
+    player.place(Pnt3f(0.0f, -4.0f, 0.0f));
+    pass(player, 3.0f);
+    const float kicks = player.stridePhase();
+    pass(player, 0.4f);
+    expect(player.mode() == Player::Mode::Swim && player.stridePhase() != kicks, "and treads");
+}
 } // namespace
 
 int main()
@@ -337,8 +697,12 @@ int main()
     steps();
     jumps();
     water();
+    dives();
     glides();
     jumpsOff();
+    rails();
+    cars();
+    strides();
     if (failures == 0)
         std::printf("PlayerController: all right\n");
     return failures == 0 ? 0 : 1;

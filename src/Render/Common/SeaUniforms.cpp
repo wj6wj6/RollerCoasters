@@ -16,6 +16,13 @@ namespace SeaUniforms
 {
 namespace
 {
+void tunnel(const Setter &to, const Frame &frame)
+{
+    static const SeaPlan::Tunnel empty;
+    const auto &mask = frame.tunnel ? *frame.tunnel : empty;
+    to.floats("uTunnel", mask.data[0], (SeaPlan::Tunnel::kNodes + 2) * 4);
+}
+
 void inverse(const float m[16], float out[16])
 {
     if (!invert(m, out))
@@ -110,6 +117,7 @@ void water(const Setter &to, const Frame &frame, const SunLight::Plan &plan, con
     to.floats("uInvProj", frame.invProjection, 16);
     to.floats("uView", frame.view, 16);
     to.floats("uCamPos", frame.eye(), 3);
+    tunnel(to, frame);
     to.floats("uCoastArea", frame.coast, 4);
     const float screen[2] = {static_cast<float>(frame.width), static_cast<float>(frame.height)};
     to.floats("uScreen", screen, 2);
@@ -225,7 +233,7 @@ void godRays(const Setter &to, const SeaPlan::GodRays &rays)
 
 float Frame::underwaterGrade() const
 {
-    if (!underwater)
+    if (!underwater || dryEye)
         return 0;
     const float depth = waterLevel - eye()[1];
     const float t = std::clamp(depth / 3.0f, 0.0f, 1.0f);
@@ -307,6 +315,8 @@ void shafts(const Setter &to, const Frame &frame, const SunLight::Plan &plan, bo
     to.floats("uHeadPos", plan.headPos, 3);
     to.floats("uHeadDir", plan.headDir, 3);
     to.integer("uSteps", detail.shaftSteps);
+    tunnel(to, frame);
+    to.toggle("uDryEye", frame.dryEye);
 }
 
 void fog(const Setter &to, const Frame &frame)
@@ -316,6 +326,8 @@ void fog(const Setter &to, const Frame &frame)
     invViewProjection(to, frame.projection, frame.view);
     to.floats("uCamPos", frame.eye(), 3);
     to.floats("uShallowColor", shallow, 3);
+    tunnel(to, frame);
+    to.toggle("uDryEye", frame.dryEye);
     to.floats("uDeepColor", deep, 3);
     light(to, frame.sky);
     to.number("uWaterLevel", frame.waterLevel);

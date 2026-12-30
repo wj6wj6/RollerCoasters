@@ -31,8 +31,14 @@
 *************************************************************************/
 #pragma once
 
+#include <array>
+#include <functional>
+#include <string>
+#include <vector>
+
 #include "EraLayer.h"
 #include "ExpeditionPuzzles.h"
+#include "HandWorks.h"
 #include "JourneyWake.h"
 #include "RailNetwork.h"
 #include "RailRoute.h"
@@ -41,14 +47,23 @@
 class JourneyGame
 {
   public:
-    static constexpr float kCruise = 72.0f;             // on the level, units a second
-    static constexpr float kFaster = 6.0f;              // ... more with each great lamp that burns
-    static constexpr float kCreep = 30.0f;              // the slowest up a slope, under steam
-    static constexpr float kSlow = 0.5f, kFull = 1.25f; // of the cruise
-    static constexpr float kRush = 45.0f;               // over that, burning steam
-    static constexpr float kBack = 30.0f;               // reversing
+    // The lever's notches, on the level, units a second (somebody on foot walks
+    // 14 and runs 24): with the furnace as it is at first, and with all there
+    // is (power()).
+    struct Pace
+    {
+        float first, most;
+    };
+    static constexpr Pace kSlow = {10.0f, 14.0f};
+    static constexpr Pace kLeisure = {26.0f, 32.0f};
+    static constexpr Pace kCruise = {56.0f, 70.0f};
+    static constexpr Pace kFull = {100.0f, 125.0f};
+    static constexpr float kRush = 25.0f;  // over the last, burning steam
+    static constexpr float kBack = 14.0f;  // reversing
+    static constexpr float kCreep = 10.0f; // the slowest up a slope, under steam
     static constexpr float kGravity = 40.0f;
-    static constexpr float kTrain = 34.0f; // the train's length, and a little
+    static constexpr float kTrain = 80.0f; // the longest train (train()), and a little
+    static constexpr int kMostCars = 1 + Expedition::TRAVELERS;
     static constexpr float kPour = 210.0f; // how near the tower light goes over
 
     // On the rails that `lay` puts into the net, which are there from the first
@@ -198,6 +213,14 @@ class JourneyGame
     int newJoined();
     int newCrossing();
     int newTraveler();
+    // Whether anybody waits at the stations. Without them the train stops for
+    // nobody: each town wakes and gives its blueprint (newTraveler()) as the
+    // train comes by, as those with nobody do.
+    void setTravelersEnabled(bool enabled);
+    bool travelersEnabled() const
+    {
+        return m_travelers;
+    }
     // The stop whose traveler is getting on, and for how many seconds: they
     // sit after kSits, and it goes on after kMet. -1: none.
     static constexpr float kCartComes = 1.5f, kHops = 2.3f, kSits = 3.2f, kMet = 12.0f;
@@ -219,15 +242,85 @@ class JourneyGame
     {
         return m_reunitingFor;
     }
-    // The furnace, and a car for each traveler aboard: 1 to 6. In the old days
-    // it is the whole train.
+    // What is worked by hand (HandWorks), on these rails: the anchors at both
+    // ends of the span that turns, and of each yard its siding. `find` works
+    // them out, now and whenever the net is another; without it there are none.
+    void setWorks(std::function<RailRoute::Points(const RailNetwork &)> find);
+    const HandWorks &works() const
+    {
+        return m_works;
+    }
+    // The hands on it for so long. False: nothing moves any more.
+    HandWorks::Turn work(int which, float seconds);
+    // For who tries things out. False: the train is in the way.
+    bool setWork(int which, bool done);
+    const RailRoute::Points &points() const
+    {
+        return m_points;
+    }
+    void seeWork(int which)
+    {
+        m_works.see(which);
+    }
+    int newlyOpen()
+    {
+        return m_works.newlyOpen();
+    }
+    void openAll(bool on);
+    // The span that turns lies on both banks: its rails are part of the line.
+    bool spanLies() const
+    {
+        return m_works.open(WorkPlaces::SWING_BRIDGE);
+    }
+    int spanEdge() const; // of the net, while it does not; -1: it does
+    // The one that keeps the train here, standing before it; -1: none.
+    int stoppedBy() const;
+    // Which places on the rails (an edge, so far from its a) the train can get to
+    // without going through what is shut, nor into a yard's siding. Empty: where
+    // nothing is shut, any.
+    std::function<bool(int edge, float distance)> trainReach() const;
+    // The points of a yard. False: the train stands on them.
+    bool throwPoints(int yard);
+    // Where the last car of the train could stay behind: the yard whose siding
+    // the whole of it stands on; -1: nowhere.
+    int leavesIn() const;
+    bool uncouple();
+    // A special car at once with the train, or at home again.
+    void setSpecial(int kind, bool with);
+    // What each vehicle is (TrainModel::Kind), the engine first.
+    std::vector<int> kinds() const;
+    // Seconds since a car was taken on, and which (HandWorks::CarKind); and
+    // since the train ran against one that is held.
+    float sinceCoupled() const
+    {
+        return m_sinceCoupled;
+    }
+    int newlyCoupled();
+    bool newBump();
+    // How many vehicles: with travelers (setTravelersEnabled()) the engine and a
+    // car for each of them aboard; without, as many as setCars() has said, the
+    // engine alone until then, and those of the yards the player has backed on to
+    // (HandWorks): the train never grows by itself. On the whole old railway of
+    // the first journeys it is all six.
     int cars() const;
+    // How long that is, from its front to the end of its last car.
+    float train() const;
     // The end of it: all five aboard, and the train comes to the observatory.
     // True from then on, until it has been seen (setFinaleSeen()).
     bool finaleDue() const;
     bool finaleSeen() const
     {
         return m_finaleSeen;
+    }
+    // How many of the first steps (JourneyTutorial) the player has done, kept
+    // with the journey; -1: a journey from before there were any.
+    int taught() const
+    {
+        return m_taught;
+    }
+    void setTaught(int steps)
+    {
+        m_taught = steps;
     }
     void setFinaleSeen()
     {
@@ -242,10 +335,9 @@ class JourneyGame
     {
         return m_progress;
     }
-    Expedition::Abilities abilities() const
-    {
-        return m_progress.abilities();
-    }
+    // ... with what its cars add.
+    Expedition::Abilities abilities() const;
+    static constexpr float kFurthestSignal = 615.0f; // of the drone: the works car, the lens
     const EraLayer &era() const
     {
         return m_era;
@@ -291,16 +383,38 @@ class JourneyGame
     bool exchange(const std::function<Begin(RailNetwork &)> &lay,
                   std::function<void(RailNetwork &)> later = {});
 
+    // For who tries things out (JourneyPlay's test mode); on an expedition.
+    // `awake`: every town at once, or all asleep as on the first day and the end
+    // not seen.
+    void setTowns(bool awake);
+    void setCars(int cars); // 1 to 6; kept with the journey
+    void fillSteam()
+    {
+        m_steam = 1.0f;
+    }
+    // One of the old crossings whole again by its own old rails (`points`, of
+    // which the first and the last only say which way they go there), or broken
+    // again; nothing can be undone past it. False, and nothing has changed: no
+    // such crossing on these rails, or the train is on it.
+    bool mend(int crossing, const std::vector<Pnt3f> &points);
+    bool breakUp(int crossing);
+    bool mended(int crossing) const
+    {
+        return crossing >= 0 && crossing < 32 && (m_mended >> crossing & 1u) != 0;
+    }
+
     bool begun() const // it has started once
     {
         return m_begun;
     }
-    // The lever, a notch at a time: W and S.
+    // The lever, a notch at a time: W and S. Slow is to come up to a platform
+    // or to look about, Full takes steam.
     enum Lever
     {
         Back = -1,
         Stop,
         Slow,
+        Leisure,
         Cruise,
         Full
     };
@@ -309,14 +423,11 @@ class JourneyGame
         return m_drive > 0 ? m_notch : m_drive;
     }
     // (All of them do nothing while nobody is on the train.)
-    // Player's Auto Ride never lays track, reverses or picks a new fork.
+    void faster(); // from a stop to the first; from reverse to a stop
+    // Player's Auto Ride, asked for every frame: it never lays track, reverses
+    // or picks a new fork. False where it cannot go on: the rails end, or
+    // something shut by hand or a parked car is in the way.
     bool autoRide();
-    // An automatic end-of-rail stop keeps the driver's intent until an explicit brake.
-    bool waitingForTrack() const
-    {
-        return m_ranOut && standing() && manned();
-    }
-    void faster(); // from a stop straight to the cruise
     void slower(); // stopping: harder; standing: back
     void go();     // on, at the cruise if it stood
     void brake();  // as hard as it can, to a stop
@@ -386,9 +497,11 @@ class JourneyGame
     // Nothing else changes. False: no such edge, or someone gets on.
     bool place(int edge, float along, bool on);
 
-    // Building: each can be undone and done again. (A train that waits where
-    // the rails ended goes on by itself.) lay() gives the anchor at the far
-    // end; the others say why not, or null: done.
+    // Building: each can be undone and done again. No rails set a train off:
+    // where they ended the lever has fallen back to Stop, and lay() leaves one
+    // that stands, or that nobody is on, with the lever at Stop and no speed
+    // until its driver moves it. lay() gives the anchor at the far end; the
+    // others say why not, or null: done.
     int lay(const RailNetwork::Plan &plan);
     int flag(const Pnt3f &at);
     const char *removeEdge(int edge);
@@ -456,12 +569,14 @@ class JourneyGame
     {
         return beacon().lamp;
     }
-    // On the level, units a second: more with each great lamp that burns; on
-    // the expedition with what the travelers bring.
+    // How good the furnace is, 0 to 1: better with each great lamp that burns;
+    // on the expedition with the blueprints.
+    float power() const;
+    // How fast it goes with the lever there, on the level, units a second.
+    float speedOf(int lever) const;
     float cruise() const
     {
-        return m_expedition ? abilities().cruise
-                            : kCruise + kFaster * static_cast<float>(beaconsLit());
+        return speedOf(Cruise);
     }
     // The small lamps on the way: each wakes when the train's own light
     // reaches it, and a bright one reaches much further than a dim one.
@@ -517,13 +632,17 @@ class JourneyGame
     void slip(float dt);
     float holds() const; // the steepest it does not roll back on
     float waitsAt(float from) const;
+    void minds(float &last, float &rear, float &brakes) const; // what is shut, or stands there
+    void meetCar(bool backs);
+    void tellRoute();
+    void pastWorks(const std::string &saved);
     bool waits(const Station &stop) const;
+    void takeAboard(const Station &stop);
     void sitDown();
     void revive(int region);
     void survey(bool tell);
     void stir(float seconds);
     float stationsAwake() const;
-    int riders() const;
     float slope() const;
     float bend() const;
     void changed(); // the rails
@@ -547,7 +666,6 @@ class JourneyGame
     bool m_called = false; // it rolls in by itself
     unsigned int m_visited = 0;
     JourneyWake m_map;
-    bool m_ranOut = false; // it stands where the rails ended
     std::vector<SeaLamp> m_seaLamps;
     float m_speed = 0.0f;
     int m_drive = 0;                                         // 1 on, -1 back, 0 brakes
@@ -563,12 +681,22 @@ class JourneyGame
     bool m_pouring = false, m_begun = false;
 
     RailNetwork::Land m_land;
-    bool m_expedition = false;
+    bool m_expedition = false, m_travelers = true;
     std::vector<Station> m_stations;
     std::vector<Crossing> m_crossings;
-    unsigned int m_joined = 0; // a bit for each stop
+    unsigned int m_mended = 0;                              // a bit for each
+    std::array<int, RealmRails::CROSSINGS> m_mendedRails{}; // Rails::source of those
+    unsigned int m_joined = 0;                              // a bit for each stop
     Expedition::Progress m_progress;
     EraLayer m_era;
+    int m_cars = 1; // without travelers
+    HandWorks m_works;
+    std::function<RailRoute::Points(const RailNetwork &)> m_findWorks;
+    RailRoute::Points m_points; // as m_findWorks had them
+    float m_sinceCoupled = 1.0e3f;
+    int m_newlyCoupled = -1;
+    bool m_newBump = false, m_touches = false;
+    int m_taught = -1;
     float m_awake = 0.0f;
     bool m_finaleSeen = false;
     int m_reuniting = -1;

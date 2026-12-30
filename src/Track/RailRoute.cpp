@@ -107,12 +107,55 @@ float RailRoute::find(int anchor, float from) const
     return -1.0f;
 }
 
+float RailRoute::nearest(const Pnt3f &at, float from, float to, float off) const
+{
+    if (m_samples.size() < 2)
+        return -1.0f;
+    float best = -1.0f, least = off;
+    from = (std::max)(0.0f, from);
+    to = (std::min)(length(), to);
+    for (float d = from; d < to + 4.0f; d += 4.0f) // (to the very end of it)
+        if (const Pnt3f p = m_track.evaluatePosition(parameterAt((std::min)(d, to)));
+            fabsf(p.x - at.x) < 6.0f && fabsf(p.z - at.z) < 6.0f)
+            // (near it: to a tenth of a unit)
+            for (float e = (std::max)(from, d - 2.5f); e <= (std::min)(to, d + 2.5f); e += 0.1f)
+                if (const float away = size(minus(m_track.evaluatePosition(parameterAt(e)), at));
+                    away < least)
+                {
+                    least = away;
+                    best = e;
+                }
+    return best;
+}
+
 //************************************************************************
 //
 // * Which way
 //========================================================================
-std::vector<RailNetwork::Port> RailRoute::ways(const RailNetwork &net, const Leg &leg, bool back)
+void RailRoute::setPoints(const Points &points)
 {
+    const auto same = [](const Points &a, const Points &b) {
+        if (a.shut[0] != b.shut[0] || a.shut[1] != b.shut[1] ||
+            a.sidings.size() != b.sidings.size())
+            return false;
+        for (size_t i = 0; i < a.sidings.size(); ++i)
+            if (a.sidings[i].ends[0] != b.sidings[i].ends[0] ||
+                a.sidings[i].ends[1] != b.sidings[i].ends[1] ||
+                a.sidings[i].sources != b.sidings[i].sources ||
+                a.sidings[i].thrown != b.sidings[i].thrown)
+                return false;
+        return true;
+    };
+    if (same(m_points, points))
+        return;
+    m_points = points;
+    m_version = -1; // (laid again with the next follow())
+}
+
+std::vector<RailNetwork::Port> RailRoute::ways(const RailNetwork &net, const Leg &leg,
+                                               const std::vector<int> *came) const
+{
+    const bool back = came != nullptr;
     const bool atB = leg.on != back;
     const int here = atB ? leg.edge.b : leg.edge.a;
     const float side = atB ? leg.edge.sideB : leg.edge.sideA;
@@ -120,6 +163,45 @@ std::vector<RailNetwork::Port> RailRoute::ways(const RailNetwork &net, const Leg
     for (const RailNetwork::Port &port : net.ports(here))
         if (port.side != side)
             on.push_back(port);
+    // what is shut is no way at all; and of a siding's points one or the other is
+    const auto sidingOf = [this](int source) -> const Points::Siding * {
+        for (const Points::Siding &siding : m_points.sidings)
+            if (std::find(siding.sources.begin(), siding.sources.end(), source) !=
+                siding.sources.end())
+                return &siding;
+        return nullptr;
+    };
+    if (m_points.shut[0] >= 0)
+        on.erase(std::remove_if(on.begin(), on.end(),
+                                [&](const RailNetwork::Port &port) {
+                                    const RailNetwork::Edge &edge = *net.edge(port.edge);
+                                    const int *const shut = m_points.shut;
+                                    return edge.rails->old &&
+                                           ((edge.a == shut[0] && edge.b == shut[1]) ||
+                                            (edge.a == shut[1] && edge.b == shut[0]));
+                                }),
+                 on.end());
+    if (!m_points.sidings.empty() && !sidingOf(leg.edge.rails->source))
+    {
+        bool into = false;
+        const auto leads = [&](const RailNetwork::Port &port) {
+            const int source = net.edge(port.edge)->rails->source;
+            const Points::Siding *const siding = sidingOf(source);
+            if (!siding || !back)
+                return false;
+            // (a train that has just come out of it is still on it)
+            return siding->thrown || std::find(came->begin(), came->end(), source) != came->end();
+        };
+        for (const RailNetwork::Port &port : on)
+            into = into || leads(port);
+        on.erase(std::remove_if(on.begin(), on.end(),
+                                [&](const RailNetwork::Port &port) {
+                                    return into ? !leads(port)
+                                                : sidingOf(net.edge(port.edge)->rails->source) !=
+                                                      nullptr;
+                                }),
+                 on.end());
+    }
     if (on.size() < 2)
         return on;
     // the leftmost first, by where they are a little further on
@@ -161,7 +243,9 @@ void RailRoute::lay(const RailNetwork &net, Leg leg, float gone, const std::vect
     m_moreBehind = false;
     for (Leg last = leg; behind.size() < kMostLegs;)
     {
-        const std::vector<RailNetwork::Port> before = ways(net, last, true);
+        static const std::vector<int> kNone;
+        const std::vector<RailNetwork::Port> before =
+            ways(net, last, length <= m_train + 2.0f ? &came : &kNone);
         if (before.empty())
             break;
         if (length > m_train + kBehind)
@@ -196,7 +280,7 @@ void RailRoute::lay(const RailNetwork &net, Leg leg, float gone, const std::vect
     m_more = false;
     for (length = leg.edge.length() - gone; m_legs.size() < front + kMostLegs;)
     {
-        const std::vector<RailNetwork::Port> after = ways(net, m_legs.back(), false);
+        const std::vector<RailNetwork::Port> after = ways(net, m_legs.back(), nullptr);
         if (after.empty())
             break;
         int which = 0;

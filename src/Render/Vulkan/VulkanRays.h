@@ -31,6 +31,9 @@
                   bits (Holes) and lets the ray on through a hole
                   (src/Render/shaders/rayTracing.glsl).
 
+                  A world in pieces (ADR 0045) has a shape for each, in a
+                  Store: built and let go of in the frames' own commands.
+
                   Only where VulkanRenderer::rayTracing(). VulkanSun owns
                   one and gives it to its casters.
 
@@ -175,6 +178,125 @@ class VulkanRays
                  Moving &moving, std::string &error);
     void drop(Moving &moving) const; // (the card done with it)
 
+    // Room for many things that come and go, in a few large buffers on the
+    // card (which allows only so many pieces of memory, and is slow to give
+    // each). Another buffer when they are full; one that is empty is let go.
+    class Room
+    {
+      public:
+        struct Place
+        {
+            size_t block = 0;
+            VkDeviceSize at = 0, bytes = 0;
+        };
+        // `block`: how large each buffer is; `step`: what every place is a
+        // multiple of
+        void start(VulkanRenderer &renderer, VkBufferUsageFlags usage, VkDeviceSize block,
+                   VkDeviceSize step);
+        void stop(); // (the card done with all of it)
+        bool take(VkDeviceSize bytes, Place &place, std::string &error);
+        void give(const Place &place); // (the card done with it)
+        VkBuffer buffer(const Place &place) const
+        {
+            return m_blocks[place.block].buffer;
+        }
+        VkDeviceAddress address(const Place &place) const
+        {
+            return m_blocks[place.block].address + place.at;
+        }
+        VkDeviceSize bytes() const; // of the buffers
+
+      private:
+        struct Free
+        {
+            VkDeviceSize at, bytes;
+        };
+        struct Block
+        {
+            VkBuffer buffer = VK_NULL_HANDLE; // none: let go of, the number stays
+            VkDeviceMemory memory = VK_NULL_HANDLE;
+            VkDeviceAddress address = 0;
+            VkDeviceSize bytes = 0;
+            std::vector<Free> free; // in order, none touching the next
+        };
+        VulkanRenderer *m_renderer = nullptr;
+        VkBufferUsageFlags m_usage = 0;
+        VkDeviceSize m_block = 0, m_step = 1;
+        std::vector<Block> m_blocks;
+    };
+
+    // ADR 0045: the shapes of a world in pieces, which come and go while it is
+    // drawn. Each is built in the frame's own commands, so nothing waits for
+    // the card, and shrunk to its real size some frames later, in others'.
+    class Store
+    {
+      public:
+        ~Store()
+        {
+            stop();
+        }
+        // `block`: Room's; `scratch`: what one lot of builds may scribble on
+        bool start(VulkanRenderer &renderer, int shapes, std::string &error,
+                   VkDeviceSize block = 64u << 20, VkDeviceSize scratch = 32u << 20);
+        bool started() const
+        {
+            return m_renderer != nullptr;
+        }
+        void stop(); // (the card done with all of them)
+        // Once in each frame, before make(): what was dropped as many frames
+        // ago as can be in flight is let go of, and some shapes are shrunk.
+        void frame(VkCommandBuffer commands);
+        struct Order
+        {
+            int number;
+            std::vector<Triangles> pieces;
+        };
+        // Builds them all, each in place of the shape its number had. (What
+        // `pieces` names must be ready to be read by the build.) False when
+        // there is no room: those that are there are whole.
+        bool make(VkCommandBuffer commands, const std::vector<Order> &orders, std::string &error);
+        void drop(int number); // (frames in flight may still trace it)
+        const Shape &shape(int number) const
+        {
+            return m_shapes[static_cast<size_t>(number)].shape;
+        }
+        VkDeviceSize bytes() const
+        {
+            return m_room.bytes();
+        }
+
+      private:
+        struct Kept
+        {
+            Shape shape; // (its buffer is m_room's: not its own)
+            Room::Place place;
+        };
+        struct Measured // its real size is being asked for
+        {
+            int number;
+            VkAccelerationStructureKHR handle;
+            VkDeviceSize bytes;
+        };
+        static constexpr int kTicks = VulkanRenderer::kMaxFramesInFlight + 1;
+        static constexpr uint32_t kQueries = 512; // a frame's builds that are shrunk
+        static constexpr int kShrunk = 24;        // ... and copied into place in a frame
+        bool create(VkDeviceSize bytes, Kept &kept, std::string &error);
+        void leave(Kept &kept);
+        VulkanRenderer *m_renderer = nullptr;
+        VkDevice m_device = VK_NULL_HANDLE;
+        Room m_room;
+        std::vector<Kept> m_shapes;
+        std::vector<Kept> m_leaving[kTicks];
+        VkQueryPool m_queries[kTicks] = {};
+        std::vector<Measured> m_asked[kTicks]; // by query
+        std::vector<Measured> m_known;         // to be shrunk
+        int m_now = 0;
+        VkBuffer m_scratch = VK_NULL_HANDLE;
+        VkDeviceMemory m_scratchMemory = VK_NULL_HANDLE;
+        VkDeviceAddress m_scratchAddress = 0;
+        VkDeviceSize m_scratchBytes = 0;
+    };
+
     // The textures' holes as bits, for rayTracing.glsl's rayHole(): a header of
     // two words for each texture (where its bits start, counted in words;
     // its side, plus kWraps where it repeats downwards too), then a bit a
@@ -192,7 +314,9 @@ class VulkanRays
     // frame's command buffer build(). model is column-major (OpenGL's).
     void clear();
     void add(const Shape &shape, const float model[16], uint32_t mask, const Object &object);
-    void add(const Shape &shape, uint32_t mask, const Object &object); // where it is
+    // where it is; `solid`: its holes stop rays too (so far off that none is
+    // as large as a pixel: no shader is asked about them, which costs most)
+    void add(const Shape &shape, uint32_t mask, const Object &object, bool solid = false);
     // Between them: these pictures for this frame's reflections, by number
     // from the one returned (what Object::picture says). At most kPictures
     // in all: with more build() fails, and nothing is traced.

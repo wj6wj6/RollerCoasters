@@ -113,6 +113,8 @@ CI 失敗保留 test-results artifact；日誌與 issue 附件避免包含使用
 
 `--journey <0-3600>` 開啟點亮群島，由程式內的自動玩家先玩這麼多秒，之後照實際時間繼續玩。搭配 `--screenshot` 時停在那一刻，搭配 `--benchmark` 時邊玩邊量。只能用 Vulkan，和自訂軌道、相機、時間、選單及 `--tour-at` 互斥。用 `pwsh -File scripts/control-app.ps1 smoke -Only journey` 擷取各段。
 
+要直接看某個車站、斷橋、時代或天氣，用 `--test-steps`：依序按測試面板（遊戲中的 `F9`）的按鈕，逗號分開，數字是玩幾秒，`w` `a` `s` `d` `_` 是按住與放開方向鍵。例如 `--test-steps past,station-harbour,2`。`--test-mode` 讓面板一開始就開著。兩者都只能用 Vulkan，互斥的參數和 `--journey` 相同，而且不讀寫玩家的存檔。用 `smoke -Only journey-test` 擷取。
+
 燈塔島第一次載入時生成並存到 `data/saves/`，刪掉存檔只會重新生成。
 
 ## 展示音效

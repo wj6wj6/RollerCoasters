@@ -220,6 +220,7 @@ vec3 blinnPhong(vec3 albedo, vec3 n, vec3 l, vec3 v, float wet, float specScale)
 const char *const kMainSurface = R"GLSL(
 void main()
 {
+    float matValue = vMaterial;
     // (OpenGL's mirrored picture is clipped at the water by gl_ClipVertex: a
     // discard here would keep the card from testing the depth before the
     // shader. Vulkan's builds with no cut-out, SUN_OPAQUE, are clipped by the
@@ -233,6 +234,13 @@ void main()
     if (cut)
         discard;
 #endif
+    if (abs(vMaterial) >= 16.0) {
+        // One of two levels changing places (blocksSun.vert put both in here).
+        // Thrown away only after its texel is read, below: the pixels beside
+        // it need this one's place in the picture for the size of theirs.
+        matValue = (floor(abs(vMaterial)) - 16.0) * 0.25;
+        cut = cut || leftOut(sign(vMaterial) * (1.0 + fract(abs(vMaterial))), gl_FragCoord.xy);
+    }
 #endif
 #endif
     vec3 n = normalize(vWorldNormal);
@@ -263,7 +271,7 @@ void main()
 
     // What it is made of (Materials.h), and how much of this texel is: an
     // ore's flecks, not the stone round them.
-    float matTag = uMaterialsOn != 0 ? vMaterial : 0.0;
+    float matTag = uMaterialsOn != 0 ? matValue : 0.0;
     int mat = int(floor(matTag + 0.05));
     float matMask = 0.0;
     vec4 mA = vec4(0.5, 0.0, 0.04, 0.0); // roughness, metallic, F0, clear coat
@@ -284,7 +292,11 @@ void main()
     // wet in streaks where the water runs down them.
     float exposure = smoothstep(0.5, 0.95, vExtra.w);
     float wet = 0.0;
-    if (vWorldPos.y > uWaterLevel) {
+    bool dry = false;
+#ifdef VULKAN
+    dry = inTunnel(vWorldPos);
+#endif
+    if (!dry && vWorldPos.y > uWaterLevel) {
         float shore = 1.0 - smoothstep(0.2, 1.8, vWorldPos.y - uWaterLevel);
         float rain = uWetness * exposure * (0.6 + 0.4 * max(n.y, 0.0));
         if (abs(n.y) < 0.5) {
@@ -298,7 +310,7 @@ void main()
 
     vec3 l = normalize(uLightDir);
     float submerge = 0.0;
-    if (vWorldPos.y < uWaterLevel)
+    if (!dry && vWorldPos.y < uWaterLevel)
         submerge = smoothstep(0.0, 0.9, uWaterLevel - vWorldPos.y);
     // A narrow shadow edge can sweep a whole flower as the crossed quads
     // bend. Keep most of the direct-light lookup in the plant's rest pose.
@@ -344,7 +356,7 @@ void main()
     vec3 skyAmbient = uSkyAmbient * vExtra.w;
     vec3 groundAmbient = uGroundAmbient * vExtra.w;
     vec3 waterFill = vec3(0.0);
-    if (vWorldPos.y < uWaterLevel) {
+    if (!dry && vWorldPos.y < uWaterLevel) {
         // Under water sunlight bends steeper (Snell), loses red first and
         // focuses into moving coloured caustics. Transition softly near the
         // surface, tone caustics down on vertical walls so they do not stretch
@@ -454,6 +466,9 @@ const char *const kMainLight = R"GLSL(
     ambient = tracedAmbient(ambient, shadeCool); // (or as rays found it, ADR 0037)
 #endif
 
+    // Warm bounce from the lamps along the covered line.
+    if (dry)
+        ambient += vec3(0.16, 0.095, 0.045);
     vec3 color = albedo * (ambient + waterFill * max(dot(n, lightVec), 0.0));
     float specScale = mix(foliage ? 0.15 : 1.0, 0.25, submerge);
     color += blinnPhong(albedo, n, lightVec, v, wet, specScale) * light;
@@ -747,6 +762,7 @@ layout(set = 1, binding = 0) uniform sampler2D picture;
 // the sun's data for this frame, set 2
 #define SUN_SET 2
 #include "sunData.glsl"
+#include "crossFade.glsl"
 // The two shadow maps, read with a comparison (VulkanSun's sampler):
 // texture(map, vec3(uv, depth)) is 1 where depth <= the map's, else 0,
 // blended between the four texels round uv.
@@ -932,7 +948,10 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     // black dots from nowhere. (All four pixels of a block alike, or they
     // would seem to disagree below.)
     float fades = fract(skyIgn(floor(gl_FragCoord.xy * 0.5)) + sun.headColour.w * 0.6180339887);
-    uint mask = kRaySolid | kRayMovers | kRaySeaLife;
+    // (one of two levels changing places meets its own, and the ride)
+    bool changing = abs(material) >= 16.0;
+    uint land = !changing ? kRaySolid : kRayRide | (material > 0.0 ? kRayKept : kRayRest);
+    uint mask = land | kRayMovers | kRaySeaLife;
     if (!sways && fades >= smoothstep(90.0, 160.0, far))
         mask |= kRayPlants;
     vec3 a, b;
@@ -945,8 +964,9 @@ float shadowTraced(vec3 p, vec3 n, vec3 above, float submerge, float under, bool
     // rays still look for what they do not hold (the flowers, what moves), or
     // hold too coarsely (the ride's thin posts), which is quickly done: not
     // for the island, most of the cost. (Under water the light is bent, and
-    // comes another way than the maps were drawn.)
-    int says = asks && under <= 0.0 ? rayMapsSay(from, off, kSunSpread) : kMapsAsk;
+    // comes another way than the maps were drawn; and of two levels changing
+    // places they hold one.)
+    int says = asks && under <= 0.0 && !changing ? rayMapsSay(from, off, kSunSpread) : kMapsAsk;
     if (says == kMapsClear)
         mask = (mask & ~kRaySolid) | kRayRide;
     bool dark = says == kMapsDark || (says == kMapsShaded && rayBlocked(from, l, mask));
@@ -1188,6 +1208,7 @@ std::string port(std::string &error)
         parts += part;
     parts += "\n#include \"materialOptics.glsl\"\n";
     parts += kMaterialLightingGlsl;
+    parts += SeaGlsl::replaceWord(SeaGlsl::kTunnel, "uTunnel", "sun.tunnel");
     return "#version 460\n" + std::string(kVulkanNote) + materialCount() + kVulkanHead +
            SeaGlsl::precise(parts) + kVulkanRays + SeaGlsl::precise(shared);
 }

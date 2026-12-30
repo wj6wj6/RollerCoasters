@@ -52,9 +52,9 @@ float DroneBuilder::radiusAfter(int upgrades)
     return kRadius + (kWidest - kRadius) * static_cast<float>(done) / kUpgrades;
 }
 
-void DroneBuilder::setRadius(float radius)
+void DroneBuilder::setRadius(float radius, float widest)
 {
-    m_radius = (std::min)(kWidest, (std::max)(kRadius, radius));
+    m_radius = (std::min)(widest, (std::max)(kRadius, radius));
 }
 
 void DroneBuilder::survey(const RailNetwork &net)
@@ -313,7 +313,8 @@ void RailLedger::redone(float laid)
 //
 // * The train, when it is called
 //========================================================================
-TrainCall::Stop TrainCall::nearestRails(const RailNetwork &net, const Pnt3f &at, float within)
+TrainCall::Stop TrainCall::nearestRails(const RailNetwork &net, const Pnt3f &at, float within,
+                                        bool reached, const May &may)
 {
     Stop best;
     best.away = within;
@@ -333,9 +334,11 @@ TrainCall::Stop TrainCall::nearestRails(const RailNetwork &net, const Pnt3f &at,
             const float away = sqrtf(dx * dx + dy * dy + dz * dz);
             if (away >= best.away)
                 continue;
-            if (there.empty())
+            if (may && !may(edge.id, sample.distance - start))
+                continue;
+            if (reached && there.empty())
                 there = reachable(net);
-            if (there.count(edge.a) == 0)
+            if (reached && there.count(edge.a) == 0)
                 break;
             best.edge = edge.id;
             best.away = away;
@@ -347,12 +350,20 @@ TrainCall::Stop TrainCall::nearestRails(const RailNetwork &net, const Pnt3f &at,
     return best;
 }
 
-int TrainCall::nearestAnchor(const RailNetwork &net, const Pnt3f &at)
+int TrainCall::nearestAnchor(const RailNetwork &net, const Pnt3f &at, const May &may)
 {
     int best = -1;
     float least = 1.0e9f;
+    const auto open = [&](int id) {
+        for (const RailNetwork::Port &port : net.ports(id))
+            if (may(port.edge, port.atB ? net.edge(port.edge)->length() : 0.0f))
+                return true;
+        return false;
+    };
     for (const int id : reachable(net))
     {
+        if (may && !open(id))
+            continue;
         const Pnt3f &there = net.anchor(id)->at;
         const float dx = there.x - at.x, dy = there.y - at.y, dz = there.z - at.z;
         if (const float away = sqrtf(dx * dx + dy * dy + dz * dz); away < least)
@@ -385,9 +396,16 @@ bool TrainCall::start(JourneyGame &game, int anchor)
     // on the longest of its rails, towards it
     const RailNetwork::Edge *best = nullptr;
     bool toB = false;
+    const May may = game.trainReach();
+    const auto before = [](const RailNetwork::Edge &edge, bool atB) {
+        const float back = (std::min)(kRunUp, edge.length() - 1.0f);
+        return atB ? edge.length() - back : back;
+    };
     for (const RailNetwork::Port &port : game.net().ports(anchor))
         if (const RailNetwork::Edge *const edge = game.net().edge(port.edge);
-            !best || edge->length() > best->length())
+            (!best || edge->length() > best->length()) &&
+            (!may || (may(port.edge, port.atB ? edge->length() : 0.0f) &&
+                      may(port.edge, before(*edge, port.atB)))))
         {
             best = edge;
             toB = port.atB;
@@ -396,8 +414,7 @@ bool TrainCall::start(JourneyGame &game, int anchor)
         return false;
     Stop from;
     from.edge = best->id;
-    const float before = (std::min)(kRunUp, best->length() - 1.0f);
-    from.distance = toB ? best->length() - before : before;
+    from.distance = before(*best, toB);
     const Pnt3f way = best->along(from.distance).forward;
     if (!put(game, from, toB ? way : way * -1.0f))
         return false;

@@ -16,6 +16,16 @@
                   Thermal. In water one floats; nobody drowns, and no fall
                   hurts.
 
+                  Rails are asked about by the column (World::rails), as they
+                  are too thin to be found by points a block apart; and the
+                  cars of a train are boxes that turn and move (setBoxes()):
+                  one walks round them, is pushed aside by them, and stands on
+                  their roofs and rides along.
+
+                  For whoever draws it: how far it is into its stride, by the
+                  way it has really gone (stridePhase()), and how much of a
+                  run that is (poseSpeed()).
+
                   It knows the world only by what it asks of it (World), so
                   no window and no graphics here:
                   tests/PlayerControllerCheck.cpp.
@@ -46,6 +56,7 @@ class PlayerController
     static constexpr float kSea = -1.0f;   // its surface
     static constexpr float kDry = -1.0e6f; // World::water: there is none
     static constexpr float kFloats = 3.0f; // the feet under the surface, at rest
+    static constexpr float kStirs = 3.0f;  // the eyes no deeper, or the surface stays still
 
     struct World
     {
@@ -60,6 +71,9 @@ class PlayerController
         // May be left out.
         std::function<void(float x, float z, float strength)> ripple;
         float reach = 1.0e6f; // how far from the middle one gets, x and z
+        // Is there any of the tracks (RailNetwork::railBlocks()) at (x, z)
+        // between those two heights? May be left out.
+        std::function<bool(float x, float low, float high, float z)> rails;
     };
     // Air that rises: over hot springs, burners, a volcano. The strongest in
     // its middle third.
@@ -69,13 +83,26 @@ class PlayerController
         float top = 0.0f;      // it is gone there
         float strength = 0.0f; // how fast it rises
     };
+    // Something solid that turns and moves: a car of the train. `side`, `up`
+    // and `forward` are its own directions, each of length 1, and `half` how
+    // far it reaches along them (x: to the side, y: up, z: forward).
+    struct Box
+    {
+        Pnt3f at = Pnt3f(0.0f, 0.0f, 0.0f); // its middle
+        Pnt3f side = Pnt3f(0.0f, 0.0f, 1.0f), up = Pnt3f(0.0f, 1.0f, 0.0f),
+              forward = Pnt3f(1.0f, 0.0f, 0.0f);
+        Pnt3f half = Pnt3f(1.0f, 1.0f, 1.0f);
+        Pnt3f velocity = Pnt3f(0.0f, 0.0f, 0.0f);
+    };
     // What is held down.
     struct Input
     {
         float ahead = 0.0f, aside = 0.0f; // -1 to 1; aside: to the right
         bool fast = false;
-        bool rise = false;    // the jump key still down
+        bool rise = false;    // the jump key still down; in the water: up
+        bool sink = false;    // in the water: down
         float heading = 0.0f; // where it looks: radians, 0 towards +x, on to +z
+        float pitch = 0.0f;   // ... and how far up; a swimmer goes that way
     };
     enum class Mode
     {
@@ -100,10 +127,16 @@ class PlayerController
     {
         m_thermals = std::move(thermals);
     }
+    // The cars, as they are now: to be told again whenever they have moved, in
+    // the same order. Who stands on one goes along with it, and jumps off as
+    // fast as it goes.
+    void setBoxes(std::vector<Box> boxes);
     // The paraglider one has: how much faster it flies and slower it sinks than
     // the first, and whether it is made for warm air (else a thermal does not
     // carry it).
     void setGlider(float speed, float fall, bool thermals);
+    // How much faster one swims, and off the ground at a jump, than at first.
+    void setLimbs(float swims, float leaps);
     // The feet there, at rest: on what is just below, and out of what is in
     // the way there.
     void place(const Pnt3f &feet);
@@ -124,6 +157,14 @@ class PlayerController
     {
         return m_mode;
     }
+    // Under water, where it neither rises nor sinks by itself; else a swimmer
+    // floats, eyes over the surface.
+    bool diving() const
+    {
+        return m_mode == Mode::Swim && m_dives;
+    }
+    // How far the feet are under the surface of the water they are in; 0: none.
+    float depth() const;
     bool gliding() const
     {
         return m_mode == Mode::Glide;
@@ -158,6 +199,19 @@ class PlayerController
     {
         return m_lean;
     }
+    // How far into its stride it is, 0 to 2 pi: a step with the right foot and
+    // one with the left. It goes on with the way over the ground, so the feet
+    // do not slide, and stays as it is when that ends. Swimming it is the
+    // kicks, which go on slowly at rest.
+    float stridePhase() const
+    {
+        return m_stride;
+    }
+    // How much of a stride: 0 standing, about 0.6 at a walk, 1 at a run.
+    float poseSpeed() const
+    {
+        return m_pace;
+    }
     // Would a body fit there?
     bool fits(const Pnt3f &feet) const;
 
@@ -167,6 +221,7 @@ class PlayerController
     void fall(float dt, const Input &input);
     void glide(float dt, const Input &input);
     void swim(float dt, const Input &input, float surface);
+    bool nearSurface() const; // its eyes over the water, or nearly
     void across(float dx, float dz, bool wants);
     bool climb(const Pnt3f &to, float most);
     void upDown(float dy);
@@ -177,15 +232,22 @@ class PlayerController
     void stir(float strength);
     void land();
     void getOut();
+    void pushedOut();
+    // The box a body there is in, or -1.
+    int boxAt(const Pnt3f &feet) const;
+    int boxBelow() const; // the one it stands on
+    void strides(const Pnt3f &from, float dt);
 
     World m_world;
     std::vector<Thermal> m_thermals;
+    std::vector<Box> m_boxes;
     struct Glider
     {
         float speed = 1.0f, fall = 1.0f;
         bool thermals = true;
     };
     Glider m_glider;
+    float m_swims = 1.0f, m_leaps = 1.0f;
     Pnt3f m_at = Pnt3f(0.0f, 0.0f, 0.0f), m_velocity = Pnt3f(0.0f, 0.0f, 0.0f);
     Mode m_mode = Mode::Air;
     float m_lag = 0.0f;     // how far the feet are above where they are seen
@@ -194,5 +256,7 @@ class PlayerController
     float m_dry = 0.0f;     // ... after a leap out of the water
     float m_stirred = 0.0f; // ... since the water was
     float m_opened = 0.0f, m_lean = 0.0f;
+    float m_stride = 0.0f, m_pace = 0.0f;
     bool m_thrown = false; // off a train, the paraglider not opened yet
+    bool m_dives = false;  // swimming: under water, not at the surface
 };

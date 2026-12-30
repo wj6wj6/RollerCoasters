@@ -5,13 +5,18 @@
                   the top of the rails at y = 0, in a block game's pixels
                   (kPx world units, the island's blocks being 16 of them),
                   so the carts and the riders are the size they would be
-                  in such a world.
+                  in such a world. The grand train is in world units, by
+                  the heavy track's measures (RailNetwork::Bed).
 *************************************************************************/
 #include "TrainModel.h"
 
+#include "MachineShapes.h"
+#include "RelicShapes.h"
 #include "Materials.h"
 #include "MatrixMath.h"
 #include "PixelArt.h"
+#include "RailNetwork.h"
+#include "ShapeSmith.h"
 #include "SubdivisionSurface.h"
 #include "TexturePack.h"
 #include "TrackRenderer.H"
@@ -36,10 +41,7 @@ const int kCarts = 5;
 const int kVehicles = 1 + kCarts;
 static_assert(kVehicles == TrainModel::PlacementCache::kVehicleCount,
               "PlacementCache vehicle count must match kVehicles");
-// One pixel of the train: a 2.5 unit block's, a quarter bigger, so the carts
-// (16 pixels wide, 4 units) stand a little wider than the rails' outer
-// edges (TrackRenderer) as a block game's minecarts do on its rails.
-const float kPx = 1.25f * 2.5f / 16.0f;
+using namespace Shape; // (its paints, its smith, and kPx: one pixel of the train)
 // Along the track, centre to centre: a cart is 20 pixels (3.9 units) long.
 const float kEngineToCart = 4.6f;
 const float kCartToCart = 4.6f;
@@ -254,6 +256,8 @@ const int kSkinNameCount = 9;
 
 static_assert(kCarts == TrainModel::kSkinPictures, "a skin for each rider");
 
+Picture grandPicture();
+
 // The pictures (made without OpenGL) and their OpenGL textures, by the
 // numbers TrainModel.h gives them.
 struct Textures
@@ -303,6 +307,7 @@ void makePictures()
             p = builtinFurnace(f);
         t.pictures[static_cast<size_t>(TrainModel::kFurnacePicture + f)] = p;
     }
+    t.pictures[TrainModel::kGrandPicture] = grandPicture();
     t.stale = false;
     t.uploaded = false;
 }
@@ -322,14 +327,12 @@ void uploadTextures()
 // ---------------------------------------------------------------------
 using TrainVertex = TrainModel::Vertex;
 
-struct MeshRange
-{
-    GLint first = 0;
-    GLsizei count = 0;
-};
+using MeshRange = Shape::Range;
 
 struct RiderRanges
 {
+    MeshRange legInner[2]; // each by itself, straight down from the hip
+    MeshRange legOuter[2];
     MeshRange legsInner;
     MeshRange legsOuter;
     MeshRange bodyInner;
@@ -372,6 +375,7 @@ std::atomic<int> gVehicles{kVehicles};
 std::atomic<float> gLastSize{1.0f};
 std::atomic<bool> gLastSeated{true};
 std::atomic<unsigned int> gSeated{TrainModel::kAllSeated}; // setSeated()
+std::array<std::atomic<int>, kVehicles> gKinds{};          // setKinds()
 
 TrainModel::PlacementCache gPlacement;
 
@@ -720,7 +724,7 @@ void transformLegVertices(std::vector<TrainVertex> &verts, size_t start, float t
 
 MeshRange makeRange(size_t start, size_t end)
 {
-    return {static_cast<GLint>(start), static_cast<GLsizei>(end - start)};
+    return {static_cast<int>(start), static_cast<int>(end - start)};
 }
 
 // How long the furnace's and the coupling's edges stay sharp: rounded, but
@@ -877,6 +881,22 @@ Shapes buildShapes(std::vector<TrainVertex> &v, const Build &build)
             r.legsOuter = makeRange(start, v.size());
         }
 
+        // The same legs of someone on their feet: neither turned nor moved, as
+        // turning those above upright would cross them.
+        for (int k = 0; k < 2; ++k)
+        {
+            start = v.size();
+            skinBox(-2, -12, -2, 2, 0, 2, k == 0 || !layers ? 0.0f : 16.0f,
+                    k == 0 || !layers ? 16.0f : 48.0f, 4, 12, 4, 64.0f, th);
+            r.legInner[k] = makeRange(start, v.size());
+            if (!layers)
+                continue;
+            start = v.size();
+            skinBox(-2.25f, -12.0f, -2.25f, 2.25f, 0.25f, 2.25f, 0, k == 0 ? 32.0f : 48.0f, 4, 12,
+                    4, 64.0f, th);
+            r.legOuter[k] = makeRange(start, v.size());
+        }
+
         start = v.size();
         skinBox(-4, 0, -2, 4, 12, 2, 16, 16, 8, 12, 4, 64.0f, th);
         r.bodyInner = makeRange(start, v.size());
@@ -914,12 +934,17 @@ Shapes buildShapes(std::vector<TrainVertex> &v, const Build &build)
     return shapes;
 }
 
+void makeGrandTrain(std::vector<TrainVertex> &v);
+
 void ensureMesh()
 {
     if (!gMesh.vertices.empty())
         return;
     for (int level = 0; level <= TrainModel::kMaxSubdivision; ++level)
         gMesh.shapes[level] = buildShapes(gMesh.vertices, {level, false});
+    makeGrandTrain(gMesh.vertices);
+    MachineShapes::make(gMesh.vertices);
+    RelicShapes::make(gMesh.vertices);
     gMesh.bufferStale = true;
 }
 
@@ -1013,13 +1038,384 @@ void bind(unsigned int texture)
 }
 
 // ---------------------------------------------------------------------
+// The grand train's shapes: in world units, the rails' tops at
+// RailNetwork::Bed::kRailTop, each about the middle of its own frame
+// (CarPlacement), facing +z as the carts do
+// ---------------------------------------------------------------------
+using Bed = RailNetwork::Bed;
+
+// One picture of 4 x 4 paints, each 16 x 16 pixels.
+Picture grandPicture()
+{
+    Picture p = blankPicture(kPaintsAcross * kPaint, kPaintsDown * kPaint);
+    const auto x0 = [](int paint) { return paint % 4 * kPaint; };
+    const auto y0 = [](int paint) { return paint / 4 * kPaint; };
+    const Colour colours[] = {{34, 78, 58},    {50, 52, 58},    {214, 166, 70},  {160, 44, 36},
+                              {112, 62, 34},   {140, 82, 44},   {74, 76, 82},    {226, 208, 168},
+                              {255, 206, 120}, {255, 150, 44},  {255, 240, 196}, {150, 38, 44},
+                              {34, 32, 34},    {176, 180, 188}, {58, 30, 28},    {44, 42, 46},
+                              {126, 104, 78},  {88, 94, 102},   {142, 78, 46},   {226, 224, 214},
+                              {226, 224, 214}, {128, 126, 120}, {78, 142, 120},  {40, 84, 138},
+                              {170, 138, 92},  {62, 112, 44},   {255, 176, 60},  {72, 80, 92},
+                              {255, 70, 48},   {96, 255, 140},  {236, 226, 196}, {78, 82, 90}};
+    const int noises[] = {4, 5, 9,  6, 7, 7, 6,  5, 8,  18, 6,  7, 12, 8, 4, 4,
+                          9, 6, 15, 6, 5, 9, 14, 6, 10, 22, 30, 7, 8,  8, 4, 5};
+    for (int k = 0; k < Paints; ++k)
+        fill(p, x0(k), y0(k), kPaint, kPaint, colours[k], noises[k],
+             701u + static_cast<unsigned int>(k));
+    // boards: upright on the coaches' sides, with a dark joint every four
+    for (int i = 3; i < kPaint; i += 4)
+    {
+        fill(p, x0(Planks) + i, y0(Planks), 1, kPaint, Colour{70, 36, 20}, 4, 721u);
+        fill(p, x0(Panel), y0(Panel) + i, kPaint, 1, Colour{104, 58, 32}, 4, 722u);
+        fill(p, x0(Bellows) + i, y0(Bellows), 1, kPaint, Colour{22, 20, 24}, 2, 723u);
+        fill(p, x0(Canvas), y0(Canvas) + i, kPaint, 1, Colour{62, 64, 70}, 3, 724u);
+    }
+    for (int y = 0; y < kPaint; ++y)
+        for (int x = 0; x < kPaint; ++x)
+        {
+            if (x % 5 == 4) // old boards, and stones in rows
+                put(p, x0(Timber) + x, y0(Timber) + y, 78, 62, 46);
+            if (y % 5 == 4 || (x + (y / 5) % 2 * 4) % 8 == 7)
+                put(p, x0(Stone) + x, y0(Stone) + y, 92, 92, 88);
+            if (((x + y) / 8) % 2 == 0)
+                put(p, x0(Stripes) + x, y0(Stripes) + y, 190, 44, 34);
+            const bool gleams = x == 0 || y == 0 || (x + y == 6 && x > 1 && x < 5);
+            put(p, x0(Glass) + x, y0(Glass) + y, 226, 240, 244, gleams ? 255 : 0);
+            if ((x + 2 * y) % 6 < 2)
+                put(p, x0(Rope) + x, y0(Rope) + y, 122, 94, 58);
+            if (x % 5 == 2 && y % 5 == 2)
+                put(p, x0(Rivets) + x, y0(Rivets) + y, 138, 144, 154);
+            {
+                // tongues of fire: white hot below, red at their tips, and open
+                // between them
+                constexpr int kTongues[] = {6, 9, 11, 8, 5, 9, 13, 16, 14, 10, 6, 8, 12, 10, 7, 4};
+                const int up = kPaint - 1 - y, tip = kTongues[x] - up;
+                const bool hole = up > 4 && up < 9 && (x == 4 || x == 10);
+                const int r = 255, green = tip > 8 ? 238 : tip > 5 ? 196 : tip > 2 ? 132 : 74;
+                put(p, x0(Flame) + x, y0(Flame) + y, r, green, tip > 8 ? 150 : 34,
+                    tip > 0 && !hole ? 255 : 0);
+            }
+            if (PixelArt::hash(x, y, 741u) % 3 == 0)
+                put(p, x0(Ivy) + x, y0(Ivy) + y, 38, 76, 30);
+            // a dial with its marks
+            const float dx = static_cast<float>(x) - 7.5f, dy = static_cast<float>(y) - 7.5f;
+            const float r = hypotf(dx, dy);
+            if (r > 6.8f)
+                put(p, x0(Dial) + x, y0(Dial) + y, 150, 112, 48);
+            else if (r > 5.0f && (fabsf(dx) < 1.0f || fabsf(dy) < 1.0f))
+                put(p, x0(Dial) + x, y0(Dial) + y, 40, 34, 30);
+        }
+    // a window of two by three panes in a dark frame, brighter low down
+    // where the lamps are
+    for (int y = 0; y < kPaint; ++y)
+        for (int x = 0; x < kPaint; ++x)
+        {
+            const bool frame = x == 0 || x == 15 || y == 0 || y == 15;
+            const bool bar = x == 7 || x == 8 || y == 5 || y == 10;
+            if (frame)
+                put(p, x0(Pane) + x, y0(Pane) + y, 96, 54, 28);
+            else if (bar)
+                put(p, x0(Pane) + x, y0(Pane) + y, 122, 72, 36);
+            else if (y > 10)
+                put(p, x0(Pane) + x, y0(Pane) + y, 255, 222, 150);
+        }
+    // the grate: dark bars over the fire, white hot at the bottom
+    for (int y = 0; y < kPaint; ++y)
+        for (int x = 0; x < kPaint; ++x)
+        {
+            if (y > 9 && PixelArt::hash(x, y, 731u) % 3 != 0)
+                put(p, x0(Fire) + x, y0(Fire) + y, 255, 224, 120);
+            if (x % 4 == 0 || y == 0 || y == 15)
+                put(p, x0(Fire) + x, y0(Fire) + y, 40, 30, 28);
+        }
+    // a wheel's side: rim, twelve spokes, hub
+    for (int y = 0; y < kPaint; ++y)
+        for (int x = 0; x < kPaint; ++x)
+        {
+            const float dx = static_cast<float>(x) - 7.5f, dy = static_cast<float>(y) - 7.5f;
+            const float r = hypotf(dx, dy);
+            const float turn = atan2f(dy, dx) * 6.0f / 3.14159265f;
+            const bool spoke = fabsf(turn - roundf(turn)) < 0.2f;
+            if (r > 6.4f)
+                put(p, x0(Spokes) + x, y0(Spokes) + y, 168, 172, 180);
+            else if (r < 2.0f)
+                put(p, x0(Spokes) + x, y0(Spokes) + y, 214, 166, 70);
+            else if (spoke)
+                put(p, x0(Spokes) + x, y0(Spokes) + y, 176, 52, 42);
+        }
+    return p;
+}
+
+// Along the locomotive: how far each thing is behind its front.
+constexpr float kEngineMiddle = 7.4f; // where its frame is
+constexpr float kEngineRests[2] = {3.2f, 11.6f};
+constexpr float kDrivers = 9.5f, kDriversApart = 2.6f; // the driving wheels
+constexpr float kDriver = 1.2f, kSmall = 0.65f;        // the wheels' radii
+constexpr float kCrank = 0.6f, kRod = 3.4f;            // of the drivers; the main rod's length
+constexpr float kCoachRests = 3.6f;                    // from a coach's middle to its trucks
+constexpr float kAxles = 1.0f;                         // from a truck's middle
+constexpr float kCoachHalf = 5.65f;                    // to the end of its vestibules
+constexpr float kFloor = 1.75f;
+constexpr float kGrandHips = 2.2f, kGrandSeat = -0.7f; // where the riders have theirs
+
+struct GrandShapes
+{
+    MeshRange engine, engineIron, engineBrass, cabPanes, fire, lamp;
+    MeshRange engineTruck, driver, sideRod[2], mainRod[2];
+    MeshRange coach, coachIron, coachBrass, coachPanes, coachInside;
+    MeshRange truck, axle, coupler, gangway;
+} gGrand;
+
+// Two wheels and what is between them, about their axle.
+void makeAxle(Smith &smith, float radius, int sides, bool cranks)
+{
+    const auto x = [](float at) { return Pnt3f(at, 0.0f, 0.0f); };
+    for (const float s : {-1.0f, 1.0f})
+    {
+        smith.tube(x(s * (Bed::kGauge - 0.18f)), x(s * (Bed::kGauge + 0.18f)), radius, radius,
+                   sides, Bright, false, true, Spokes);
+        // the flange, inside the rail
+        smith.tube(x(s * (Bed::kGauge - 0.27f)), x(s * (Bed::kGauge - 0.18f)), radius + 0.10f,
+                   radius + 0.10f, sides, Black, true, true, Black);
+        if (cranks)
+        {
+            // (a quarter turn apart, so that it never stands on both)
+            const float y = s < 0.0f ? 0.0f : kCrank, z = s < 0.0f ? kCrank : 0.0f;
+            smith.tube(Pnt3f(s * (Bed::kGauge + 0.18f), y, z), Pnt3f(s * 2.24f, y, z), 0.15f, 0.15f,
+                       8, Bright, false, true, Bright);
+        }
+    }
+    smith.tube(x(-Bed::kGauge), x(Bed::kGauge), 0.16f, 0.16f, 8, Black, false, false, Black);
+}
+
+void makeEngine(Smith &smith)
+{
+    // z of what is so far behind the front
+    const auto at = [](float behind) { return kEngineMiddle - behind; };
+    const auto p = [&at](float x, float y, float behind) { return Pnt3f(x, y, at(behind)); };
+    constexpr float kAxis = 3.65f; // the boiler's
+
+    // painted: the boiler, the cab, the boards along it
+    smith.tube(p(0, kAxis, 9.3f), p(0, kAxis, 6.4f), 1.55f, 1.55f, 20, Green, false, false, Green);
+    smith.box(-1.75f, 3.2f, at(10.7f), 1.75f, 5.1f, at(9.2f), Green); // the firebox
+    smith.boxes(1.3f, 3.08f, at(10.6f), 2.6f, 3.22f, at(2.4f), Black);
+    smith.boxes(2.6f, 2.96f, at(10.6f), 2.68f, 3.26f, at(2.4f), Red);
+    smith.box(-2.5f, 1.85f, at(2.35f), 2.5f, 2.55f, at(1.95f), Red); // the front beam
+    smith.box(-1.2f, 1.9f, at(14.6f), 1.2f, 3.1f, at(2.3f), Black);  // the frame
+    // the cab: below, posts and above, round its windows; and its floor
+    smith.box(-2.55f, 2.9f, at(14.4f), 2.55f, 3.05f, at(10.6f), Planks);
+    smith.boxes(2.55f, 2.2f, at(14.4f), 2.7f, 4.15f, at(10.6f), Green);
+    smith.boxes(2.55f, 4.15f, at(11.2f), 2.7f, 5.45f, at(10.6f), Green);
+    smith.boxes(2.55f, 4.15f, at(14.4f), 2.7f, 5.45f, at(13.6f), Green);
+    smith.boxes(2.55f, 5.45f, at(14.4f), 2.7f, 6.0f, at(10.6f), Green);
+    smith.box(-2.55f, 3.05f, at(10.75f), 2.55f, 6.0f, at(10.6f), Green);
+    smith.box(-2.55f, 2.2f, at(14.4f), 2.55f, 4.3f, at(14.25f), Green); // open over the bunker
+    smith.boxes(2.15f, 4.3f, at(14.4f), 2.55f, 6.0f, at(14.25f), Green);
+    smith.roof({{3.0f, 5.95f}, {2.95f, 6.1f}, {2.1f, 6.6f}, {1.0f, 6.85f}}, at(14.75f), at(10.1f),
+               Canvas);
+    smith.box(-0.6f, 6.85f, at(13.2f), 0.6f, 7.02f, at(11.8f), Black); // its hatch
+    smith.box(-1.85f, 2.2f, at(14.8f), 1.85f, 3.9f, at(14.4f), Black); // the bunker
+    smith.box(-1.65f, 3.9f, at(14.75f), 1.65f, 4.15f, at(14.4f), Coal);
+    gGrand.engine = smith.done();
+
+    // iron: smokebox, chimney, cowcatcher
+    smith.tube(p(0, kAxis, 6.4f), p(0, kAxis, 2.6f), 1.62f, 1.62f, 20, Black, true, true, Black);
+    smith.tube(p(0, kAxis, 2.6f), p(0, kAxis, 2.42f), 1.3f, 1.2f, 20, Black, false, true, Black);
+    smith.box(-1.0f, 2.0f, at(6.2f), 1.0f, 3.0f, at(2.7f), Black); // its saddle
+    smith.tube(p(0, 5.0f, 5.9f), p(0, 5.4f, 5.9f), 0.8f, 0.58f, 14, Black, false, false, Black);
+    smith.tube(p(0, 5.4f, 5.9f), p(0, 6.5f, 5.9f), 0.52f, 0.56f, 14, Black, false, false, Black);
+    smith.tube(p(0, 6.5f, 5.9f), p(0, 7.0f, 5.9f), 0.56f, 0.88f, 14, Black, false, true, Coal);
+    // the lantern's case, on the smokebox's door: low, so that whoever drives
+    // sees the rails over it
+    smith.box(-0.5f, 4.32f, at(2.5f), 0.5f, 4.42f, at(1.72f), Black);
+    smith.box(-0.45f, 5.14f, at(2.5f), 0.45f, 5.24f, at(1.74f), Black);
+    smith.boxes(0.38f, 4.42f, at(2.5f), 0.45f, 5.14f, at(1.8f), Black);
+    // (its bars: from the beam down and forward to a point between the rails)
+    for (int i = -4; i <= 4; ++i)
+    {
+        const float x = 0.5f * static_cast<float>(i);
+        smith.bar(p(0.95f * x, 2.0f, 1.95f), p(1.08f * x, 0.92f, 0.12f + 0.62f * fabsf(x)), 0.16f,
+                  0.16f, Red);
+    }
+    for (const float s : {-1.0f, 1.0f})
+        smith.bar(p(s * 2.3f, 0.92f, 1.45f), p(0, 0.92f, 0.1f), 0.2f, 0.2f, Red);
+    gGrand.engineIron = smith.done();
+
+    // brass: the rims and bands, domes, a bell, rails to hold on to
+    smith.tube(p(0, 6.98f, 5.9f), p(0, 7.12f, 5.9f), 0.95f, 0.95f, 14, Brass, true, false, Brass);
+    smith.tube(p(0, kAxis, 2.66f), p(0, kAxis, 2.56f), 1.66f, 1.66f, 20, Brass, true, true, Black);
+    for (const float s : {6.4f, 7.5f, 8.6f})
+        smith.tube(p(0, kAxis, s + 0.14f), p(0, kAxis, s), 1.6f, 1.6f, 20, Brass, true, true,
+                   Brass);
+    smith.tube(p(0, 5.0f, 7.9f), p(0, 5.75f, 7.9f), 0.62f, 0.58f, 14, Brass, false, false, Brass);
+    smith.tube(p(0, 5.75f, 7.9f), p(0, 6.1f, 7.9f), 0.58f, 0.22f, 14, Brass, false, true, Brass);
+    smith.tube(p(0, 5.0f, 9.5f), p(0, 5.7f, 9.5f), 0.3f, 0.3f, 10, Brass, false, true, Brass);
+    smith.tube(p(0, 5.55f, 7.05f), p(0, 5.95f, 7.05f), 0.32f, 0.12f, 10, Brass, true, true, Brass);
+    smith.boxes(0.33f, 5.1f, at(7.1f), 0.39f, 5.95f, at(7.0f), Brass);
+    for (const float s : {-1.0f, 1.0f})
+        smith.bar(p(s * 1.72f, 4.35f, 10.6f), p(s * 1.72f, 4.35f, 3.0f), 0.08f, 0.08f, Brass);
+    smith.boxes(2.7f, 4.05f, at(14.4f), 2.74f, 4.15f, at(10.6f), Brass);
+    smith.boxes(2.7f, 5.45f, at(14.4f), 2.74f, 5.55f, at(10.6f), Brass);
+    gGrand.engineBrass = smith.done();
+
+    smith.panes(2.62f, 4.15f, at(13.6f), 5.45f, at(11.2f), Pane);
+    smith.face(p(1.75f, 4.3f, 10.58f), p(2.5f, 4.3f, 10.58f), p(2.5f, 5.5f, 10.58f),
+               p(1.75f, 5.5f, 10.58f), Pane, true);
+    smith.face(p(-2.5f, 4.3f, 10.58f), p(-1.75f, 4.3f, 10.58f), p(-1.75f, 5.5f, 10.58f),
+               p(-2.5f, 5.5f, 10.58f), Pane, true);
+    gGrand.cabPanes = smith.done();
+
+    // the fire: behind the round grate in front, and on the firebox's sides
+    smith.disc(p(0, 3.4f, 2.4f), Pnt3f(0, 0, 1), 0.8f, 14, Fire);
+    smith.panes(1.77f, 3.45f, at(10.45f), 4.35f, at(9.4f), Fire);
+    gGrand.fire = smith.done();
+
+    smith.disc(p(0, 4.78f, 1.8f), Pnt3f(0, 0, 1), 0.36f, 12, Lamp);
+    smith.panes(0.46f, 4.55f, at(2.35f), 5.02f, at(1.95f), Lamp);
+    gGrand.lamp = smith.done();
+
+    // the drivers' truck (its middle at kDrivers), with the cylinders
+    const float y = Bed::kRailTop + kDriver;
+    const auto z = [](float behind) { return kDrivers - behind; };
+    smith.boxes(1.0f, 1.5f, z(13.2f), 1.25f, 2.2f, z(5.4f), Black);
+    for (const float s : {-1.0f, 1.0f})
+    {
+        smith.tube(Pnt3f(s * 2.25f, y, z(5.2f)), Pnt3f(s * 2.25f, y, z(3.7f)), 0.46f, 0.46f, 12,
+                   Black, true, true, Brass);
+        smith.bar(Pnt3f(s * 2.25f, y + 0.3f, z(6.9f)), Pnt3f(s * 2.25f, y + 0.3f, z(5.2f)), 0.1f,
+                  0.1f, Bright);
+        smith.bar(Pnt3f(s * 2.25f, y, z(6.1f)), Pnt3f(s * 2.25f, y, z(5.2f)), 0.12f, 0.12f, Bright);
+        smith.bar(Pnt3f(s * 1.2f, y, z(4.5f)), Pnt3f(s * 2.0f, y, z(4.5f)), 0.8f, 0.5f, Black);
+    }
+    gGrand.engineTruck = smith.done();
+    makeAxle(smith, kDriver, 18, true);
+    gGrand.driver = smith.done();
+    for (int k = 0; k < 2; ++k)
+    {
+        // each about the middle driver's pin
+        const float s = k == 0 ? -1.0f : 1.0f;
+        smith.box(s * 1.98f - 0.05f, -0.13f, -kDriversApart, s * 1.98f + 0.05f, 0.13f,
+                  kDriversApart, Bright);
+        for (const float pin : {-kDriversApart, 0.0f, kDriversApart})
+            smith.box(s * 1.98f - 0.07f, -0.24f, pin - 0.24f, s * 1.98f + 0.07f, 0.24f, pin + 0.24f,
+                      Bright);
+        gGrand.sideRod[k] = smith.done();
+        smith.box(s * 2.16f - 0.05f, -0.12f, 0.0f, s * 2.16f + 0.05f, 0.12f, kRod, Bright);
+        smith.box(s * 2.16f - 0.07f, -0.25f, -0.25f, s * 2.16f + 0.07f, 0.25f, 0.25f, Brass);
+        smith.box(s * 2.25f - 0.14f, -0.25f, kRod - 0.25f, s * 2.25f + 0.14f, 0.25f, kRod + 0.25f,
+                  Bright);
+        gGrand.mainRod[k] = smith.done();
+    }
+}
+
+void makeCoach(Smith &smith)
+{
+    constexpr float kIn = 2.55f, kOut = 2.7f, kEnd = 4.65f, kEaves = 6.0f;
+    constexpr float kSill = 3.4f, kHead = 5.75f; // of the windows
+    // From the middle to each end: a wide opening, a post, a window, ...
+    constexpr float kOpen = 1.15f, kWindow = 1.25f, kPost = 0.33f;
+    smith.boxes(kIn, kFloor - 0.2f, -kEnd, kOut, kSill, kEnd, Planks);
+    smith.boxes(kIn, kHead, -kEnd, kOut, kEaves, kEnd, Cream);
+    for (const float s : {-1.0f, 1.0f})
+    {
+        const auto z = [&](float a, float b) {
+            smith.boxes(kIn, kSill, (std::min)(s * a, s * b), kOut, kHead, (std::max)(s * a, s * b),
+                        Planks);
+        };
+        const float first = kOpen + kPost, second = first + kWindow + kPost;
+        z(kOpen, first);
+        z(first + kWindow, second);
+        z(second + kWindow, kEnd);
+        // the end wall, the vestibule narrower than the body, and its door
+        const float wall = s * kEnd, end = s * kCoachHalf;
+        smith.box(-kIn, kFloor, (std::min)(wall, wall - s * 0.12f), kIn, kEaves,
+                  (std::max)(wall, wall - s * 0.12f), Planks);
+        smith.box(-1.85f, kFloor - 0.2f, (std::min)(wall, end), 1.85f, 5.8f, (std::max)(wall, end),
+                  Panel);
+        smith.roof({{1.95f, 5.8f}, {1.85f, 5.95f}, {1.0f, 6.3f}}, (std::min)(wall, end + s * 0.05f),
+                   (std::max)(wall, end + s * 0.05f), Canvas);
+    }
+    // the roof, and the clerestory along it
+    smith.roof({{2.95f, kEaves - 0.02f}, {2.92f, 6.12f}, {2.1f, 6.45f}, {1.2f, 6.6f}}, -kEnd - 0.1f,
+               kEnd + 0.1f, Canvas);
+    smith.box(-1.1f, 6.55f, -kEnd + 0.3f, 1.1f, 6.98f, kEnd - 0.3f, Planks);
+    smith.roof({{1.35f, 6.96f}, {1.3f, 7.04f}, {0.6f, 7.16f}}, -kEnd + 0.1f, kEnd - 0.1f, Canvas);
+    gGrand.coach = smith.done();
+
+    smith.box(-2.4f, 1.45f, -5.3f, 2.4f, 1.6f, 5.3f, Black);
+    smith.boxes(2.1f, 1.2f, -5.3f, 2.3f, 1.6f, 5.3f, Black);
+    smith.box(-1.7f, 1.25f, -5.75f, 1.7f, 1.75f, -5.3f, Black); // the beams at its ends
+    smith.box(-1.7f, 1.25f, 5.3f, 1.7f, 1.75f, 5.75f, Black);
+    for (const float s : {-1.0f, 1.0f}) // the rods that hold its middle up
+    {
+        smith.bar(Pnt3f(s * 2.2f, 1.25f, -2.3f), Pnt3f(s * 2.2f, 0.95f, -0.9f), 0.1f, 0.1f, Black);
+        smith.bar(Pnt3f(s * 2.2f, 0.95f, -0.9f), Pnt3f(s * 2.2f, 0.95f, 0.9f), 0.1f, 0.1f, Black);
+        smith.bar(Pnt3f(s * 2.2f, 0.95f, 0.9f), Pnt3f(s * 2.2f, 1.25f, 2.3f), 0.1f, 0.1f, Black);
+        smith.box(-1.9f, 1.55f, s * 5.15f - 0.4f, 1.9f, 1.65f, s * 5.15f + 0.4f, Black);
+        for (const float end : {-5.15f, 5.15f}) // steps up to the doors
+            smith.box(s * 2.1f - 0.25f, 1.0f, end - 0.35f, s * 2.1f + 0.25f, 1.1f, end + 0.35f,
+                      Black);
+    }
+    gGrand.coachIron = smith.done();
+
+    smith.boxes(kOut, kSill - 0.12f, -kEnd, kOut + 0.05f, kSill, kEnd, Brass);
+    smith.boxes(kOut, kHead, -kEnd, kOut + 0.05f, kHead + 0.1f, kEnd, Brass);
+    smith.boxes(kOut, 1.9f, -kEnd, kOut + 0.05f, 2.0f, kEnd, Brass);
+    for (const float x : {-1.7f, 1.7f})
+        for (const float s : {-1.0f, 1.0f})
+            smith.box(x - 0.05f, 2.4f, s * 5.7f - 0.05f, x + 0.05f, 4.6f, s * 5.7f + 0.05f, Brass);
+    gGrand.coachBrass = smith.done();
+
+    for (const float s : {-1.0f, 1.0f})
+        for (const float from : {kOpen + kPost, kOpen + 2.0f * kPost + kWindow})
+        {
+            const float a = s * from, b = s * (from + kWindow);
+            smith.panes(2.62f, kSill, (std::min)(a, b), kHead, (std::max)(a, b), Pane);
+        }
+    for (int i = -3; i <= 3; ++i) // the clerestory's
+    {
+        const float z = 1.2f * static_cast<float>(i);
+        smith.panes(1.12f, 6.64f, z - 0.45f, 6.92f, z + 0.45f, Pane);
+    }
+    smith.panes(1.87f, 3.7f, 4.95f, 5.2f, 5.4f, Pane); // the vestibules'
+    smith.panes(1.87f, 3.7f, -5.4f, 5.2f, -4.95f, Pane);
+    gGrand.coachPanes = smith.done();
+
+    // inside: the floor, the ceiling, benches down both sides
+    smith.box(-kIn, kFloor - 0.15f, -kEnd, kIn, kFloor, kEnd, Panel);
+    smith.box(-kIn, kEaves - 0.1f, -kEnd, kIn, kEaves - 0.04f, -0.6f, Cream);
+    smith.box(-kIn, kEaves - 0.1f, 0.6f, kIn, kEaves - 0.04f, kEnd, Cream);
+    smith.boxes(1.15f, kFloor, -kEnd + 0.15f, 2.5f, 2.55f, kEnd - 0.15f, Velvet);
+    smith.box(-0.6f, kFloor, kGrandSeat - 1.0f, 0.6f, 3.3f, kGrandSeat - 0.75f, Velvet);
+    for (const float s : {-1.0f, 1.0f}) // two walls across, so that one sees no further
+        smith.box(-kIn, kFloor, s * 1.45f - 0.05f, kIn, kEaves, s * 1.45f + 0.05f, Panel);
+    gGrand.coachInside = smith.done();
+
+    // a truck: its sides, its springs, what the coach rests on
+    smith.boxes(1.86f, 1.05f, -1.6f, 2.02f, 1.4f, 1.6f, Black);
+    smith.box(-2.0f, 1.2f, -0.35f, 2.0f, 1.45f, 0.35f, Black);
+    for (const float axle : {-kAxles, kAxles})
+        smith.boxes(1.84f, 1.1f, axle - 0.28f, 2.1f, 1.6f, axle + 0.28f, Black);
+    gGrand.truck = smith.done();
+    makeAxle(smith, kSmall, 14, false);
+    gGrand.axle = smith.done();
+
+    // from car to car, about the middle of the gap
+    smith.box(-0.2f, 1.35f, -1.1f, 0.2f, 1.62f, 1.1f, Black);
+    gGrand.coupler = smith.done();
+    smith.box(-1.2f, 1.7f, -0.72f, 1.2f, 5.5f, 0.72f, Bellows);
+    gGrand.gangway = smith.done();
+}
+
+// ---------------------------------------------------------------------
 // The riders
 // ---------------------------------------------------------------------
 // How a rider sits at this moment, worked out from the track under their
 // cart (TrainModel::draw()), so they react to the ride: hands forward on
 // the climbs, arms up on the drops, leaning out on the curves, looking
 // round on the level and now and then waving. Degrees.
-struct Pose
+struct Bearing
 {
     float arm[2];    // each arm (right, left) raised forward from hanging down: 90 forward, 180 up
     float spread[2]; // and out to the side
@@ -1027,6 +1423,16 @@ struct Pose
     float pitch;     // and back (negative) or forward
     float headYaw;   // the head turned
     float headPitch; // and tilted up (negative) or down
+};
+
+// The legs of someone who does not sit in a cart: each (right, left) raised
+// forward from hanging down, how far its foot is turned out, and how far apart
+// the hips hold them, in pixels.
+struct Legs
+{
+    float forward[2] = {0.0f, 0.0f};
+    float out = 0.0f;
+    float apart = 2.2f;
 };
 
 // A part (TrainModel::Part) for a range of the mesh, unless it is empty.
@@ -1054,18 +1460,29 @@ void addPart(std::vector<TrainModel::Part> &out, const MeshRange &range, int pic
 // neck, the arms about the shoulders: each part's matrix is the one it
 // hangs from times its own turn, as glPushMatrix / glRotatef built them
 // before (MatrixMath's translate and rotate do the same sums).
-void addRider(std::vector<TrainModel::Part> &out, const Shapes &shapes, int who, const Pose &pose,
-              const float hips[16], float standing = 0.0f)
+void addRider(std::vector<TrainModel::Part> &out, const Shapes &shapes, int who,
+              const Bearing &pose, const float hips[16], const Legs *stands = nullptr)
 {
     const RiderRanges &r = shapes.rider[gTextures.skinRows[who] > 32 ? 0 : 1];
-    // legs: forward, splayed a little (fixed transforms baked into the mesh)
-    float legs[16];
-    for (int k = 0; k < 16; ++k)
-        legs[k] = hips[k];
-    if (standing > 0.0f)
-        rotate(legs, 84.0f * standing, 1.0f, 0.0f, 0.0f);
-    addPart(out, r.legsInner, who, legs);
-    addPart(out, r.legsOuter, who, legs, true);
+    // legs: forward, splayed a little (fixed transforms baked into the mesh),
+    // or each about its own hip
+    if (!stands)
+    {
+        addPart(out, r.legsInner, who, hips);
+        addPart(out, r.legsOuter, who, hips, true);
+    }
+    for (int k = 0; stands && k < 2; ++k)
+    {
+        const float s = k == 0 ? -1.0f : 1.0f;
+        float leg[16];
+        for (int i = 0; i < 16; ++i)
+            leg[i] = hips[i];
+        translate(leg, stands->apart * s * kPx, 0.0f, 0.0f);
+        rotate(leg, -stands->out * s, 0.0f, 1.0f, 0.0f);
+        rotate(leg, -stands->forward[k], 1.0f, 0.0f, 0.0f);
+        addPart(out, r.legInner[k], who, leg);
+        addPart(out, r.legOuter[k], who, leg, true);
+    }
 
     float body[16];
     for (int k = 0; k < 16; ++k)
@@ -1102,7 +1519,7 @@ void addRider(std::vector<TrainModel::Part> &out, const Shapes &shapes, int who,
 // How a cart's rider sits, from the track under it: climb is the slope it
 // points along (the y of its unit direction), turn how fast that direction
 // swings to the side (positive: to +x) per unit along the track.
-Pose poseFor(int who, float climb, float turn, float time)
+Bearing poseFor(int who, float climb, float turn, float time)
 {
     // how steeply the cart climbs or drops, 0..1
     const float up = fminf(fmaxf((climb - 0.08f) / 0.25f, 0.0f), 1.0f);
@@ -1112,7 +1529,7 @@ Pose poseFor(int who, float climb, float turn, float time)
     // some keep their hands forward on the rim even on the drops
     const bool brave = who % 3 != 1;
     const float thrill = down * (brave ? 1.0f : 0.2f);
-    Pose p;
+    Bearing p;
     for (int arm = 0; arm < 2; ++arm)
     {
         // at rest the arms reach forward over the rim; on the drops up
@@ -1134,6 +1551,13 @@ Pose poseFor(int who, float climb, float turn, float time)
     return p;
 }
 
+void makeGrandTrain(std::vector<TrainVertex> &v)
+{
+    Smith smith(v);
+    makeEngine(smith);
+    makeCoach(smith);
+}
+
 // ---------------------------------------------------------------------
 // The carts
 // ---------------------------------------------------------------------
@@ -1146,10 +1570,15 @@ void material(int id)
 
 // Where the rider of a cart has their hips: sitting on its floor, a little
 // back so the legs fit.
-void seatOf(const TrainModel::CarPlacement &place, float hips[16])
+void seatOf(const TrainModel::CarPlacement &place, bool grand, float hips[16])
 {
     for (int k = 0; k < 16; ++k)
         hips[k] = place.frame[k];
+    if (grand)
+    {
+        translate(hips, 0.0f, kGrandHips, kGrandSeat);
+        return;
+    }
     translate(hips, 0.0f, (kRide + kHips) * kPx, -4.5f * kPx);
 }
 
@@ -1189,8 +1618,139 @@ void addVehicle(std::vector<TrainModel::Part> &out, const Shapes &shapes, int ca
     if ((last && !gLastSeated) || (gSeated >> car & 1u) == 0)
         return;
     float hips[16];
-    seatOf(place, hips);
+    seatOf(place, false, hips);
     addRider(out, shapes, car - 1, poseFor(car - 1, place.climb, place.turn, time), hips);
+}
+
+// A part of the grand train.
+TrainModel::Part &addGrand(std::vector<TrainModel::Part> &out, const MeshRange &range,
+                           const float model[16], int made = Materials::Plain)
+{
+    addPart(out, range, TrainModel::kGrandPicture, model);
+    out.back().material = made;
+    return out.back();
+}
+
+// `model` with something of its frame turned about an axle there, or moved.
+struct Turned
+{
+    float model[16];
+    Turned(const float frame[16], float y, float z, float angle = 0.0f)
+    {
+        for (int k = 0; k < 16; ++k)
+            model[k] = frame[k];
+        translate(model, 0.0f, y, z);
+        rotate(model, angle * 57.29578f, 1.0f, 0.0f, 0.0f);
+    }
+};
+
+void addTruck(std::vector<TrainModel::Part> &out, const float frame[16], float rolled)
+{
+    addGrand(out, gGrand.truck, frame, Materials::Iron);
+    for (const float axle : {-kAxles, kAxles})
+        addGrand(out, gGrand.axle, Turned(frame, Bed::kRailTop + kSmall, axle, rolled).model,
+                 Materials::Iron);
+}
+
+void addEngine(std::vector<TrainModel::Part> &out, const TrainModel::CarPlacement &place)
+{
+    addGrand(out, gGrand.engine, place.frame);
+    addGrand(out, gGrand.engineIron, place.frame, Materials::Iron);
+    addGrand(out, gGrand.engineBrass, place.frame, Materials::Gold);
+    addGrand(out, gGrand.cabPanes, place.frame).glow = 0.55f;
+    TrainModel::Part &fire = addGrand(out, gGrand.fire, place.frame);
+    fire.glow = 0.95f;
+    fire.warm = 0.0f; // (its own fire, not the lantern's light)
+    addGrand(out, gGrand.lamp, place.frame).glow = 1.0f;
+    addTruck(out, place.trucks[0], gPlacement.rolled);
+
+    const float *const truck = place.trucks[1];
+    const float y = Bed::kRailTop + kDriver, turned = gPlacement.driven;
+    addGrand(out, gGrand.engineTruck, truck, Materials::Iron);
+    for (const float axle : {kDriversApart, 0.0f, -kDriversApart})
+        addGrand(out, gGrand.driver, Turned(truck, y, axle, turned).model, Materials::Iron);
+    for (int k = 0; k < 2; ++k)
+    {
+        // where the pins are: as makeAxle() has them, turned
+        const float py = kCrank * (k == 0 ? -sinf(turned) : cosf(turned));
+        const float pz = kCrank * (k == 0 ? cosf(turned) : sinf(turned));
+        addGrand(out, gGrand.sideRod[k], Turned(truck, y + py, pz).model, Materials::Steel);
+        addGrand(out, gGrand.mainRod[k], Turned(truck, y + py, pz, asinf(py / kRod)).model,
+                 Materials::Steel);
+    }
+}
+
+// One of the yards' cars, on its two trucks.
+void addSpecial(std::vector<TrainModel::Part> &out, int kind, const float frame[16],
+                const float (&trucks)[2][16], float rolled)
+{
+    for (const MachineShapes::Piece &piece : MachineShapes::car(kind))
+    {
+        TrainModel::Part &part = addGrand(out, piece.range, frame, piece.material);
+        part.glow = piece.glow;
+        part.cutout = piece.cutout;
+    }
+    for (const auto &truck : trucks)
+        addTruck(out, truck, rolled);
+}
+
+// A coach, what couples it to the car before it, and who sits in it.
+void addCoach(std::vector<TrainModel::Part> &out, const Shapes &shapes, int car, float time)
+{
+    const bool last = car == gVehicles - 1;
+    const float size = last ? gLastSize.load() : 1.0f;
+    TrainModel::CarPlacement place = gPlacement.cars[car];
+    for (int k = 0; k < 12; ++k)
+    {
+        place.frame[k] *= size;
+        place.trucks[0][k] *= size;
+        place.trucks[1][k] *= size;
+    }
+    const int kind = gKinds[static_cast<size_t>(car)];
+    if (kind > 0)
+        addSpecial(out, kind - 1, place.frame, place.trucks, gPlacement.rolled);
+    else
+    {
+        addGrand(out, gGrand.coach, place.frame);
+        addGrand(out, gGrand.coachIron, place.frame, Materials::Iron);
+        addGrand(out, gGrand.coachBrass, place.frame, Materials::Gold);
+        addGrand(out, gGrand.coachPanes, place.frame).glow = 0.6f;
+        TrainModel::Part &inside = addGrand(out, gGrand.coachInside, place.frame);
+        inside.warm = 0.7f; // (its lamps burn)
+        inside.glow = 0.12f;
+        for (const auto &truck : place.trucks)
+            addTruck(out, truck, gPlacement.rolled);
+    }
+
+    // between the end of the one before and the front of this one
+    const float (&before)[16] = gPlacement.cars[car - 1].frame,
+                (&here)[16] = gPlacement.cars[car].frame;
+    const float back = car == 1 ? TrainModel::kGrandEngine - kEngineMiddle - 0.6f : kCoachHalf;
+    const Pnt3f a(before[12] - before[8] * back, before[13] - before[9] * back,
+                  before[14] - before[10] * back);
+    const Pnt3f b(here[12] + here[8] * kCoachHalf, here[13] + here[9] * kCoachHalf,
+                  here[14] + here[10] * kCoachHalf);
+    Pnt3f forward = minus(a, b), side, up;
+    forward.normalize();
+    makeTrackFrame(forward, side, up);
+    const Pnt3f middle = (a + b) * 0.5f;
+    const float between[16] = {side.x,   side.y,   side.z,    0.0f,      up.x,      up.y,
+                               up.z,     0.0f,     forward.x, forward.y, forward.z, 0.0f,
+                               middle.x, middle.y, middle.z,  1.0f};
+    addGrand(out, gGrand.coupler, between, Materials::Iron);
+    // (one walks through from coach to coach only)
+    if (car > 1 && size >= 1.0f && kind == 0 && gKinds[static_cast<size_t>(car) - 1] == 0)
+        addGrand(out, gGrand.gangway, between);
+
+    if (kind > 0 || (last && !gLastSeated) || (gSeated >> car & 1u) == 0)
+        return;
+    float hips[16];
+    seatOf(gPlacement.cars[car], true, hips);
+    Bearing pose = poseFor(car - 1, place.climb, place.turn, time);
+    // (indoors: no arms through the roof, hands on their knees)
+    for (float &arm : pose.arm)
+        arm = fminf(arm, 62.0f);
+    addRider(out, shapes, car - 1, pose, hips);
 }
 
 // Every vehicle where gPlacement has it, made of these shapes.
@@ -1199,7 +1759,12 @@ void addTrain(std::vector<TrainModel::Part> &out, const Shapes &shapes, float ti
     for (int car = 0; car < gVehicles; ++car)
     {
         const size_t first = out.size();
-        addVehicle(out, shapes, car, gPlacement.cars[car], time);
+        if (!gPlacement.grand)
+            addVehicle(out, shapes, car, gPlacement.cars[car], time);
+        else if (car == 0)
+            addEngine(out, gPlacement.cars[0]);
+        else
+            addCoach(out, shapes, car, time);
         for (size_t k = first; k < out.size(); ++k)
         {
             out[k].vehicle = car;
@@ -1300,6 +1865,130 @@ float stepBack(const CTrack &track, float u, float distance, TrackSplineType spl
     }
     return u;
 }
+
+// Along a track with two ends, back from a place: the grand train's. Where the
+// rails begin it goes straight on, so that its cars never come together.
+class Back
+{
+  public:
+    Back(const CTrack &track, TrackSplineType spline)
+        : m_track(track), m_spline(spline), m_u((std::max)(track.firstU(), track.trainU)),
+          m_at(track.evaluatePosition(m_u, spline))
+    {
+    }
+    // The place `distance` behind the first; to be asked for from the nearest on.
+    Pnt3f at(float distance)
+    {
+        // (steps of a quarter of a unit or so: far shorter ones would add up
+        // the rounding of places thousands of units away)
+        constexpr float kStep = 1.0f / 16.0f;
+        while (m_u > m_track.firstU())
+        {
+            const float next = (std::max)(m_track.firstU(), m_u - kStep);
+            const Pnt3f there = m_track.evaluatePosition(next, m_spline);
+            const float length = size(minus(there, m_at));
+            if (m_gone + length > distance)
+            {
+                const float t = (distance - m_gone) / length;
+                return place(m_u + (next - m_u) * t);
+            }
+            m_gone += length;
+            m_u = next;
+            m_at = there;
+        }
+        m_forward = tangent(m_u);
+        return minus(m_at, m_forward * (distance - m_gone));
+    }
+    const Pnt3f &forward() const // there
+    {
+        return m_forward;
+    }
+    Pnt3f tangent(float u) const
+    {
+        Pnt3f way = m_track.evaluateTangent(
+            (std::min)(m_track.lastU() - 0.002f, (std::max)(m_track.firstU() + 0.002f, u)),
+            m_spline);
+        way.normalize();
+        return way;
+    }
+
+  private:
+    Pnt3f place(float u)
+    {
+        m_forward = tangent(u);
+        return m_track.evaluatePosition(u, m_spline);
+    }
+
+    const CTrack &m_track;
+    TrackSplineType m_spline;
+    float m_u, m_gone = 0.0f;
+    Pnt3f m_at, m_forward;
+};
+
+void setFrame(float frame[16], const Pnt3f &forward, const Pnt3f &at)
+{
+    Pnt3f side, up;
+    makeTrackFrame(forward, side, up);
+    const float values[16] = {side.x,    side.y,    side.z,    0.0f, up.x, up.y, up.z, 0.0f,
+                              forward.x, forward.y, forward.z, 0.0f, at.x, at.y, at.z, 1.0f};
+    for (int k = 0; k < 16; ++k)
+        frame[k] = values[k];
+}
+
+// The grand train: each body on the line between the two places it rests at,
+// its trucks where the rails have them.
+void placeGrand(TrainModel::PlacementCache &cache, const CTrack &track, TrackSplineType spline)
+{
+    using TrainModel::kGrandCoach;
+    using TrainModel::kGrandEngine;
+    const bool again = cache.valid && cache.grand;
+    const Pnt3f was(cache.cars[0].trucks[0][12], cache.cars[0].trucks[0][13],
+                    cache.cars[0].trucks[0][14]);
+    Back back(track, spline);
+    {
+        TrainModel::CarPlacement &engine = cache.cars[0];
+        const Pnt3f front = back.at(kEngineRests[0]);
+        setFrame(engine.trucks[0], back.forward(), front); // (at its small wheels)
+        const Pnt3f first = back.at(kDrivers - kDriversApart);
+        const Pnt3f rear = back.at(kEngineRests[1]);
+        const Pnt3f last = back.at(kDrivers + kDriversApart);
+        Pnt3f way = minus(front, rear), drives = minus(first, last);
+        way.normalize();
+        drives.normalize();
+        setFrame(engine.frame, way, (front + rear) * 0.5f);
+        setFrame(engine.trucks[1], drives, (first + last) * 0.5f);
+        engine.climb = engine.turn = 0.0f;
+        // as far as its wheels have come, unless it was put somewhere else
+        const Pnt3f moved = minus(front, was);
+        if (again && size(moved) < 30.0f)
+        {
+            const float *const f = engine.trucks[0];
+            const float on = dot(moved, Pnt3f(f[8], f[9], f[10]));
+            constexpr float kRound = 6.2831853f;
+            cache.driven = remainderf(cache.driven + on / kDriver, kRound);
+            cache.rolled = remainderf(cache.rolled + on / kSmall, kRound);
+        }
+    }
+    for (int car = 1; car < kVehicles; ++car)
+    {
+        TrainModel::CarPlacement &coach = cache.cars[car];
+        const float middle = kGrandEngine + kGrandCoach * (static_cast<float>(car) - 0.5f);
+        const Pnt3f front = back.at(middle - kCoachRests);
+        const Pnt3f ahead = back.forward();
+        setFrame(coach.trucks[0], ahead, front);
+        const Pnt3f rear = back.at(middle + kCoachRests);
+        const Pnt3f behind = back.forward();
+        setFrame(coach.trucks[1], behind, rear);
+        Pnt3f way = minus(front, rear);
+        way.normalize();
+        setFrame(coach.frame, way, (front + rear) * 0.5f);
+        coach.climb = way.y;
+        coach.turn =
+            ((ahead.x - behind.x) * coach.frame[0] + (ahead.y - behind.y) * coach.frame[1] +
+             (ahead.z - behind.z) * coach.frame[2]) /
+            (2.0f * kCoachRests);
+    }
+}
 } // namespace
 
 TrainModel::Picture TrainModel::cartPicture(const TexturePack::Pack *pack)
@@ -1334,6 +2023,13 @@ bool TrainModel::PlacementCache::update(const CTrack &track, TrackSplineType spl
     for (size_t i = 0; i < track.points.size(); ++i)
         points[i] = track.points[i].pos;
 
+    if (track.open)
+    {
+        placeGrand(*this, track, spline);
+        valid = grand = true;
+        return true;
+    }
+    grand = false;
     const float period = static_cast<float>(track.points.size());
     float u = track.trainU;
     for (int car = 0; car < kVehicles; ++car)
@@ -1432,6 +2128,8 @@ bool TrainModel::shadowSphere(const CTrack &track, TrackSplineType splineType, f
     }
     // (each cart reaches a few units round its wheels, riders above)
     radius = sqrtf(half) + riderTop() + 3.0f;
+    if (gPlacement.grand) // (from the middle of a car to a corner of its roof)
+        radius = sqrtf(half) + 11.5f;
     key = 14695981039346656037ull; // FNV-1a over the cars' positions
     const unsigned char *bytes = reinterpret_cast<const unsigned char *>(cars.data());
     for (size_t i = 0; i < cars.size() * sizeof(float); ++i)
@@ -1444,7 +2142,36 @@ bool TrainModel::shadowSphere(const CTrack &track, TrackSplineType splineType, f
     // (nor do fewer carts cast the same one: none of it with all of them)
     key ^= static_cast<uint64_t>(kVehicles - gVehicles) << 40;
     key ^= static_cast<uint64_t>(~gSeated & ((1u << kVehicles) - 1u)) << 48;
+    for (int car = 1; car < kVehicles; ++car)
+        key ^= static_cast<uint64_t>(gKinds[static_cast<size_t>(car)]) << (54 + 2 * (car - 1));
     return true;
+}
+
+void TrainModel::carBoxes(const CTrack &track, TrackSplineType splineType, std::vector<CarBox> &out)
+{
+    out.clear();
+    if (!track.open)
+        return;
+    gPlacement.update(track, splineType);
+    if (!gPlacement.valid)
+        return;
+    const auto add = [&out](int car, float front, float rear, float top) {
+        const float *const f = gPlacement.cars[car].frame;
+        CarBox box;
+        box.vehicle = car;
+        box.side = Pnt3f(f[0], f[1], f[2]);
+        box.up = Pnt3f(f[4], f[5], f[6]);
+        box.forward = Pnt3f(f[8], f[9], f[10]);
+        box.half = Pnt3f(kGrandHalfWidth, 0.5f * (top - kGrandBottom), 0.5f * (front - rear));
+        box.at = Pnt3f(f[12], f[13], f[14]) + box.up * (0.5f * (top + kGrandBottom)) +
+                 box.forward * (0.5f * (front + rear));
+        out.push_back(box);
+    };
+    // the locomotive's boiler, over which one sees, and its cab
+    add(0, kEngineMiddle - 0.4f, kEngineMiddle - 10.6f, 5.25f);
+    add(0, kEngineMiddle - 10.6f, kEngineMiddle - 14.7f, kGrandTop);
+    for (int car = 1; car < gVehicles; ++car)
+        add(car, kCoachHalf, -kCoachHalf, kGrandTop);
 }
 
 bool TrainModel::pose(const CTrack &track, TrackSplineType splineType, float position[3],
@@ -1468,8 +2195,12 @@ bool TrainModel::pose(const CTrack &track, TrackSplineType splineType, float pos
     Pnt3f top(ahead.y * side.z - ahead.z * side.y, ahead.z * side.x - ahead.x * side.z,
               ahead.x * side.y - ahead.y * side.x);
     top.normalize();
+    // (the headlight is put before and over this as the minecart has it:
+    // headlightPose(); the grand train's lantern is higher, and further back,
+    // but not so far that its beam falls on its own cowcatcher)
+    const Pnt3f from = track.open ? at + top * 3.2f + ahead * -2.6f : at;
     const float values[3][3] = {
-        {at.x, at.y, at.z}, {ahead.x, ahead.y, ahead.z}, {top.x, top.y, top.z}};
+        {from.x, from.y, from.z}, {ahead.x, ahead.y, ahead.z}, {top.x, top.y, top.z}};
     for (int k = 0; k < 3; ++k)
     {
         position[k] = values[0][k];
@@ -1509,6 +2240,36 @@ void TrainModel::setVehicles(int count, float last, bool seated)
     gLastSeated = seated;
 }
 
+void TrainModel::setKinds(const std::vector<int> &kinds)
+{
+    for (size_t car = 0; car < gKinds.size(); ++car)
+        gKinds[car] = car < kinds.size() ? kinds[car] : 0;
+}
+
+void TrainModel::waitingCar(int kind, const Pnt3f &front, const Pnt3f &rear, std::vector<Part> &out)
+{
+    ensureMesh();
+    Pnt3f way = minus(front, rear);
+    way.normalize();
+    float frame[16], trucks[2][16];
+    const Pnt3f middle = (front + rear) * 0.5f;
+    setFrame(frame, way, middle);
+    setFrame(trucks[0], way, middle + way * kCoachRests);
+    setFrame(trucks[1], way, middle + way * -kCoachRests);
+    addSpecial(out, kind, frame, trucks, 0.0f);
+}
+
+TrainModel::CarBox TrainModel::waitingBox(const Pnt3f &front, const Pnt3f &rear)
+{
+    CarBox box;
+    box.forward = minus(front, rear);
+    box.forward.normalize();
+    makeTrackFrame(box.forward, box.side, box.up);
+    box.half = Pnt3f(kGrandHalfWidth, 0.5f * (kGrandTop - kGrandBottom), kCoachHalf);
+    box.at = (front + rear) * 0.5f + box.up * (0.5f * (kGrandTop + kGrandBottom));
+    return box;
+}
+
 void TrainModel::setSeated(unsigned int cars)
 {
     gSeated = cars;
@@ -1520,7 +2281,7 @@ void TrainModel::person(int who, const float hips[16], float sitting, float wavi
     ensureMesh();
     if (gTextures.stale)
         makePictures();
-    Pose pose = poseFor(who, 0.0f, 0.0f, time);
+    Bearing pose = poseFor(who, 0.0f, 0.0f, time);
     for (int arm = 0; arm < 2; ++arm)
     {
         // hanging down beside them, or over the rim
@@ -1530,7 +2291,85 @@ void TrainModel::person(int who, const float hips[16], float sitting, float wavi
     pose.arm[who % 2] += (165.0f - pose.arm[who % 2]) * waving;
     pose.spread[who % 2] += (10.0f + 24.0f * sinf(time * 8.0f) - pose.spread[who % 2]) * waving;
     pose.headYaw *= 0.4f;
-    addRider(out, gMesh.shapes[gSubdivision], who, pose, hips, 1.0f - sitting);
+    Legs legs; // (sitting: as those in the carts have them)
+    legs.forward[0] = legs.forward[1] = 81.0f * sitting;
+    legs.out = 18.0f * sitting;
+    legs.apart += (1.9f - legs.apart) * sitting;
+    addRider(out, gMesh.shapes[gSubdivision], who, pose, hips, &legs);
+}
+
+void TrainModel::personPose(int who, const float hips[16], Pose pose, float stridePhase,
+                            float speed01, float time, std::vector<Part> &out)
+{
+    ensureMesh();
+    if (gTextures.stale)
+        makePictures();
+    speed01 = fminf(fmaxf(speed01, 0.0f), 1.0f);
+    const float swing = sinf(stridePhase);
+    const float breath = sinf(time * 1.7f);
+    float frame[16];
+    for (int k = 0; k < 16; ++k)
+        frame[k] = hips[k];
+    Bearing up = {{1.5f * breath, -1.5f * breath}, {4.0f, 4.0f}, 0.0f, 0.0f, 0.0f, 0.0f};
+    Legs legs;
+    switch (pose)
+    {
+    case Pose::Idle:
+        up.headYaw = 14.0f * sinf(time * 0.45f);
+        break;
+    case Pose::Walk:
+    case Pose::Run: {
+        // wide at once and then little wider, and nothing at rest
+        const float wide = 42.0f * (1.0f - (1.0f - speed01) * (1.0f - speed01));
+        const float runs = fminf(fmaxf((speed01 - 0.6f) / 0.4f, 0.0f), 1.0f);
+        for (int k = 0; k < 2; ++k)
+        {
+            const float s = k == 0 ? 1.0f : -1.0f;
+            legs.forward[k] = s * swing * wide;
+            up.arm[k] += 12.0f * runs - s * swing * wide * 0.85f;
+        }
+        up.pitch = 3.0f * speed01 + 6.0f * runs;
+        up.headPitch = -up.pitch;
+        // the feet stay on the ground: between two straight legs the hips are
+        // lower
+        translate(frame, 0.0f, -12.0f * kPx * (1.0f - cosf(legs.forward[0] * 0.01745329f)), 0.0f);
+        break;
+    }
+    case Pose::Jump:
+        for (int k = 0; k < 2; ++k)
+        {
+            legs.forward[k] = k == 0 ? -8.0f : -22.0f;
+            up.arm[k] = 160.0f + 4.0f * sinf(time * 6.0f + static_cast<float>(k));
+            up.spread[k] = -20.0f; // (raised, it is the other way that is out)
+        }
+        break;
+    case Pose::Glide:
+        rotate(frame, 10.0f, 1.0f, 0.0f, 0.0f);
+        for (int k = 0; k < 2; ++k)
+        {
+            const float sways = 4.0f * sinf(time * 1.9f + 1.3f * static_cast<float>(k));
+            legs.forward[k] = -16.0f + sways;
+            up.arm[k] = 176.0f; // (up to the bars)
+            up.spread[k] = -7.0f;
+        }
+        up.headPitch = -8.0f;
+        break;
+    case Pose::Swim: {
+        // on their front, the more the faster; at rest treading water
+        const float prone = 38.0f + 36.0f * speed01;
+        rotate(frame, prone, 1.0f, 0.0f, 0.0f);
+        for (int k = 0; k < 2; ++k)
+        {
+            const float s = k == 0 ? 1.0f : -1.0f;
+            legs.forward[k] = -4.0f + s * swing * (14.0f + 8.0f * speed01);
+            up.arm[k] = 118.0f + 34.0f * cosf(stridePhase);
+            up.spread[k] = 26.0f - 20.0f * sinf(stridePhase);
+        }
+        up.headPitch = -0.7f * prone;
+        break;
+    }
+    }
+    addRider(out, gMesh.shapes[gSubdivision], who, up, frame, &legs);
 }
 
 float TrainModel::hipHeight()
@@ -1540,7 +2379,7 @@ float TrainModel::hipHeight()
 
 void TrainModel::seat(int car, float hips[16])
 {
-    seatOf(gPlacement.cars[(std::min)((std::max)(car, 0), kVehicles - 1)], hips);
+    seatOf(gPlacement.cars[(std::min)((std::max)(car, 0), kVehicles - 1)], gPlacement.grand, hips);
 }
 
 int TrainModel::triangles(int level)
@@ -1571,7 +2410,7 @@ int TrainModel::triangles(int level)
 void TrainModel::paintCage(const CTrack &track, TrackSplineType splineType, float time,
                            EditOverlay::Painter &painter)
 {
-    if (gSubdivision == 0)
+    if (gSubdivision == 0 || track.open) // (the grand train has none)
         return;
     // the cages of the level shown, made when first asked for: the train's
     // parts again, from the cages' shapes

@@ -43,7 +43,9 @@
                   - files dropped on the window are added as a block game
                     adds dropped packs: track files (.txt) are copied into
                     TrackFiles\ and picked in Load Track, texture packs
-                    into the packs' folder and listed in World. The lists
+                    into the packs' folder and listed in World and Texture
+                    Packs (in a journey a dropped pack is put on at once).
+                    The lists
                     are read again when the window comes back to the
                     front, so files put in the folders show up.
 
@@ -84,7 +86,8 @@ class GameMenu
         VideoRays,    // ... Ray Tracing
         Materials,    // ... and the special materials' numbers
         World,
-        Controls, // the key binds, from Options and the game menu
+        TexturePacks, // the list by itself, from Video Settings and a journey's game menu
+        Controls,     // the key binds, from Options and the game menu
         LoadTrack,
         SaveTrack,
         Notice, // notify(): a message and OK
@@ -139,7 +142,8 @@ class GameMenu
                  std::function<void(TrainWindow &)> yes);
 
     // Files dropped on the window (UTF-8 paths): tracks to Load Track,
-    // texture packs to World, a notice for anything else.
+    // texture packs to World (in a journey: put on at once), a notice for
+    // anything else.
     void dropped(TrainWindow &tw, const std::vector<std::string> &paths);
 
     bool hudHidden = false; // F1
@@ -160,6 +164,9 @@ class GameMenu
     void drawVideo(TrainWindow &tw, ui::Gui &gui);
     void drawMaterials(TrainWindow &tw, ui::Gui &gui);
     void drawWorld(TrainWindow &tw, ui::Gui &gui);
+    void drawTexturePacks(TrainWindow &tw, ui::Gui &gui);
+    void drawPackList(TrainWindow &tw, ui::Gui &gui, const ui::Rect &list);
+    void drawToast(TrainWindow &tw, ui::Gui &gui);
     void drawControls(TrainWindow &tw, ui::Gui &gui);
     bool pickKey(TrainWindow &tw, const InputEvent &e); // a key for the command being set
     void setPickedKey(TrainWindow &tw, int key, int mods);
@@ -174,6 +181,7 @@ class GameMenu
     void loadSelected(TrainWindow &tw);
     void save(TrainWindow &tw);
     void say(const std::string &text); // a line above the hotbar for a moment
+    void toast(const std::string &text);
     void title(ui::Gui &gui, const std::string &text);
     bool done(TrainWindow &tw, ui::Gui &gui, int row);
 
@@ -185,6 +193,7 @@ class GameMenu
     bool m_guiHasMouse = false;     // a press on the hotbar: its drag and release go there too
     double m_now = 0.0;             // the time input() was last given, for useSlot()
     int m_packScroll = 0;
+    Screen m_packsFrom = Screen::Pause; // where Texture Packs goes back to
     // Controls: the first row in view, and the command (and its first or
     // second key) waiting for a new key, -1 when none; a modifier held
     // meanwhile, to be the key itself if it is let go alone.
@@ -214,4 +223,6 @@ class GameMenu
     // the slot's name shows above the hotbar for a moment, as an item's does
     std::string m_slotName;
     double m_slotNameUntil = 0.0;
+    std::string m_toast; // the same at the top, over a journey and its menus
+    double m_toastUntil = 0.0;
 };

@@ -690,6 +690,8 @@ void TrainWindow::layOutInterface()
         gui.shapes(trainView->m_editOverlay);
     if (trainView->frameShowsScene && journey.active() && !menu.hudHidden && !menu.open())
         journey.layOut(gui);
+    if (trainView->frameShowsScene && journey.testing() && !menu.open())
+        journey.layOutTests(gui);
     // The Auto Ride's story, part of the show: in its pictures too.
     if (trainView->frameShowsScene && showClock >= 0)
     {
@@ -1305,13 +1307,17 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
                       ? RideShot::Auto
                       : (options.camera == AppControl::Camera::Chase ? RideShot::Chase
                                                                      : RideShot::Front));
-    if (options.journeyAt >= 0 && !vulkan)
+    if ((options.journeyAt >= 0 || options.tests()) && !vulkan)
     {
-        error = "--journey needs the Vulkan renderer";
+        error = "--journey and --test-mode need the Vulkan renderer";
         return false;
     }
+    if (options.tests())
+        journey.setTests(options.testMode, options.testSteps);
     if (options.journeyAt >= 0)
         journey.preview(options.journeyAt, options.journeyRide);
+    else if (options.tests())
+        journey.enter();
     if (options.flyPose)
         trainView->cameras.flyCam.setPose(options.fly[0], options.fly[1], options.fly[2],
                                           options.fly[3], options.fly[4]);

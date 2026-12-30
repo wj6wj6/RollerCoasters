@@ -19,6 +19,18 @@
                   across render passes, working with both the fixed pipeline
                   and the lighting shader (the furnace uses its glow).
 
+                  There is a second train. On a track with two ends
+                  (CTrack::open: Light the Archipelago's) a grand old steam
+                  train runs in place of the carts: a locomotive with a
+                  boiler, a tall chimney, a cowcatcher, a lantern and an
+                  enclosed cab, and long wooden coaches with lit windows
+                  under a clerestory roof (ADR 0045's train that grows: a
+                  coach for each vehicle after the first). Its front is at
+                  trainU; each of its bodies rests on two trucks that follow
+                  the rails, so that no two touch in the tightest bend, and
+                  its wheels and rods turn as far as it has gone. It is not
+                  subdivided. carBoxes() is what of it one runs into.
+
                   Step 6 of the move to Vulkan (docs/adr/0022): what draw()
                   draws is first worked out as data, without OpenGL: the
                   vertices (vertices()), the pictures (pictures()) and a
@@ -40,6 +52,7 @@
 
 #include "EditOverlay.h"
 #include "Track.H"
+#include "Utilities/Pnt3f.H"
 
 namespace TexturePack
 {
@@ -54,6 +67,9 @@ struct CarPlacement
     float frame[16] = {};
     float climb = 0.0f;
     float turn = 0.0f;
+    // The grand train's: its trucks, each on the rails under it (the
+    // locomotive's small wheels, then its drivers; a coach's front, its rear).
+    float trucks[2][16] = {};
 };
 
 // Cached placements for all vehicles (furnace minecart + five passenger carts),
@@ -66,6 +82,9 @@ struct PlacementCache
     TrackSplineType splineType = TRACK_SPLINE_BSPLINE;
     std::vector<Pnt3f> points;
     CarPlacement cars[kVehicleCount] = {};
+    bool grand = false; // the train of a track with two ends
+    // How far its wheels have turned, radians: the drivers, and the small ones.
+    float driven = 0.0f, rolled = 0.0f;
 
     // Recomputes vehicle frames only when trainU, splineType or control point
     // positions changed. Returns true when recomputed, false on a cache hit.
@@ -98,11 +117,12 @@ inline constexpr CartPanel cartPanels[] = {{0, 8}, {1, 6}, {2, 8}, {3, 6}};
 Picture cartPicture(const TexturePack::Pack *pack);
 
 // Where pictures() keeps each: the riders' skins, then the minecart's,
-// then the furnace's faces.
+// then the furnace's faces, then the grand train's.
 const int kSkinPictures = PlacementCache::kVehicleCount - 1;
 const int kCartPicture = kSkinPictures;
-const int kFurnacePicture = kCartPicture + 1; // front (lit), side, top
-const int kPictureCount = kFurnacePicture + 3;
+const int kFurnacePicture = kCartPicture + 1;  // front (lit), side, top
+const int kGrandPicture = kFurnacePicture + 3; // the grand train's paints, all in one
+const int kPictureCount = kGrandPicture + 1;
 
 // One piece of the train to draw: quads `first` to `first + count` of
 // vertices(), with `picture` (-1: none, the colour alone) times `colour`,
@@ -144,6 +164,12 @@ void setVehicles(int count, float last = 1.0f, bool seated = true);
 // until set. For a train that empties seat by seat.
 constexpr unsigned int kAllSeated = ~0u;
 void setSeated(unsigned int cars);
+// What each vehicle of the grand train is, the locomotive first: 0 a coach, else
+// one more than the HandWorks::CarKind it is. All coaches, until set.
+void setKinds(const std::vector<int> &kinds);
+// Such a car (a CarKind) that stands by itself, its middle halfway between those
+// two places on its rails; and as something solid.
+void waitingCar(int kind, const Pnt3f &front, const Pnt3f &rear, std::vector<Part> &out);
 
 // One of the riders not in a cart: their hips at the origin of `hips`
 // (column major, looking along its third axis), legs down (`sitting` 0) to
@@ -152,6 +178,25 @@ void setSeated(unsigned int cars);
 void person(int who, const float hips[16], float sitting, float waving, float time,
             std::vector<Part> &out);
 float hipHeight(); // standing, over the ground
+
+// Someone on their feet, or off them: what they are doing.
+enum class Pose
+{
+    Idle,
+    Walk,
+    Run,
+    Jump,  // in the air, by themselves
+    Glide, // hanging from a paraglider
+    Swim
+};
+// ... with `hips` upright at hipHeight() over the feet, whatever the pose.
+// `stridePhase` (0 to 2 pi) is how far into a stride of two steps they are and
+// `speed01` how much of a run it is (PlayerController::stridePhase() and
+// poseSpeed()): the legs swing about the hips one against the other, each arm
+// against the leg on its side, as wide as they go fast, and stand side by side
+// at rest. `time` only moves what moves at rest.
+void personPose(int who, const float hips[16], Pose pose, float stridePhase, float speed01,
+                float time, std::vector<Part> &out);
 // Where the hips of the rider of vehicle `car` are, as parts() last had it.
 void seat(int car, float hips[16]);
 
@@ -194,14 +239,38 @@ void setSkyLight(const float (&perVehicle)[PlacementCache::kVehicleCount]);
 void releaseTextures();
 
 // From the front of the lead car to the middle of the last car,
-// along the track.
+// along the track: the minecarts'.
 float length();
+
+// The grand train: how long the locomotive is, and each coach with the gap
+// before it; from its front to its end with so many vehicles, along the track.
+constexpr float kGrandEngine = 15.4f, kGrandCoach = 12.6f;
+constexpr float grandLength(int vehicles)
+{
+    return kGrandEngine + kGrandCoach * static_cast<float>(vehicles - 1);
+}
+constexpr float kGrandHalfWidth = 2.75f;                // of a car; its roof a little more
+constexpr float kGrandBottom = 0.75f, kGrandTop = 6.9f; // of what is solid, over the track
+
+// A part of the grand train as one box: its middle, its own directions (each
+// of length 1) and how far it reaches along them (x: `side`, y: `up`, z:
+// `forward`). For PlayerController::setBoxes().
+struct CarBox
+{
+    Pnt3f at, side, up, forward, half;
+    int vehicle = 0;
+};
+// Those of the vehicles there are (setVehicles()), always in the same order;
+// none on a loop.
+void carBoxes(const CTrack &track, TrackSplineType splineType, std::vector<CarBox> &out);
+
+CarBox waitingBox(const Pnt3f &front, const Pnt3f &rear);
 
 // How high above the rails the riders' heads reach (world units).
 float riderTop();
 
 // Where each vehicle is (x, y, z of each, at its wheels), the furnace cart
-// first, as draw() puts them.
+// first, as draw() puts them; the grand train's each at its middle.
 void vehiclePositions(const CTrack &track, TrackSplineType splineType, std::vector<float> &out);
 
 // A sphere round all the cars and their riders, and a fingerprint of where
@@ -214,7 +283,8 @@ bool shadowSphere(const CTrack &track, TrackSplineType splineType, float centre[
 // Where the train is (at trainU, its lead car's wheels), which way it
 // goes, and its up (perpendicular to that, the side kept level): what
 // the headlight needs (LightingFrame's trainPosition, trainForward,
-// trainUp). False, with nothing set, when there is no train.
+// trainUp): the grand train's so that it shines from its lantern. False,
+// with nothing set, when there is no train.
 bool pose(const CTrack &track, TrackSplineType splineType, float position[3], float forward[3],
           float up[3]);
 

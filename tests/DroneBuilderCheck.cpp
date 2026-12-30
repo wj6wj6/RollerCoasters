@@ -1,9 +1,12 @@
 // The engineering drone (DroneBuilder), without a window: it flies as far as the
 // signal of its sender and of every anchor the train can get to, and softly
 // stops there; rails are green, amber or red; what is laid and taken away comes
-// back whole (RailLedger with JourneyGame's own undo); and the train comes when
-// it is called (TrainCall).
+// back whole (RailLedger with JourneyGame's own undo); the train comes when it is
+// called (TrainCall); and where the rails end it just stands, nobody waits, and
+// nobody is told to build (JourneyPlay without its travelers, JourneyHud).
 #include "DroneBuilder.h"
+#include "JourneyHud.h"
+#include "Realm.h"
 
 #include <algorithm>
 #include <cmath>
@@ -437,10 +440,66 @@ void calls()
     }
     expect(!call.start(game, flag), "not where no rails are");
 }
+
+// Stations without a traveler, and everything to build with: as JourneyPlay has
+// it for now.
+void nobodyWaits()
+{
+    JourneyGame game;
+    line(game);
+    std::vector<JourneyGame::Station> stops(2);
+    for (size_t i = 0; i < stops.size(); ++i)
+    {
+        const RailNetwork::Anchor &anchor = game.net().anchors()[2 * i + 1]; // at 200 and 600
+        stops[i].region = i == 0 ? Realm::HARBOUR : Realm::PEAK;
+        stops[i].anchor = anchor.id;
+        stops[i].at = stops[i].rails = anchor.at;
+    }
+    game.setExpedition(stops, {});
+    game.progress().blueprints.setSandbox(true);
+    expect(game.era().era(Realm::HARBOUR) == RegionEra::Reclaimed, "the towns sleep");
+
+    PlayerController player;
+    DroneBuilder drone;
+    RailLedger ledger;
+    ExpeditionCutscene none;
+    RailNetwork::Plan plan;
+    JourneyHud::View view{game, player, drone, ledger, none, plan};
+    view.driven = 1.0e3f;
+    game.go();
+    bool stopped = false, met = false, told = false, laid = false;
+    float jolt = 0.0f, before = 0.0f;
+    for (float t = 0.0f; t < 60.0f; t += kFrame)
+    {
+        game.advance(kFrame);
+        const bool end = game.route().length() - game.distance() < 5.0f;
+        stopped = stopped || (t > 1.0f && !end && game.standing());
+        met = met || game.meeting() || game.newTraveler() >= 0;
+        laid = laid || game.step() == JourneyGame::Step::Lay;
+        told = told || !JourneyHud::help(view).empty();
+        jolt = (std::max)(jolt, before - game.speed());
+        before = game.speed();
+    }
+    expect(!stopped && !met, "the train goes on past the stations: nobody gets on");
+    expect(game.era().era(Realm::HARBOUR) == RegionEra::Revived &&
+               game.era().era(Realm::PEAK) == RegionEra::Revived && game.cars() == 1,
+           "and each town wakes as it comes by");
+    expect(game.standing() && laid && jolt < 3.0f,
+           "where the rails end it gently comes to a stand");
+    expect(!told, "and nobody says what to do there");
+
+    // under the sea and far on, with nobody aboard
+    const RailNetwork::Spot from = on(game.railsEnd());
+    const RailNetwork::Plan deep = game.net().plan(from, Pnt3f(1040.0f, -12.0f, 0.0f));
+    expect(deep.ok() && game.allowed(deep).ok(), "rails may go under the sea");
+    game.progress().blueprints.setSandbox(false);
+    expect(!game.allowed(deep).ok(), "which took a traveler before");
+}
 } // namespace
 
 int main()
 {
+    nobodyWaits();
     signal();
     upgrades();
     flies();

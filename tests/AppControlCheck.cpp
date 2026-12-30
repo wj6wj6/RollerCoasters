@@ -292,6 +292,24 @@ int main()
                refused({"--renderer", "opengl", "--journey", "4"}) &&
                refused({"--journey", "4", "--tour-at", "4"}),
            "which has a track, a camera and an hour of its own");
+    expect(parses({"--test-mode"}, options, error) && options.testMode && options.tests() &&
+               parses({"--journey", "4", "--test-mode"}, options, error) &&
+               parses({"--screenshot", "a.png", "--test-steps", "tunnel-outside,view,w,2.5,_"},
+                      options, error) &&
+               !options.testMode && options.tests(),
+           "the test mode, and its buttons by name");
+    expect(parses({"--screenshot", "a.png", "--test-steps",
+                   "to-bell,at=1/-2.5/3,turn=-90,tilt=4,e,2,e,m,-,page=3"},
+                  options, error) &&
+               refused({"--test-steps", "at=1/2"}) && refused({"--test-steps", "turn=1/2"}) &&
+               refused({"--test-steps", "turn=x"}) && refused({"--test-steps", "yaw=3"}) &&
+               refused({"--test-steps", "x"}),
+           "where one stands and looks, the hands, the map, and a page of it");
+    expect(refused({"--test-steps", "tunnel-outsid"}) && refused({"--test-steps", ""}) &&
+               refused({"--test-steps"}) && refused({"--test-mode", "--track", "t.txt"}) &&
+               refused({"--renderer", "opengl", "--test-mode"}) &&
+               refused({"--test-mode", "--tour-at", "4"}),
+           "of the archipelago only, and only those there are");
     expect(refused({"--camera", "side"}), "an unknown camera is refused");
     expect(refused({"--scenery", "yes"}), "a switch takes on or off");
     expect(refused({"--time", "25"}) && refused({"--time", "noon"}), "the hour is 0 to 24");
