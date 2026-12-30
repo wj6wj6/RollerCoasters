@@ -365,6 +365,7 @@ $Scenarios = @(
     @{ Name = 'track-smooth-train'; Args = @('--u', '30', '--camera', 'chase', '--smooth-train', '2', '--renderer', 'opengl'); Expect = 0; Shot = $true }
     @{ Name = 'track-smooth-train-vulkan'; Args = @('--u', '30', '--camera', 'chase', '--smooth-train', '3', '--cage', 'on', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'world-trestles-night'; Args = @('--u', '22', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }
+    @{ Name = 'world-trestles-flowers'; Args = @('--renderer', 'vulkan', '--graphics', 'ultra', '--ray-shadows', 'on', '--ray-light', 'on', '--ray-reflections', 'on', '--fly', '88.25,8.73,-48.04,50.43,-15.64', '--time', '14', '--size', '1280x800', '--frames', '18'); Expect = 0; Shot = $true }
     @{ Name = 'world-forest-night'; Args = @('--u', '56', '--camera', 'chase', '--time', '21'); Expect = 0; Shot = $true }
     @{ Name = 'world-reef-night'; Args = @('--u', '48', '--camera', 'chase', '--time', '22'); Expect = 0; Shot = $true }
     @{ Name = 'world-sea-kelp'; Args = @('--u', '8', '--camera', 'chase', '--time', '10'); Expect = 0; Shot = $true }
