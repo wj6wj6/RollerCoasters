@@ -23,6 +23,7 @@
 *************************************************************************/
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -418,8 +419,8 @@ void Archipelago::choose(const float eye[3], const Held &held, const Coming &com
     };
     const auto consider = [&](int number) {
         const Piece piece = pieceOf(number), parent = parentOf(piece);
-        const float far = reach(piece.level) * keep;
-        if (distanceTo(eye, parent) > far && !(aim.moves && distanceTo(aim.ahead, parent) <= far))
+        const float gone = reach(piece.level) * keep;
+        if (distanceTo(eye, parent) > gone && !(aim.moves && distanceTo(aim.ahead, parent) <= gone))
             dropped.push_back(number);
     };
     const int end = numberOf({kStreamed, 0, 0});
