@@ -502,7 +502,8 @@ void TrackMesh::build(const CTrack &track, TrackSplineType splineType)
         appendSleeperBox(m_vertices, frame, flip ? 1.0f : 0.0f, flip ? 0.0f : 1.0f, t0, t1,
                          heightTexels / kTextureSize);
         if (tour)
-            m_opening.ties.push_back({u, frame.side.x, frame.side.z});
+            m_opening.ties.push_back({u, frame.side.x, frame.side.z, frame.position.x,
+                                      frame.position.y, frame.position.z});
         sleeperFrames.push_back(frame);
     }
     m_sleeperVertices = static_cast<int>(m_vertices.size());
@@ -632,50 +633,98 @@ std::vector<TrackOpening::Range> TrackOpening::ranges(float show) const
     const int fixed = static_cast<int>(train) + 8;
     if (fixed >= end)
         return {};
-    const int flyingEnd = std::min(end, fixed + 8);
+    // Position, timing and yaw belong to a sleeper, never to a frame.
+    // Keep its hardware attached even when seeking backwards through the build.
+    const auto sample = [](int i, int channel) {
+        return static_cast<float>(hash2(i, channel, 73u) & 65535u) / 65535.f;
+    };
+    const int flyingEnd = std::min(end, fixed + 22);
     std::vector<Range> out;
-    out.reserve(72);
+    out.reserve(208);
     for (bool iron : {false, true})
     {
         const int size = iron ? 24 * TrackMesh::kPlateBoxes : 24;
         const int base = iron ? count * 24 : 0;
-        const auto group = [&](int start, int n, float x = 0, float y = 0, float z = 0) {
-            if (n <= 0)
-                return;
+        const auto group = [&](int start, int n) {
             const int v = base + size * start;
-            out.push_back({v, n * size, v / 4 * 6, n * size / 4 * 6, iron, false, x, y, z});
+            out.push_back({v, n * size, v / 4 * 6, n * size / 4 * 6, iron, false, 0, 0, 0});
         };
         group(0, fixed);
         for (int i = fixed; i < flyingEnd; ++i)
         {
             const float ahead = static_cast<float>(i) - train;
-            const float lift = TourShow::fade(ahead, 7, 15);
-            const float side = (i % 2 == 0 ? 7.f : -7.f) * lift;
-            group(i, 1, side * ties[i].sideX,
-                  2.45f * sinf(3.141593f * lift) - 9 * lift * lift * lift * lift,
-                  side * ties[i].sideZ);
+            const float loose =
+                TourShow::fade(ahead, 10 + 1.6f * sample(i, 0), 21 + 3 * sample(i, 1));
+            const float sizeFactor = 1 - TourShow::fade(ahead, 24, 29);
+            if (sizeFactor <= 0)
+                break;
+            const Tie &tie = ties[i];
+            // Randomize each pair's order while keeping both sides populated.
+            const bool left = (i % 2 == 0) != (sample(i / 2, 2) < 0.5f);
+            const float side = (left ? -1.f : 1.f) * (4.6f + 5.0f * sample(i, 3)) * loose;
+            const float along = (sample(i, 4) - 0.5f) * 1.2f * loose;
+            const float lift = (1.3f + 1.6f * sample(i, 5)) * sinf(3.141593f * loose) -
+                               (0.8f + 3.6f * sample(i, 6)) * loose * loose;
+            group(i, 1);
+            Range &r = out.back();
+            r.x = side * tie.sideX - along * tie.sideZ;
+            r.z = side * tie.sideZ + along * tie.sideX;
+            r.y = lift;
+            r.yaw = (sample(i, 7) - 0.5f) * 68 * loose;
+            r.size = sizeFactor;
+            r.pivotX = tie.x;
+            r.pivotY = tie.y;
+            r.pivotZ = tie.z;
         }
         group(end, count - end);
     }
-    // Stop at the sample before the flying ties. An adaptive segment
-    // can reach across several ties, especially on the long straight.
+    // Use fixed three-tie sections so a moving rail never changes its endpoints.
     const auto rail = [&](int i) {
         return static_cast<int>(std::lower_bound(rails.begin(), rails.end(), ties[i].u) -
                                 rails.begin());
     };
     const int segments = static_cast<int>(rails.size()) - 1;
-    const int head = std::max(0, rail(fixed) - 1), tail = std::min(segments, rail(end));
+    const auto cut = [&](int i) { return std::max(0, rail(i) - 1); };
+    const int first = fixed - fixed % 3;
+    const int tail = std::min(segments, rail(end));
     const int base = count * 24 * (1 + TrackMesh::kPlateBoxes);
     for (int s = 0; s < TrackMesh::kRailStrips; ++s)
     {
         const auto strip = [&](int start, int n) {
-            if (n > 0)
-                out.push_back({base + 2 * (s * (segments + 1) + start), 2 * (n + 1),
-                               base / 4 * 6 + 6 * (s * segments + start), 6 * n, true, true, 0, 0,
-                               0});
+            out.push_back({base + 2 * (s * (segments + 1) + start), 2 * (n + 1),
+                           base / 4 * 6 + 6 * (s * segments + start), 6 * n, true, true, 0, 0, 0});
         };
-        strip(0, head);
-        strip(tail, segments - tail);
+        if (cut(first) > 0)
+            strip(0, cut(first));
+        const bool left = s < TrackMesh::kRailStrips / 2;
+        for (int i = first; i < end; i += 3)
+        {
+            const float ahead = static_cast<float>(i) - train;
+            const float sizeFactor = 1 - TourShow::fade(ahead, 13, 17);
+            if (sizeFactor <= 0)
+                break;
+            const int start = cut(i);
+            const int stop = i + 3 >= end ? tail : cut(i + 3);
+            if (start >= stop)
+                continue;
+            strip(start, stop - start);
+            const float loose = TourShow::fade(ahead, 7, 15 + sample(i, left ? 8 : 9));
+            if (loose == 0)
+                continue;
+            const Tie &tie = ties[std::min(i + 1, end - 1)];
+            const float side = (left ? -1.f : 1.f) * (2.4f + sample(i, 10)) * loose;
+            Range &r = out.back();
+            r.x = side * tie.sideX;
+            r.z = side * tie.sideZ;
+            r.y = 1.1f * loose + 0.8f * sinf(3.141593f * loose);
+            r.yaw = (sample(i, left ? 11 : 12) - 0.5f) * 24 * loose;
+            r.size = sizeFactor;
+            r.pivotX = tie.x;
+            r.pivotY = tie.y;
+            r.pivotZ = tie.z;
+        }
+        if (tail < segments)
+            strip(tail, segments - tail);
     }
     return out;
 }
@@ -841,7 +890,10 @@ void TrackRenderer::draw(const CTrack &track, TrackSplineType splineType, bool d
                 if (moving)
                 {
                     glPushMatrix();
-                    glTranslatef(r.x, r.y, r.z);
+                    glTranslatef(r.x + r.pivotX, r.y + r.pivotY, r.z + r.pivotZ);
+                    glRotatef(r.yaw, 0, 1, 0);
+                    glScalef(r.size, r.size, r.size);
+                    glTranslatef(-r.pivotX, -r.pivotY, -r.pivotZ);
                 }
                 glDrawArrays(r.strip ? GL_QUAD_STRIP : GL_QUADS, r.vertex, r.vertices);
                 if (moving)

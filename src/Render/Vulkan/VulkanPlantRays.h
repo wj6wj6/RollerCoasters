@@ -46,6 +46,11 @@ class VulkanPlantRays
     // vertex (VulkanTerrain's); both are read every frame from here on.
     bool make(VulkanRenderer &renderer, VkDeviceAddress vertices, VkDeviceAddress quads,
               const std::vector<Patch> &patches, std::string &error);
+    // The opening garden changes shape on the CPU too. Its vertices, quads
+    // and output corners (four xyz per quad) belong to this frame in flight.
+    bool makeMoving(VulkanRenderer &renderer, std::string &error);
+    void bendMoving(VkCommandBuffer commands, VkDeviceAddress vertices, VkDeviceAddress quads,
+                    VkDeviceAddress corners, uint32_t count, float seconds) const;
     void drop(); // (the card done with them)
 
     // Each frame, before VulkanRays::build(): bends those near the eye as

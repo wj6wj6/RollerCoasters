@@ -360,10 +360,11 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // A texture's vertices in the big buffer.
     struct Range
     {
-        unsigned int texture;         // LandTextures number
-        int first;                    // the first vertex, counted from the buffer's start
-        int count;                    // a multiple of 4: quads
-        float material;               // Materials::tag() (step 10c), BlockMesh::Range's
+        unsigned int texture; // LandTextures number
+        int first;            // the first vertex, counted from the buffer's start
+        int count;            // a multiple of 4: quads
+        float material;       // Materials::tag() (step 10c), BlockMesh::Range's
+        bool fullAlpha = false;
         float lo[3] = {}, hi[3] = {}; // streamed solids and plants
     };
     struct Chunk
@@ -378,12 +379,13 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         bool shown = true;  // (showPieces())
     };
     // a chunk's ranges, counted from `base` in the vertex buffer
-    static Chunk chunkOf(const LandWorld::PackedChunk &packed, int base, int &longest);
+    static bool chunkOf(const LandWorld::PackedChunk &packed, int base, int &longest, Chunk &chunk);
     struct Draw
     {
         unsigned int texture;
         int first, count;
         float material;
+        bool fullAlpha = false;
     };
 
     VulkanRenderer *m_renderer = nullptr;
@@ -400,7 +402,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VulkanDrawSets m_sets;                            // sets 0 to 2 and the pipeline layout
     VkPipeline m_pipeline = VK_NULL_HANDLE;           // the fixed lights (blocks.*)
     VkPipeline m_sunPipeline = VK_NULL_HANDLE;        // the sun (blocksSun.vert, sun.frag)
-    VkPipeline m_opaqueShadow = VK_NULL_HANDLE;       // stream only, depth without an alpha test
+    VkPipeline m_opaqueShadow = VK_NULL_HANDLE;       // fully covered blocks: position only
     VkPipeline m_shadowPipeline = VK_NULL_HANDLE;     // into a shadow map (shadowBlocks.*)
     VkPipeline m_depthSolidPipeline = VK_NULL_HANDLE; // the camera's depth, backs left out
     VkPipeline m_hdrPipeline = VK_NULL_HANDLE;        // the sun's, into the sea's pictures
@@ -452,9 +454,10 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     VulkanRays *m_rays = nullptr;
     VulkanRays::Shape m_blockShape;
     VulkanPlantRays m_plantRays;
-    VulkanRays::Moving m_movingShape; // (setMoving()'s)
+    VulkanRays::Moving m_movingShape, m_gardenShape;
+    std::vector<uint32_t> m_movingQuads, m_movingIndices;
     // ... and its tables, for each frame in flight: the quads, then the
-    // triangles' indices, written by the processor
+    // triangles' indices, then space for plantSway.comp's bent corners
     struct MovingTable
     {
         VkBuffer buffer = VK_NULL_HANDLE;

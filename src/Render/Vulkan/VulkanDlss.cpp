@@ -2,6 +2,20 @@
 
 #include <cstdio>
 
+#ifdef _WIN32
+#include <windows.h>
+
+std::filesystem::path VulkanDlss::programFolder()
+{
+    std::wstring path(32768, L'\0');
+    const auto n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (!n || n >= path.size())
+        return {};
+    path.resize(n);
+    return std::filesystem::path(path).parent_path();
+}
+#endif
+
 #ifdef ROLLERCOASTERS_NGX
 #include "BlockMesh.h"
 #include "MatrixMath.h"
@@ -14,7 +28,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
 
 using namespace VulkanResources;
 namespace
@@ -59,6 +72,18 @@ std::string reason(const char *step, NVSDK_NGX_Result result)
     return std::string(step) + " " + std::to_string(static_cast<unsigned>(result));
 }
 } // namespace
+
+const char *VulkanDlss::missing()
+{
+    // (asked once: the menu calls this every frame)
+    static const bool found = [] {
+        const auto folder = programFolder();
+        std::error_code error;
+        return !folder.empty() &&
+               std::filesystem::is_regular_file(folder / "nvngx_dlss.dll", error);
+    }();
+    return found ? nullptr : "nvngx_dlss.dll missing";
+}
 
 bool VulkanDlss::extensions(VkInstance instance, VkPhysicalDevice gpu,
                             std::vector<const char *> &names,
@@ -248,7 +273,10 @@ bool VulkanDlss::ready(VulkanRenderer &renderer, int mode, VkExtent2D window)
     m_mode = mode;
     m_window = window;
     if (!renderer.dlssCapable())
-        return fallback("Needs RTX + NGX");
+    {
+        const char *lacks = missing();
+        return fallback(lacks ? lacks : "Needs RTX + driver");
+    }
     if (mode == motionOnly)
     {
         // Standalone Frame Generation at the user's chosen Render Scale.
@@ -446,8 +474,10 @@ VkImageView VulkanDlss::evaluate(VkCommandBuffer cmd, int frame, const Image &co
     memory.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
     memory.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     memory.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
-    memory.dstStageMask = compute;
-    memory.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
+    // NGX also reuses internal scratch buffers across frames. Its vkCmdFillBuffer
+    // writes happen before dispatch and aren't covered by the output image barrier.
+    memory.dstStageMask = writers;
+    memory.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | writes;
     VkDependencyInfo dependency{};
     dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dependency.memoryBarrierCount = 1;
@@ -498,6 +528,10 @@ VkImageView VulkanDlss::evaluate(VkCommandBuffer cmd, int frame, const Image &co
 struct VulkanDlss::State
 {
 };
+const char *VulkanDlss::missing()
+{
+    return "Built without NGX SDK";
+}
 bool VulkanDlss::extensions(VkInstance, VkPhysicalDevice, std::vector<const char *> &,
                             const std::function<bool(const char *)> &)
 {
@@ -510,7 +544,7 @@ bool VulkanDlss::ready(VulkanRenderer &, int mode, VkExtent2D)
         stop();
         m_mode = mode;
         if (mode)
-            fallback("SDK not built");
+            fallback(missing());
     }
     return false;
 }

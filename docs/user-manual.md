@@ -257,6 +257,8 @@
 | 進世界很慢 | 用 Release 版；第一次生成後會存檔，下次就快 |
 | 世界看起來是舊的 | 刪掉 `data\saves\` 強制重新生成 |
 | 中文輸入法擋住 W/A/S/D | 不會：程式依實體按鍵位置讀取，也會關掉輸入法 |
+| DLSS 顯示 `Built without NGX SDK` | 這份程式建置時沒有 DLSS 套件，要換一份或重新建置，見 [operations](operations.md#nvidia-dlss-與-dlaa) |
+| DLSS 顯示 `nvngx_dlss.dll missing` | 把整個程式資料夾一起複製，不要只拿 `RollerCoasters.exe` |
 | 軌道檔讀不進來 | 畫面會顯示原因（點數不合法、某行缺 x y z），目前軌道保留 |
 
 ## DLSS 與 DLAA

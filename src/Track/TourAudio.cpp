@@ -134,6 +134,7 @@ class Output
 struct TourAudio::Player::Worker
 {
     std::atomic<double> playhead{-1};
+    std::atomic<bool> restart{false};
     std::atomic<bool> exiting{false};
     std::thread thread;
     explicit Worker(Render sound) : thread([this, sound] { run(sound); })
@@ -156,8 +157,10 @@ struct TourAudio::Player::Worker
         constexpr double ahead = 7 * block;
         while (!exiting)
         {
+            // A jump clamped to the start can be shorter than the drift tolerance.
+            const bool jumped = restart.exchange(false);
             const double now = playhead.load();
-            if (now < 0 || cursor < now - 0.10 || cursor > now + ahead + 0.08)
+            if (jumped || now < 0 || cursor < now - 0.10 || cursor > now + ahead + 0.08)
             {
                 if (cursor >= 0)
                     output.flush();
@@ -182,7 +185,7 @@ TourAudio::Player::Player(Render render) : sound(render)
 }
 TourAudio::Player::~Player() = default;
 
-void TourAudio::Player::update(double seconds)
+void TourAudio::Player::update(double seconds, bool restart)
 {
     if (!worker && seconds >= 0 && !unavailable)
     {
@@ -196,5 +199,9 @@ void TourAudio::Player::update(double seconds)
         }
     }
     if (worker)
+    {
         worker->playhead = seconds;
+        if (restart)
+            worker->restart = true;
+    }
 }

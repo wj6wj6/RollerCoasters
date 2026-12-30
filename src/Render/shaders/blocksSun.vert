@@ -50,7 +50,7 @@ layout(location = 5) flat out float material;
 // Over 0 all over a plant that sways but for its very foot. (Not to be read off
 // extra.y: beside a lamp that runs from its foot's warm light, below 0, up to
 // its tips' sway, and only the tips would pass for a plant.)
-layout(location = 6) out float swaying;
+layout(location = 6) out vec3 plantWind;
 
 // Step 10c: what the draw is made of (Materials::tag(), its range's in
 // BlockMesh), pushed by VulkanTerrain after the shadow pass's matrix
@@ -104,8 +104,12 @@ void main()
     }
     // Only what asks for it sways (kelp, sea grass, flowers), the tips most.
     float sway = extraIn.y;
-    if (sway > 0.0)
-        world += plantSway(world, sway, sun.camera.w);
+    plantWind = vec3(0.0);
+    if (sway > 0.0) {
+        plantWind = plantSway(world, sway, sun.camera.w);
+        world += plantWind;
+        plantWind.y = 1.0;
+    }
     // The island's water moves a little, as the sea does; the picture on
     // its surface drifts slowly (AdvancedLighting's kVertexShader).
     uv = atlas;
@@ -146,6 +150,5 @@ void main()
         colour.rgb *= mix(vec3(1.0), vec3(1.0, 0.77, 0.44), pane * gain);
         extra.y *= gain;
     }
-    swaying = sway > 0.0 ? 1.0 : 0.0;
     material = draw.tag.x;
 }

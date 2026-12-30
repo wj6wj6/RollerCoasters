@@ -41,6 +41,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <io.h>       // _fileno
 #include <shellapi.h> // CommandLineToArgvW
 
 // On a laptop with two graphics cards, ask for the faster one, as games do:
@@ -432,8 +433,27 @@ static int vulkanDoctor(std::vector<AppControl::Check> checks)
     return AppControl::report(checks, stdout);
 }
 
+// The program is a windowed one on Windows (CMakeLists.txt), which has no
+// console of its own. Started from a terminal, it writes there; output sent to
+// a file or a pipe goes on as it is, and a double click has neither.
+static void useTerminal()
+{
+#ifdef _WIN32
+    const bool noOutput = _fileno(stdout) < 0;
+    const bool noErrors = _fileno(stderr) < 0;
+    if ((!noOutput && !noErrors) || !AttachConsole(ATTACH_PARENT_PROCESS))
+        return;
+    FILE *stream = nullptr;
+    if (noOutput)
+        freopen_s(&stream, "CONOUT$", "w", stdout);
+    if (noErrors && freopen_s(&stream, "CONOUT$", "w", stderr) == 0)
+        setvbuf(stderr, nullptr, _IONBF, 0);
+#endif
+}
+
 int main(int argc, char **argv)
 {
+    useTerminal();
     AppControl::Options options;
     std::string error;
     std::vector<std::string> args = utf8Arguments(argc, argv);

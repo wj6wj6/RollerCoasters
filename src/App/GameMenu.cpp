@@ -31,6 +31,7 @@
 #include "TrainModel.h"
 #include "TrainView.H"
 #include "TrainWindow.H"
+#include "VulkanDlss.h"
 #include "VulkanGame.h"
 
 namespace
@@ -1557,7 +1558,10 @@ void VideoScreen::dlssRow(int row)
     else if (!shader())
         status = "Requires Shader";
     else if (!supported)
-        status = "Needs NGX + RTX";
+    {
+        const char *lacks = VulkanDlss::missing();
+        status = lacks ? lacks : "Needs RTX + driver";
+    }
     else if (m_g.dlss)
     {
         if (world && world->averaged() > 0)
