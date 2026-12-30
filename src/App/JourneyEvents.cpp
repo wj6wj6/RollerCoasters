@@ -242,6 +242,7 @@ void JourneyPlay::tryOut()
 void JourneyPlay::elsewhere()
 {
     m_onExpedition = m_game.expedition();
+    m_autoRide = false; // (it stays where it was put)
     m_cutscene.takeCut();
     openWorld();
     m_railsLaid = -1;

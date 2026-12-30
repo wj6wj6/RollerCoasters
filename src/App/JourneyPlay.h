@@ -248,6 +248,7 @@ class JourneyPlay
     void teach(float seconds);
     void keep();         // onto the disk, on a thread of its own
     bool drive(int key); // the train's own keys
+    bool endsHere() const;
     void moveCamera(float seconds);
     void ownCamera(float seconds);
     void rideCamera(float seconds, const RailRoute::Place &middle);

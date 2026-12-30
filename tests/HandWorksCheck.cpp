@@ -227,6 +227,37 @@ void checkShut()
     expect(!first.works().any(), "nor on the first journeys");
 }
 
+// P, the player's Auto Ride, asked every frame as the game does.
+void checkAutoRide()
+{
+    for (int work = 0; work < OBSTACLES; ++work)
+    {
+        JourneyGame game;
+        begin(game);
+        expect(putBefore(game, work, work == SEA_GATE ? 52.0f : 60.0f),
+               "there are rails before it");
+        bool on = game.autoRide();
+        expect(on, "auto ride sets off");
+        for (int i = 0; i < 1800 && on; ++i)
+        {
+            game.advance(kStep);
+            on = game.autoRide();
+        }
+        expect(!on && game.standing() && game.stoppedBy() == work &&
+                   game.lever() == JourneyGame::Stop,
+               "before what is shut it stops, lets go and pulls no more");
+        expect(!game.autoRide(), "nor does it set off while that is shut");
+        if (work == SWING_BRIDGE) // (its hands are off the rails: by the test mode's way)
+            game.setWork(work, true);
+        for (int i = 0; i < 4000 && !game.works().open(work); ++i)
+        {
+            game.work(work, kStep);
+            game.advance(kStep);
+        }
+        expect(game.works().open(work) && game.autoRide(), "once open, it can go on");
+    }
+}
+
 // Out past the points at the far end of a yard, back on to its car.
 bool backOn(JourneyGame &game, int yard, float seconds = 60.0f)
 {
@@ -442,6 +473,7 @@ int main()
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     checkRules();
     checkShut();
+    checkAutoRide();
     checkCars();
     checkAlone();
     checkOldSaves();

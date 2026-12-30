@@ -1662,6 +1662,9 @@ void JourneyHud::layOutMap(ui::Gui &gui, const View &v) const
         snprintf(text, sizeof(text), "Lamps %d / %d      Places %d / %d", lamps, allLamps, places,
                  allPlaces);
     gui.text(gui.width() / 2, y0 + side + 5, text, {236, 230, 214, 230}, ui::Align::Center);
+    if (gui.height() - 12 >= y0 + side + 15) // (where there is a line left)
+        gui.text(gui.width() / 2, gui.height() - 12, "[M] Close   Red: train   Orange: route",
+                 ui::kWhite, ui::Align::Center);
 }
 
 // How to build, small in the corner, while one does.
@@ -1932,8 +1935,6 @@ void JourneyHud::layOut(ui::Gui &gui, const View &v) const
     if (v.map)
     {
         layOutMap(gui, v);
-        gui.text(gui.width() / 2, bottom - 12, "[M] Close   Red: train   Orange: route", ui::kWhite,
-                 ui::Align::Center);
         return;
     }
     if (looking)

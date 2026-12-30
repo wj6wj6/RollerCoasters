@@ -770,7 +770,8 @@ void JourneyPlay::play(float seconds)
     if (m_autoRide && seconds > 0.0f && !m_game.autoRide())
     {
         m_autoRide = false;
-        if (m_game.railsEnd() >= 0)
+        // (what is shut says so itself: see worksGoOn())
+        if (endsHere())
             m_hud.say("Auto Ride stops where the rails end   [Tab] Build", 4.0f);
     }
     m_cutscene.watch(m_game, seconds);
@@ -2045,6 +2046,13 @@ bool JourneyPlay::step(int key)
     }
 }
 
+// The train stands where the rails end.
+bool JourneyPlay::endsHere() const
+{
+    return m_game.standing() && m_game.railsEnd() >= 0 &&
+           m_game.route().length() - m_game.distance() <= 1.2f;
+}
+
 bool JourneyPlay::drive(int key)
 {
     using Bell = JourneySound::Bell;
@@ -2057,8 +2065,9 @@ bool JourneyPlay::drive(int key)
         }
         else if (m_game.meeting() || !m_game.autoRide())
         {
-            m_hud.say(m_game.standing() && m_game.railsEnd() >= 0
-                          ? "No track ahead.  [Tab] Build   [R] Turn around"
+            m_hud.say(endsHere() ? "No track ahead.  [Tab] Build   [R] Turn around"
+                      : m_game.stoppedBy() >= 0
+                          ? "The way is shut.  [E] Step off and open it by hand"
                           : "Wait until the train is ready to move forward");
         }
         else

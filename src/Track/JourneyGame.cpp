@@ -351,16 +351,21 @@ bool JourneyGame::autoRide()
         return false;
     if (meeting())
         return true; // let the normal reunion and departure finish
-    const float remaining = m_route.length() - distance();
-    if (railsEnd() >= 0 && remaining <= 1.1f && standing())
+    // as far as it can go: to the end of the rails, to what is shut by hand, or
+    // to a car that stands there
+    const float ends = m_route.length() - 1.0f;
+    float last = ends, rear = 0.0f, brakes = 0.0f;
+    minds(last, rear, brakes);
+    const float remaining = last - distance();
+    if (remaining <= 0.1f && standing())
         return false;
     if (m_drive == 0 || m_coasts)
         go();
     m_rushes = false;
     // Fixed look-ahead distances avoid hunting between notches as speed changes.
     const float junction = fork();
-    const bool approach =
-        (junction >= 0 && junction < 115.f) || (railsEnd() >= 0 && remaining < 140.f);
+    const bool approach = (junction >= 0 && junction < 115.f) ||
+                          ((railsEnd() >= 0 || last < ends) && remaining < 140.f);
     m_notch = approach ? Slow : Cruise;
     return true;
 }

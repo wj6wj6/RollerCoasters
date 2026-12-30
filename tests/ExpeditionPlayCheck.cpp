@@ -1020,6 +1020,29 @@ void checkHud()
                     widest = (std::max)(widest, ui::PixelFont::textWidth(line));
                 ++screens;
             }
+    // the map's two lines under it, at every height a window can have
+    bool apart = true;
+    int legends = 0;
+    for (int height = 480; height <= 2400; height += 6)
+    {
+        JourneyHud::View view{game, player, drone, ledger, none, plan};
+        view.map = true;
+        ui::Gui gui;
+        gui.beginFrame(height * 16 / 9, height);
+        hud.layOut(gui, view);
+        // (quads are in the window's pixels)
+        const int foot = height, line = 12 * height / gui.height();
+        int counts = 0, legend = foot; // the one's lower edge, the other's upper
+        for (const ui::Quad &q : gui.quads())
+            if (q.color.r == 236 && q.color.g == 230 && q.color.b == 214)
+                counts = (std::max)(counts, static_cast<int>(q.y1));
+            else if (q.color.r == 255 && q.color.g == 255 && q.color.b == 255 &&
+                     q.y0 >= static_cast<float>(foot - line - 1))
+                legend = (std::min)(legend, static_cast<int>(q.y0));
+        legends += legend < foot;
+        apart = apart && counts > 0 && counts <= legend;
+    }
+    expect(apart && legends > 0, "the map's counts and its legend never lie on one another");
     std::printf("%d screens of 320 x 240, the widest line of help %d\n", screens, widest);
     expect(says, "each says something");
     expect(fits && widest <= 300, "nothing goes over the edge of the smallest window");
