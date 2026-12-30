@@ -68,6 +68,15 @@
                   boxes. Its pictures are LandWorld::movingPicture's, the
                   animals' skins without mip levels (Picture::crisp).
 
+                  ADR 0045: a map too large to be on the card at once
+                  (Archipelago), a piece at a time: beginStream() makes one
+                  buffer with room for many pieces, putPiece() and
+                  dropPiece() change what is in it while it is drawn from,
+                  and showPieces() says which of them the next frame draws.
+                  The vertices go onto the card in the frame's own commands
+                  (recordCopies), a few MB a frame, so nothing waits. No
+                  rays are traced through these.
+
 *************************************************************************/
 #pragma once
 
@@ -80,6 +89,7 @@
 #include "VulkanSea.h"
 #include "VulkanSun.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -164,6 +174,41 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // call each frame before drawFrame(). The first call lets go of any
     // upload(); upload() goes back to an island.
     void setMoving(const LandWorld::PackedChunk &chunk);
+    // ADR 0045: room for `vertices` in all, in pieces numbered 0 to
+    // `pieces` - 1, no draw of more than `quads`. In place of upload().
+    bool beginStream(size_t vertices, int pieces, int quads, std::string &error);
+    // Piece `number`, in place of the one there was, if any. False when it
+    // cannot be taken now: the buffer is full, or this frame has copied
+    // enough; try again in the next one. An empty chunk is dropPiece().
+    bool putPiece(int number, const LandWorld::PackedChunk &chunk, bool pace = false);
+    const std::vector<int> &residents() const
+    {
+        return m_residents;
+    }
+    void dropPiece(int number);
+    // on the card, or on its way there in the next frame
+    bool holdsPiece(int number) const
+    {
+        return !m_holds.empty() && m_holds[static_cast<size_t>(number)];
+    }
+    // Seven per-region gains and the base light of window panes (blocksSun.vert).
+    void setRegionGlow(const std::array<float, 7> &glow, float windows);
+    void setMill(size_t index, float x, float y, float angle);
+    void showPieces(const std::vector<int> &numbers);
+    // Copies what putPiece() took: in the frame's commands, before anything
+    // is drawn; or here and now, waiting for the card (while it loads).
+    void recordCopies(VkCommandBuffer commands, int frame);
+    bool copyNow(std::string &error);
+    // how full it is, for F3 and the tests
+    size_t streamVerticesUsed() const
+    {
+        return m_streamUsed;
+    }
+    // changes whenever what is shown does (for the shadow maps kept)
+    uint64_t streamVersion() const
+    {
+        return m_streamVersion;
+    }
     // why the moving things are not drawn, if they could not be
     const std::string &movingError() const
     {
@@ -185,6 +230,11 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // The blocks and plants into one of the sea's pictures.
     void readyScene(VkFormat colorFormat, VkFormat depthFormat) override;
     void recordMotion(const VulkanDlss::Motion &motion) override;
+    // Other things move from now on: this frame's have no frame before.
+    void forgetMotion()
+    {
+        m_motionSequence = 0;
+    }
     int recordScene(VkCommandBuffer commands, int frame, const VulkanSea::ScenePass &pass) override;
     // The water on land, with the sea's pipeline bound (step 8e).
     // (only when some chunk's water box is in view)
@@ -284,6 +334,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
     // round the front of a face is for the pass's Vulkan clip space.
     struct Pipelines
     {
+        float clipBelowY = -1e9f;
         float mipBias = 0;
         VkPipeline cutout = VK_NULL_HANDLE; // bound by begin(): with the discards
         VkPipeline solid = VK_NULL_HANDLE;  // none: the cut-out one for all
@@ -314,6 +365,7 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         int count;            // a multiple of 4: quads
         float material;       // Materials::tag() (step 10c), BlockMesh::Range's
         bool fullAlpha = false;
+        float lo[3] = {}, hi[3] = {}; // streamed solids and plants
     };
     struct Chunk
     {
@@ -324,7 +376,10 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         // round its plants, where they are kept for rays (ADR 0037)
         float plantLo[3] = {}, plantHi[3] = {};
         bool sways = false; // some of them do
+        bool shown = true;  // (showPieces())
     };
+    // a chunk's ranges, counted from `base` in the vertex buffer
+    static bool chunkOf(const LandWorld::PackedChunk &packed, int base, int &longest, Chunk &chunk);
     struct Draw
     {
         unsigned int texture;
@@ -439,6 +494,40 @@ class VulkanTerrain : public VulkanRenderer::Overlay,
         uint64_t version = 0; // which setMoving() it holds
     };
     bool m_moving = false;
+
+    // ADR 0045: the stream's buffer (m_vertexBuffer) in spans, and what is
+    // copied into it from the frame's staging buffer
+    struct Span
+    {
+        size_t first = 0, count = 0;
+    };
+    struct Staging
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void *mapped = nullptr;
+    };
+    bool takeSpan(size_t count, size_t &first);
+    void giveSpan(const Span &span);
+    void copyBatch(VkCommandBuffer commands, VkBuffer staging);
+    void dropStream(); // (with the card idle)
+    bool m_streaming = false;
+    size_t m_streamUsed = 0;
+    uint64_t m_streamVersion = 0;
+    std::vector<Span> m_free;       // in order, none touching the next
+    std::vector<Span> m_pieceSpans; // each piece's
+    std::vector<int> m_holds;       // one-based index into m_residents, zero when absent
+    std::vector<int> m_residents;
+    std::vector<int> m_selected; // indices into m_chunks, dense even in a sparse stream
+    float m_glow[8] = {1, 1, 1, 1, 1, 1, 1, 0};
+    // let go of, but frames in flight may still read them
+    std::vector<Span> m_leaving[VulkanRenderer::kMaxFramesInFlight + 1];
+    size_t m_leavingNow = 0;
+    // Slot kMaxFramesInFlight is always writable. Swap with a completed
+    // frame's slot on submission so a vertex is copied by the CPU only once.
+    Staging m_staging[VulkanRenderer::kMaxFramesInFlight + 1];
+    size_t m_waiting = 0;
+    std::vector<VkBufferCopy> m_copies;                    // from it into the buffer
     std::vector<BlockMesh::PackedVertex> m_movingVertices; // the last setMoving()'s
     // CPU history, independent of which frame-in-flight buffer is reused.
     std::vector<BlockMesh::PackedVertex> m_previousMoving;

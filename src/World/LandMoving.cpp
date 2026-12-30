@@ -25,6 +25,7 @@
 #include "LandGrid.h"
 #include "LandTextures.h"
 #include "LandWorld.h"
+#include "LandMoving.h"
 #include "MatrixMath.h"
 #include "Mobs.h"
 #include "PixelArt.h"
@@ -325,9 +326,9 @@ void LandWorld::Scene::prepareGarden()
         for (int bz = z0; bz <= z1; ++bz)
             for (int j = kMinY; j <= kMaxY; ++j)
             {
-                if (!Grid::inside(bx, j, bz))
+                if (!grid.inside(bx, j, bz))
                     continue;
-                const size_t cell = Grid::index(bx, j, bz);
+                const size_t cell = grid.index(bx, j, bz);
                 const int kind = grid.plant[cell];
                 if ((kind != LAMP && !(kind >= POPPY && kind <= TULIP) &&
                      !(kind >= OXEYE && kind <= TULIP_ORANGE)) ||
@@ -374,6 +375,7 @@ struct LandWorld::Moving
     std::vector<Vertex> chains;
     std::vector<FallingPetal> falling;
     std::vector<LiftedPetal> petals;
+    bool home = true; // the first island: its flocks and balloons
     bool hasMill = false;
     float mill[3] = {0.0f, 0.0f, 0.0f}; // the hub of the windmill's sails
     struct Grazer
@@ -409,6 +411,7 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
     for (const auto &entry : m_scenery->garden)
         out->garden.push_back(entry.second);
     out->chains = m_scenery->chains;
+    out->home = true;
     out->hasMill = e.hasMill;
     for (int k = 0; k < 3; ++k)
     {
@@ -429,13 +432,12 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
             for (int c = 0; c < m.columns; ++c)
             {
                 const int bx = m.bx0 + c, bz = m.bz0 + r;
-                m.ground.push_back(Grid::insideColumn(bx, bz)
-                                       ? static_cast<float>(g.top(bx, bz) + 1) * kBlock
-                                       : NAN);
+                m.ground.push_back(
+                    g.insideColumn(bx, bz) ? static_cast<float>(g.top(bx, bz) + 1) * kBlock : NAN);
             }
         out->animals.push_back(std::move(m));
     }
-    if (e.hasGrove)
+    if (e.hasGrove) // (its ride goes under the cherry trees)
     {
         out->falling = fallingPetals(g, e.grove[0], e.grove[2]);
         out->petals.reserve(gustCount * 22);
@@ -468,6 +470,17 @@ std::shared_ptr<const LandWorld::Moving> LandWorld::moving()
 
 void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, float show)
 {
+    Land::movingPacked(m, time, out, show, time);
+}
+
+void Land::movingPacked(const LandWorld::Moving &m, float time, LandWorld::PackedChunk &out,
+                        float show, float millTime)
+{
+    using Moving = LandWorld::Moving;
+    using PackedChunk = LandWorld::PackedChunk;
+    constexpr int kMovingTextures = LandWorld::kMovingTextures;
+    constexpr int kMovingWhite = LandWorld::kMovingWhite;
+    constexpr int kMovingSkins = LandWorld::kMovingSkins;
     BlockMesh::Batches batches(static_cast<size_t>(kMovingTextures));
     float model[16];
 
@@ -512,7 +525,7 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
         translation(m.mill[0], m.mill[1], m.mill[2], model);
         box(paint(batches, model, LandTextures::OAK_SIDE, 242, 242, 242), -0.5f, -0.5f, -3.4f, 0.5f,
             0.5f, 0.3f); // the shaft, back to the tower
-        rotate(model, time * 22.0f, 0.0f, 0.0f, 1.0f);
+        rotate(model, millTime * 22.0f, 0.0f, 0.0f, 1.0f);
         for (int blade = 0; blade < 4; ++blade)
         {
             float arm[16];
@@ -662,10 +675,13 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
                         kMovingSkins, batches);
         }
     };
-    flock(-48, 17, -178, true, 8, 0.29f);
-    flock(-39, 19, -138, true, 5, -0.12f);
-    flock(333, 32, -461, false, 7, -0.055f);
-    flock(374, 35, -461, false, 8, 0.4f);
+    if (m.home)
+    {
+        flock(-48, 17, -178, true, 8, 0.29f);
+        flock(-39, 19, -138, true, 5, -0.12f);
+        flock(333, 32, -461, false, 7, -0.055f);
+        flock(374, 35, -461, false, 8, 0.4f);
+    }
 
     // hot-air balloons, bobbing where the ride gets a good look at them
     const float spots[3][3] = {
@@ -673,7 +689,7 @@ void LandWorld::movingPacked(const Moving &m, float time, PackedChunk &out, floa
     const int paints[3][2] = {{LandTextures::WOOL_RED, LandTextures::WOOL_WHITE},
                               {LandTextures::WOOL_BLUE, LandTextures::WOOL_YELLOW},
                               {LandTextures::WOOL_ORANGE, LandTextures::WOOL_PURPLE}};
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; m.home && i < 3; ++i)
     {
         const float fi = static_cast<float>(i);
         translation(spots[i][0] + sinf(time * 0.11f + fi * 2.0f) * 9.0f,

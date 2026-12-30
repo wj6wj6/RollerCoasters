@@ -196,6 +196,28 @@ void checkPainter()
     for (const ui::Vertex &v : out)
         ends = ends && v.x >= ax - 0.01f && v.x <= bx + 0.01f && near(v.y, 300.0f, 1.6f);
     expect(ends, "a line in the world lands between its ends' pixels");
+    bool before = true;
+    for (const ui::Vertex &v : out)
+        before = before && v.depth == 0.0f;
+    expect(before, "... over everything");
+
+    // A light in the world has the depth of where it is, a little closer.
+    const auto depthAt = [&cam](double away) { // of what is that far from the eye
+        const double *const p = cam.projection;
+        return static_cast<float>(0.5 * (p[14] - p[10] * away) / away + 0.5);
+    };
+    out.clear();
+    painter.inWorld(4.0f);
+    painter.dot(centre, 20.0f, EditOverlay::colour(1, 1, 1), true);
+    bool there = !out.empty();
+    for (const ui::Vertex &v : out)
+        there = there && near(v.depth, depthAt(56.0), 1e-5f);
+    expect(there && depthAt(50.0) < out[0].depth && out[0].depth < depthAt(60.0),
+           "a light is hidden by what stands before it, not by its own lamp");
+    out.clear();
+    painter.onTop();
+    painter.dot(centre, 20.0f, EditOverlay::colour(1, 1, 1), true);
+    expect(!out.empty() && out[0].depth == 0.0f, "... and over everything again");
 
     // From in front of the camera to far behind it: cut at the near plane,
     // nothing at infinity or turned round.

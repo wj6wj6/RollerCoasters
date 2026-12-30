@@ -135,6 +135,26 @@ struct Part
 const int kMaxSubdivision = 3;
 void setSubdivision(int level);
 
+// How many of the vehicles there are, the furnace cart first; how big the
+// last one is (0 to 1: a cart that is only just coming); and whether someone
+// sits in it. All of them, whole and full, until set (ADR 0045: a train that
+// grows by those who get on).
+void setVehicles(int count, float last = 1.0f, bool seated = true);
+// In which of them someone sits at all (bit 1 is the first cart): everywhere,
+// until set. For a train that empties seat by seat.
+constexpr unsigned int kAllSeated = ~0u;
+void setSeated(unsigned int cars);
+
+// One of the riders not in a cart: their hips at the origin of `hips`
+// (column major, looking along its third axis), legs down (`sitting` 0) to
+// forward as in a cart (1), one arm waving (0 to 1), animated by `time`.
+// Added to the parts of a train.
+void person(int who, const float hips[16], float sitting, float waving, float time,
+            std::vector<Part> &out);
+float hipHeight(); // standing, over the ground
+// Where the hips of the rider of vehicle `car` are, as parts() last had it.
+void seat(int car, float hips[16]);
+
 // How many triangles the whole train is, subdivided that often.
 int triangles(int level);
 

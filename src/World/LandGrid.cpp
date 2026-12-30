@@ -210,7 +210,7 @@ float lavaHeight(const Grid &g, int bx, int j, int bz)
 {
     if (g.get(bx, j + 1, bz) != AIR)
         return 1.0f;
-    const int level = g.level[Grid::index(bx, j, bz)];
+    const int level = g.level[g.index(bx, j, bz)];
     return level == 0 ? 1.0f : static_cast<float>(level) / kLavaLevels;
 }
 

@@ -81,13 +81,21 @@ class VulkanRide : public VulkanRenderer::Overlay,
     // The track's mesh onto the card, replacing the one before (waits for
     // the card to finish with it). An empty mesh: no track.
     bool setTrack(const TrackMesh &mesh, std::string &error);
+    // ADR 0045: rails beside the track, each its own mesh on the card. Only
+    // those that were not there before are worked out and copied, and the
+    // card is not waited for: those left out go once no frame draws them.
+    bool setSidings(const std::vector<std::vector<ControlPoint>> &sidings, TrackSplineType spline,
+                    bool adaptive, std::string &error);
+    // Before the first shadow pass. The frame slot's fence has signalled.
+    void recordSidingCopies(VkCommandBuffer commands, int frame);
+    int sidingSamples(bool uniform) const; // as TrackMesh's, over them all
     void setShow(float show)
     {
         m_ranges = m_opening.ranges(show);
     }
     bool hasTrack() const
     {
-        return m_trackIndices > 0;
+        return m_trackIndices > 0 || !m_sidings.empty();
     }
     // Step 10g: whether the track is drawn this frame (kept on the card
     // either way); off while the ride is hidden but the control points show.
@@ -212,8 +220,37 @@ class VulkanRide : public VulkanRenderer::Overlay,
     void draw(VkCommandBuffer commands, int frame, int pass, VkPipeline pipeline, bool sunLit,
               VkExtent2D extent, const float *glClip = nullptr, float mipBias = 0);
     std::vector<TrackSpans::Span> m_spans;
-    int drawSpans(VkCommandBuffer commands, const float *glClip, uint32_t first,
-                  uint32_t end) const;
+    int drawSpans(VkCommandBuffer commands, const std::vector<TrackSpans::Span> &spans,
+                  const float *glClip, uint32_t first, uint32_t end) const;
+    // The sidings: their wood, their iron or both, with everything but
+    // their buffers bound.
+    enum class Of
+    {
+        Wood,
+        Iron,
+        Both
+    };
+    int drawSidings(VkCommandBuffer commands, const float *glClip, Of of) const;
+    struct Siding
+    {
+        std::vector<Pnt3f> points; // what it was worked out from
+        TrackSplineType spline = TRACK_SPLINE_LINEAR;
+        bool adaptive = true;
+        VkBuffer vertices = VK_NULL_HANDLE;
+        VkDeviceMemory vertexMemory = VK_NULL_HANDLE;
+        // One transfer for both arrays. Only the index binding has an offset.
+        VkBuffer staging = VK_NULL_HANDLE;
+        VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+        VkDeviceSize indexOffset = 0;
+        int copiedIn = -1;
+        uint32_t indices = 0, wood = 0;
+        std::vector<TrackSpans::Span> spans;
+        int samples = 0, uniform = 0;
+        int frames = 0; // left out: how many more may still draw it
+    };
+    bool makeSiding(const std::vector<ControlPoint> &points, Siding &siding, std::string &error);
+    void dropSiding(Siding &siding);
+    std::vector<Siding> m_sidings, m_leftOut;
     bool makeTrain(std::string &error);
     void dropTrack();
     // Step 10h: horizon()'s and planarShadows()' drawing; ADR 0032 classicSea()'s.

@@ -39,7 +39,20 @@ class Painter
     // Adds to `out` (it is not cleared), seen by `camera`.
     Painter(const TransformGizmo::Camera &camera, std::vector<ui::Vertex> &out);
 
-    // In the world, over everything (no depth): a line `width` pixels wide,
+    // What follows is hidden by what stands before it (Vulkan only), or over
+    // everything again, as it is at first. A light is seen as if it were
+    // `nearer` units closer to the eye, so that its own lamp does not hide it.
+    void inWorld(float nearer)
+    {
+        m_hides = true;
+        m_nearer = nearer;
+    }
+    void onTop()
+    {
+        m_hides = false;
+    }
+
+    // In the world: a line `width` pixels wide,
     // a dot `size` pixels across (round, or square as OpenGL's points
     // without smoothing), a flat convex polygon of 3 to 6 corners.
     void line(const float a[3], const float b[3], float width, ui::Color c);
@@ -55,14 +68,28 @@ class Painter
 
     // Whether that pixel is in the window.
     bool inWindow(float x, float y) const;
+    int viewportHeight() const
+    {
+        return m_camera.viewport[3];
+    }
 
   private:
+    // (the two or three depths of the shape being drawn)
+    struct Depths
+    {
+        float a = 0.0f, b = 0.0f, c = 0.0f;
+    };
     void triangle(float ax, float ay, float bx, float by, float cx, float cy, ui::Color ca,
-                  ui::Color cb, ui::Color cc);
+                  ui::Color cb, ui::Color cc, const Depths &depths);
+    void band(float ax, float ay, float bx, float by, float width, ui::Color c, float da, float db);
+    void disc(float x, float y, float size, ui::Color c, bool round, float depth);
+    float depthOf(const double clip[4]) const;
     void screenOf(const double clip[4], float &x, float &y) const;
 
     const TransformGizmo::Camera &m_camera;
     double m_clip[16]; // projection x view
     std::vector<ui::Vertex> &m_out;
+    bool m_hides = false;
+    float m_nearer = 0.0f;
 };
 } // namespace EditOverlay

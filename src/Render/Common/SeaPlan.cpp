@@ -176,21 +176,23 @@ FineSurface fineSurface(float waterLevel)
     return surface;
 }
 
-std::vector<float> coastField()
+std::vector<float> coastField(const CoastArea &area)
 {
-    const int size = kCoastSize;
-    const float span = kCoastSpan;
+    const int size = area.size;
+    const float span = area.span;
+    float (*const inland)(float, float) = area.inland ? area.inland : WorldShape::inland;
     std::vector<float> data(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u, 0.0f);
     for (int z = 0; z < size; ++z)
     {
-        const float wz = ((static_cast<float>(z) + 0.5f) / static_cast<float>(size) - 0.5f) * span;
+        const float wz =
+            area.z + ((static_cast<float>(z) + 0.5f) / static_cast<float>(size) - 0.5f) * span;
         for (int x = 0; x < size; ++x)
         {
             const float wx =
-                ((static_cast<float>(x) + 0.5f) / static_cast<float>(size) - 0.5f) * span;
+                area.x + ((static_cast<float>(x) + 0.5f) / static_cast<float>(size) - 0.5f) * span;
             const size_t idx =
                 (static_cast<size_t>(z) * static_cast<size_t>(size) + static_cast<size_t>(x)) * 4u;
-            data[idx] = -WorldShape::inland(wx, wz);
+            data[idx] = -inland(wx, wz);
             data[idx + 3u] = 1.0f;
         }
     }
@@ -202,6 +204,17 @@ std::vector<float> coastField()
     for (int z = 0; z < size; ++z)
         for (int x = 0; x < size; ++x)
         {
+            // (what that comes to where the shore is far off, without looking)
+            const float here =
+                data[(static_cast<size_t>(z) * static_cast<size_t>(size) + static_cast<size_t>(x)) *
+                     4u];
+            if (here >= 26.0f || here < -120.0f)
+            {
+                data[(static_cast<size_t>(z) * static_cast<size_t>(size) + static_cast<size_t>(x)) *
+                         4u +
+                     1u] = here > 0.0f ? 1.0f : 0.0f;
+                continue;
+            }
             float farthest = -1e9f;
             for (int dz = -reach; dz <= reach; ++dz)
                 for (int dx = -reach; dx <= reach; ++dx)

@@ -664,7 +664,9 @@ bool draw(bool allow, const std::vector<BlockMesh::PackedChunk> &island, CTrack 
         return false;
     bool ok = false;
     {
-        VulkanRenderer renderer;
+        // (not on the stack: with the rest it is over 16 KB)
+        const std::unique_ptr<VulkanRenderer> held = std::make_unique<VulkanRenderer>();
+        VulkanRenderer &renderer = *held;
         renderer.allowRayTracing(allow);
         VulkanSun sun;
         const auto stage = std::make_unique<Stage>();

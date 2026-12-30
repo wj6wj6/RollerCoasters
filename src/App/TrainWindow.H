@@ -23,6 +23,7 @@
 
 #include "FramePacer.h"
 #include "GameMenu.h"
+#include "JourneyPlay.h"
 #include "KeyBinds.h"
 #include "Materials.h"
 #include "SavedOptions.h"
@@ -171,6 +172,8 @@ class TrainWindow
 
     TrainView *trainView;
     GameMenu menu;
+    // Light the Archipelago, while it is played (ADR 0045).
+    JourneyPlay journey{*this};
 
     std::vector<std::string> texturePackNames; // "Built-in" first
     std::vector<std::string> texturePackPaths; // the same order; "" for built in
@@ -192,6 +195,7 @@ class TrainWindow
     bool visibleBenchmark = false;
 
   private:
+    double m_journeyAt = 0.0; // glfwGetTime() when the journey last went on
     static void pumpEvents(double seconds);
     void input(const InputEvent &e);
     void resized(int width, int height);

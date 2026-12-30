@@ -110,6 +110,7 @@ void water(const Setter &to, const Frame &frame, const SunLight::Plan &plan, con
     to.floats("uInvProj", frame.invProjection, 16);
     to.floats("uView", frame.view, 16);
     to.floats("uCamPos", frame.eye(), 3);
+    to.floats("uCoastArea", frame.coast, 4);
     const float screen[2] = {static_cast<float>(frame.width), static_cast<float>(frame.height)};
     to.floats("uScreen", screen, 2);
 
@@ -246,6 +247,18 @@ void composite(const Setter &to, const Frame &frame, bool bloom, const SeaPlan::
     to.number("uExposure", exposure);
     to.number("uVibrance", vibrance);
     to.number("uUnder", grade);
+    const auto &era = frame.era;
+    to.toggle("uEraOn", era.on);
+    const float gradeValues[] = {era.warmth, era.mist, era.aurora, era.shade};
+    to.floats("uEra", gradeValues, 4);
+    to.toggle("uWakeOn", !era.on && frame.wake.on && !frame.underwater);
+    to.number("uWakeSky", frame.wake.sky);
+    to.floats("uWake", frame.wake.circles[0], 4 * SeaPlan::Wake::kCircles);
+    to.floats("uWakeRim", frame.wake.rims[0], 4 * SeaPlan::Wake::kCircles);
+    const float area[4] = {frame.wake.area[0], frame.wake.area[1], 1.0f / frame.wake.area[2],
+                           frame.wake.painted ? 1.0f : 0.0f};
+    to.floats("uWakeArea", area, 4);
+    invViewProjection(to, frame.projection, frame.view);
     // Distance through the near-surface film in world units. Keep ordinary
     // cameras, the bay exit and views well above/below the surface untouched.
     const float depth = frame.waterLevel - frame.eye()[1];

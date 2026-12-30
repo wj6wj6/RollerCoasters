@@ -25,6 +25,8 @@
 #pragma once
 
 #include "RenderPlan.h"
+#include "Archipelago.h"
+#include "EraLayer.h"
 #include "LandWorld.h"
 #include "Materials.h"
 #include "OceanWorld.h"
@@ -60,6 +62,9 @@ class VulkanScene
         // scenery's trestles from them, as TrainView's LandWorld keeps them).
         bool flat = false;
         bool keepWorld = false;
+        // ADR 0045: the islands of Light the Archipelago in one sea, drawn
+        // in pieces round the camera, in place of the one island
+        bool archipelago = false;
         // Video Settings > Shadows (RenderPlan::shadows): the sun's maps'
         // sizes to start with (Frame's change them later)
         int shadowFineSize = 2048;
@@ -141,6 +146,8 @@ class VulkanScene
         // adds (where the shadow maps centre, the water, HDR). None: one
         // made from the numbers above, as the preview has it.
         const LightingFrame *lighting = nullptr;
+        // ADR 0045: what of the islands is awake
+        SeaPlan::Wake wake;
         // The special materials' numbers (step 10c); none: the defaults.
         const Materials::Table *materials = nullptr;
     };
@@ -247,7 +254,49 @@ class VulkanScene
     // grids are let go of otherwise).
     bool solidAt(float x, float y, float z) const
     {
+        if (m_isles)
+            return m_isles->solidAt(x, y, z) || m_ocean.solidAt(x, y, z);
         return m_world.solidAt(m_setup.flat, x, y, z) || m_ocean.solidAt(x, y, z);
+    }
+
+    // ADR 0045: the islands (none in another world): what a journey over them
+    // lays its track on.
+    Archipelago *archipelago()
+    {
+        return m_isles.get();
+    }
+    // A piece of its own among the islands' (the trestles under one stretch
+    // of new track), 0 to kExtraPieces - 1; an empty chunk takes it away.
+    // False when there is no room on the card for it now: try again later.
+    static constexpr int kExtraPieces = 512;
+    void setExtraPiece(int number, const BlockMesh::PackedChunk &chunk);
+
+    struct ExpeditionLook
+    {
+        Archipelago::Lighting lighting;
+        SeaPlan::EraGrade grade;
+        std::array<float, Realm::REGIONS> mechanismSpeed{};
+        float rain = 0;
+
+        SeaPlan::Wake wake(const SeaPlan::Wake &legacy) const
+        {
+            return grade.on ? SeaPlan::Wake{} : legacy;
+        }
+    };
+    // Game thread, before frame(). Bridge repairs are separate from lighting.
+    void setEraLook(const EraLayer::Look &look, float rain, float fog, float clouds, float aurora,
+                    bool useEraGrading);
+    const ExpeditionLook &eraLook() const
+    {
+        return m_expedition;
+    }
+
+    // One is a full stone, smaller values stir the water while swimming.
+    // Queued until after setWaves(), which resets the grid on a model change.
+    void dropStoneAt(float worldX, float worldZ, float strength);
+    const std::vector<WaterWaves::Drop> &pendingRipples() const
+    {
+        return m_ripples;
     }
 
     // B: a stone where the pixel (x, y; negative: the middle of the
@@ -371,6 +420,9 @@ class VulkanScene
     bool nextPiece(bool started);
     void startSeaFloor();
     void standTrack();
+    bool startIsles(std::string &error); // ADR 0045: the pieces round the first camera
+    void streamIsles(const Frame &frame);
+    bool putExtraPiece(int number, const BlockMesh::PackedChunk &chunk);
     LightingFrame sunFrame(const Frame &frame, bool riding, bool sea) const;
     int sampleOf(const Frame &in);
     static void traceAll(Frame &in);
@@ -390,11 +442,12 @@ class VulkanScene
     std::shared_ptr<const TexturePack::Pack> m_pack; // step 10i: whose pictures
     LandWorld m_world; // builds it, without OpenGL (LandWorld::takePacked)
     std::vector<LandWorld::PackedChunk> m_packed;
-    bool m_islandDone = false;  // on the card, or given up on (islandStatus says why)
-    std::string m_islandStatus; // "Building the island 40%", or why there is none
-    VulkanRide m_ride;          // the track and the train (step 6)
-    VulkanTerrain m_trestles;   // ... on its trestles, from the island's grid (step 10a)
-    CTrack m_track;             // the track given, for its trestles
+    bool m_islandDone = false;   // on the card, or given up on (islandStatus says why)
+    std::string m_islandStatus;  // "Building the island 40%", or why there is none
+    VulkanRide m_ride;           // the track and the train (step 6)
+    uint64_t m_railsVersion = 0; // the islands' rails: how often others are shown
+    VulkanTerrain m_trestles;    // ... on its trestles, from the island's grid (step 10a)
+    CTrack m_track;              // the track given, for its trestles
     int m_railSamples = 0, m_uniformSamples = 0; // its rails' points (railSampleCount)
     TrackSplineType m_spline = TRACK_SPLINE_BSPLINE;
     std::string m_rideStatus;
@@ -403,6 +456,38 @@ class VulkanScene
     VulkanTerrain m_movers;
     std::shared_ptr<const LandWorld::Moving> m_moving;
     LandWorld::PackedChunk m_movingNow;
+    // ADR 0045: the islands, and what copies their new pieces onto the card
+    // before the frame's other work
+    class PieceCopies : public VulkanRenderer::Overlay
+    {
+      public:
+        PieceCopies(VulkanTerrain &terrain, VulkanRide &ride) : m_to(terrain), m_ride(ride)
+        {
+        }
+        bool prepare(VkCommandBuffer commands, int frame) override
+        {
+            m_to.recordCopies(commands, frame);
+            m_ride.recordSidingCopies(commands, frame);
+            return false;
+        }
+        void record(VkCommandBuffer, int, VkExtent2D) override
+        {
+        }
+
+      private:
+        VulkanTerrain &m_to;
+        VulkanRide &m_ride;
+    };
+    std::unique_ptr<Archipelago> m_isles;
+    ExpeditionLook m_expedition;
+    std::vector<WaterWaves::Drop> m_ripples;
+    float m_lastMotion = -1.0f, m_mechanismTime = 0.0f;
+    PieceCopies m_copies{m_terrain, m_ride};
+    std::vector<int> m_shownPieces, m_droppedPieces;
+    std::vector<Archipelago::Mesh> m_newPieces;
+    std::vector<unsigned char> m_extraShown;                            // kExtraPieces
+    std::vector<std::pair<int, BlockMesh::PackedChunk>> m_extraWaiting; // no room yet
+    float m_firstEye[3] = {};    // the camera of Order::frame
     Materials::Table m_defaults; // the materials when the frame gives none
     VulkanSea m_seaPiece;        // World > Water: the sky and the sea (step 8a)
     std::string m_seaStatus;

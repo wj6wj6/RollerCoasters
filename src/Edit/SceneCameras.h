@@ -77,6 +77,14 @@ class SceneCameras
     // The selected camera's matrices (the Chase camera also moves its
     // smoothed rig a step: once a frame).
     void cameraMatrices(CameraMatrices &result);
+    // A game's own camera (ADR 0045), whatever the settings say: the eye, the
+    // way it looks (never straight up or down) and its field of view in
+    // degrees. Until noHold().
+    void hold(const Pnt3f &eye, const Pnt3f &forward, float fovDegrees);
+    void noHold()
+    {
+        m_held = false;
+    }
     // The frame is drawn with these: remembered as the last camera.
     void frameDrawn(const double view[16], const double projection[16]);
     // The camera the last frame was drawn with; null before the first one.
@@ -146,6 +154,10 @@ class SceneCameras
     float m_chaseSpeed = 0.0f;
     Pnt3f m_chaseFront;
     bool m_chaseFrontKnown = false;
+
+    bool m_held = false; // hold()
+    Pnt3f m_heldEye, m_heldForward;
+    float m_heldFov = 70.0f;
 
     TransformGizmo::Camera m_last = {}; // the camera of the last frame drawn
     bool m_lastValid = false;

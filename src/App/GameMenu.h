@@ -72,7 +72,7 @@ class GameMenu
         None,        // riding: only the hotbar and the hints
         Title,       // before the ride: the program starts here
         Options,     // from the title: the settings screens
-        SelectWorld, // from the title's Play: the island or the flat grass
+        SelectWorld, // from the title's Play: which world
         Pause,
         Ride,
         Camera,
@@ -91,6 +91,7 @@ class GameMenu
         Confirm // confirm(): a question, Yes and No
     };
     static constexpr int kSlots = 9;
+    static constexpr int kJourney = 2; // in Select World: Light the Archipelago
 
     Screen screen() const
     {
@@ -152,6 +153,7 @@ class GameMenu
     void drawSelectWorld(TrainWindow &tw, ui::Gui &gui);
     void playWorld(TrainWindow &tw, int world);
     void drawPause(TrainWindow &tw, ui::Gui &gui);
+    void quitToTitle(TrainWindow &tw, ui::Gui &gui, int y);
     void drawRide(TrainWindow &tw, ui::Gui &gui);
     void drawCamera(TrainWindow &tw, ui::Gui &gui);
     void drawTrack(TrainWindow &tw, ui::Gui &gui);
@@ -179,7 +181,7 @@ class GameMenu
     std::string m_cardMemory;       // F3's line for the graphics card's memory
     double m_cardMemoryRead = -1e9; // when it was read (PerfStats::clock)
     bool m_riding = false;          // left the title: Esc and Back lead to the game menu
-    int m_worldSelected = 0;        // Select World: 0 the island, 1 the flat grass
+    int m_worldSelected = 0;        // Select World: 0 the island, 1 the flat grass, kJourney
     bool m_guiHasMouse = false;     // a press on the hotbar: its drag and release go there too
     double m_now = 0.0;             // the time input() was last given, for useSlot()
     int m_packScroll = 0;

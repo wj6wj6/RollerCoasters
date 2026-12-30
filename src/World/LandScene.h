@@ -60,7 +60,8 @@ struct GardenPlant
     std::vector<Vertex> faces;
 };
 
-const int kChunkCount = ((kSizeX + kChunk - 1) / kChunk) * ((kSizeZ + kChunk - 1) / kChunk);
+const int kChunksX = (kSizeX + kChunk - 1) / kChunk, kChunksZ = (kSizeZ + kChunk - 1) / kChunk;
+const int kChunkCount = kChunksX * kChunksZ;
 
 } // namespace Land
 
@@ -70,6 +71,8 @@ const int kChunkCount = ((kSizeX + kChunk - 1) / kChunk) * ((kSizeZ + kChunk - 1
 // the thread that owns the OpenGL context can do.
 struct LandWorld::Scene
 {
+    // One chunk of the finished grid; false when it is empty.
+    bool meshChunk(int cx, int cz, Land::MeshedChunk &chunk) const;
     Land::Grid grid;
     Land::Extras extras;
     std::map<size_t, Land::GardenPlant> garden;

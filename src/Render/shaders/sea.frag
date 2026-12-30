@@ -13,6 +13,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
 {
     mat4 glProjectionMatrix;
     mat4 glModelViewMatrix;
+    vec4 uCoastArea;
     int uWaveModel;
     vec4 uLayerA[3];
     vec4 uLayerB[3];
@@ -1351,7 +1352,7 @@ void glMain()
     vec2 suv = gl_FragCoord.xy / uScreen;
     vec3 waterView = viewPos(suv, gl_FragCoord.z);
     vec3 upView = uView[1].xyz;
-    vec2 sdfUv = vBase / 1280.0 + 0.5;
+    vec2 sdfUv = (vBase - uCoastArea.xy) / uCoastArea.z + 0.5;
     vec2 coast = (kOpenSea ? 0 : uIsland) == 0 ? texture(uCoastSdf, sdfUv).rg : vec2(100.0, 0.0);
     float coastSdf = coast.r;
     float coastOpen = coast.g; // how much the shore here faces open water
@@ -1443,7 +1444,7 @@ void glMain()
         if (uWaveModel != 2)
             N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.6 * seaCalm));
         if (cEnv > 0.001 && shallowMask > 0.001) {
-            float du = 1.0 / 256.0;
+            float du = uCoastArea.w;
             vec2 cg = vec2(texture(uCoastSdf, sdfUv + vec2(du, 0.0)).r -
                                texture(uCoastSdf, sdfUv - vec2(du, 0.0)).r,
                            texture(uCoastSdf, sdfUv + vec2(0.0, du)).r -

@@ -130,7 +130,7 @@
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| 遊戲目標、計分或勝負 | ❌ | 尚未做；Auto Ride 已有依高差的車速物理可以沿用，規劃為沿軌道收集或計時挑戰，見 [開發清單](p3-p4-checklist.md) |
+| 遊戲目標：沿著舊時代的鐵路與自己鋪的軌道探索七個區域，點亮七盞大燈、找到 38 個地方、接人上車（點亮群島，只有 Vulkan） | ✅ | 標題畫面 `Light the Archipelago`；`smoke -Only journey`；`JourneyGame.*`、`RailNetwork.*`、`RailRoute.*`、`Archipelago.*` |
 
 ## 評分表填寫建議
 
@@ -169,7 +169,7 @@
 | Artistic point 2 | Multi-biome island with landmarks (village, volcano, canyon, mangrove) |
 | Artistic point 3 | Night lanterns and warm light |
 | Artistic point 4 | Coral reef, undersea glass gallery and sea life |
-| Make it a game | （尚未做，留空） |
+| Make it a game | Light the Archipelago: lay track wherever you look, explore seven regions along an old railway and wake them with light |
 
 ## 要自己錄的截圖與影片
 

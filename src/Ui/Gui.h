@@ -70,12 +70,15 @@ struct Quad
 
 // One corner of a triangle, as both renderers read it from a vertex buffer:
 // position in window pixels, place in the atlas (0..1), and a colour that
-// multiplies the atlas texel (white keeps it as it is). 20 bytes.
+// multiplies the atlas texel (white keeps it as it is); and how deep in the
+// picture it is, 0 (before everything) to 1, which only Vulkan reads (lights
+// in the world: EditOverlay::Painter::inWorld()). 24 bytes.
 struct Vertex
 {
     float x, y;
     float u, v;
     Color color;
+    float depth = 0.0f;
 };
 
 // The quads as triangles, two for each quad (6 vertices), in order.

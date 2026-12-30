@@ -219,7 +219,7 @@ float waterHeight(const Grid &g, int bx, int j, int bz)
 {
     if (g.get(bx, j, bz) != WATER)
         return 0.0f;
-    const int level = g.level[Grid::index(bx, j, bz)];
+    const int level = g.level[g.index(bx, j, bz)];
     if (level == WaterFlow::FALLING || g.get(bx, j + 1, bz) == WATER)
         return 1.0f;
     // water pouring over an edge runs at the height of the water feeding
@@ -227,7 +227,7 @@ float waterHeight(const Grid &g, int bx, int j, int bz)
     // goes straight down the face of the fall (a ninth lower, a step down
     // at the edge of every fall)
     if (level > 0 && g.get(bx, j - 1, bz) == WATER &&
-        g.level[Grid::index(bx, j - 1, bz)] == WaterFlow::FALLING)
+        g.level[g.index(bx, j - 1, bz)] == WaterFlow::FALLING)
         return static_cast<float>(9 - level) / 9.0f;
     return static_cast<float>(8 - level) / 9.0f;
 }
@@ -282,7 +282,7 @@ float lipDrop(const Grid &g, int gx, int gz, int j)
                 continue;
             }
             if (g.get(cx, j - 1, cz) == WATER &&
-                g.level[Grid::index(cx, j - 1, cz)] == WaterFlow::FALLING)
+                g.level[g.index(cx, j - 1, cz)] == WaterFlow::FALLING)
                 pours = true;
             else
                 fed = true;
@@ -321,8 +321,7 @@ float stirredAt(const Grid &g, int gx, int gz, int j)
     for (int cx = gx - 4; cx < gx + 4; ++cx)
         for (int cz = gz - 4; cz < gz + 4; ++cz)
             for (int l = j; l <= j + 1; ++l)
-                if (g.get(cx, l, cz) == WATER &&
-                    g.level[Grid::index(cx, l, cz)] == WaterFlow::FALLING)
+                if (g.get(cx, l, cz) == WATER && g.level[g.index(cx, l, cz)] == WaterFlow::FALLING)
                 {
                     const float dx = static_cast<float>(cx) + 0.5f - static_cast<float>(gx);
                     const float dz = static_cast<float>(cz) + 0.5f - static_cast<float>(gz);
@@ -347,7 +346,7 @@ void addWaterFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
     {
         const int ox = bx + f.normal[0], oy = j + f.normal[1], oz = bz + f.normal[2];
         const int beside = g.get(ox, oy, oz);
-        if (oy < kMinY)
+        if (oy < g.y0)
             continue;
         float bottom = 0.0f; // the part of a side face that shows, in blocks
         if (f.normal[1] > 0)
@@ -460,7 +459,7 @@ void addLavaFaces(const Grid &g, int bx, int j, int bz, Batches &batches)
         std::vector<Vertex> &out = batches[static_cast<size_t>(texture)];
         if (f.normal[1] != 0)
         {
-            if (oy < kMinY || beside == LAVA || (g.opaque(ox, oy, oz) && !isLeafBlock(beside)))
+            if (oy < g.y0 || beside == LAVA || (g.opaque(ox, oy, oz) && !isLeafBlock(beside)))
                 continue;
             for (int k = 0; k < 3; ++k)
                 v.normal[k] = static_cast<float>(f.normal[k]);

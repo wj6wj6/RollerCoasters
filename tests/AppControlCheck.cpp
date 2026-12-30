@@ -279,6 +279,19 @@ int main()
     expect(parses({"--tour-at", "124"}, options, error) && refused({"--tour-at", "125"}) &&
                refused({"--tour-at", "4", "--u", "2"}),
            "reject unknown or conflicting tour positions");
+    expect(parses({"--journey", "40"}, options, error) && options.journeyAt == 40.0f &&
+               parses({"--benchmark", "b.txt", "--journey", "0"}, options, error),
+           "the archipelago, played by itself");
+    expect(parses({"--journey-ride", "3"}, options, error) && options.journeyRide &&
+               options.journeyAt == 3 && refused({"--journey-ride", "3", "--journey", "2"}) &&
+               refused({"--journey", "2", "--journey-ride", "3"}) &&
+               refused({"--journey-ride", "61"}) && refused({"--journey-ride", "-1"}),
+           "journey ride has a separate bounded preview");
+    expect(refused({"--journey", "-1"}) && refused({"--journey", "4", "--camera", "chase"}) &&
+               refused({"--journey", "4", "--time", "12"}) &&
+               refused({"--renderer", "opengl", "--journey", "4"}) &&
+               refused({"--journey", "4", "--tour-at", "4"}),
+           "which has a track, a camera and an hour of its own");
     expect(refused({"--camera", "side"}), "an unknown camera is refused");
     expect(refused({"--scenery", "yes"}), "a switch takes on or off");
     expect(refused({"--time", "25"}) && refused({"--time", "noon"}), "the hour is 0 to 24");

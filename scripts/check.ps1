@@ -214,7 +214,7 @@ function Test-Consistency {
     # own time in the key), so a new file fails until it has a stamp or a
     # place in this list.
     $showOnly = @('LandWorld.cpp', 'LandMesh.cpp', 'LandFluidMesh.cpp', 'LandMoving.cpp', 'LandSupports.cpp',
-        'LandTextures.cpp', 'SeaMesh.cpp', 'SeaTextures.cpp', 'SeaLife.cpp', 'SeaCreatures.cpp')
+        'LandCoarse.cpp', 'LandTextures.cpp', 'SeaMesh.cpp', 'SeaTextures.cpp', 'SeaLife.cpp', 'SeaCreatures.cpp')
     $stampLists = @{ Land = 'src/World/LandScenery.cpp'; Sea = 'src/World/SeaBuild.cpp' }
     $stamped = @{}
     foreach ($world in $stampLists.Keys) {

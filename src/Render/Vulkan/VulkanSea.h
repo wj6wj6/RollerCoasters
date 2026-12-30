@@ -129,6 +129,10 @@ class VulkanSea : public VulkanRenderer::Overlay
         // again): the reflection, or the scene when there is none (under
         // the water)
         bool first = true;
+        float clipBelowY = -1e9f;
+        // Perspective depth z = scale * w + offset after depthZeroToOne.
+        // Zero for passes matching the motion pipeline's combined matrix.
+        float depthScale = 0, depthOffset = 0;
         float mipBias = 0; // main HDR scene only, for DLSS reconstruction
         float clip[16];    // world to the picture's clip space: OpenGL's rows, Vulkan's depth
         float glClip[16];  // the same as OpenGL has it, for Frustum
@@ -262,6 +266,18 @@ class VulkanSea : public VulkanRenderer::Overlay
     }
     // Where the bubbles rise from (x, y, z each: OceanWorld::bubbleSources);
     // before start(), which puts them on the card.
+    void setCoastArea(const SeaPlan::CoastArea &area)
+    {
+        m_coastArea = area; // (ADR 0045; the default one's else)
+    }
+    void setEraGrade(const SeaPlan::EraGrade &era)
+    {
+        m_era = era;
+    }
+    void setWake(const SeaPlan::Wake &wake)
+    {
+        m_wake = wake; // which parts of a sleeping map are awake
+    }
     void setBubbleSources(const std::vector<float> &sources)
     {
         m_bubbleSources = sources;
@@ -699,9 +715,21 @@ class VulkanSea : public VulkanRenderer::Overlay
     // (equal passes), not written; m_sky's layout and sets
     VkPipeline m_skyBehind = VK_NULL_HANDLE;
     bool m_skyBehindDrawn = false;
-    VkSampler m_linear = VK_NULL_HANDLE;         // clamped, blended: OpenGL's GL_LINEAR
-    VkSampler m_nearest = VK_NULL_HANDLE;        // clamped: the depth (GL_NEAREST)
-    VulkanResources::Image m_coast;              // SeaPlan::coastField, RGBA16F
+    VkSampler m_linear = VK_NULL_HANDLE;  // clamped, blended: OpenGL's GL_LINEAR
+    VkSampler m_nearest = VK_NULL_HANDLE; // clamped: the depth (GL_NEAREST)
+    SeaPlan::CoastArea m_coastArea;
+    SeaPlan::Wake m_wake;
+    SeaPlan::EraGrade m_era;
+    VulkanResources::Image m_coast; // SeaPlan::coastField, RGBA16F
+    // ADR 0045: what has been woken (SeaPlan::Wake::painted), R8, and a
+    // buffer for each frame to fill it from
+    static constexpr uint32_t kWakeSize = 1024;
+    VulkanResources::Image m_wakeMap;
+    std::vector<VkBuffer> m_wakeBuffers;
+    std::vector<VkDeviceMemory> m_wakeMemory;
+    std::vector<void *> m_wakeMapped;
+    uint32_t m_wakeVersion = 0;
+    void fillWakeMap(VkCommandBuffer commands, int frame);
     VulkanResources::Image m_blank2d, m_blank3d; // for the samplers 8a leaves unused
 
     Picture m_reflection, m_scene, m_copy;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(RollerCoasters VERSION 0.1.0 LANGUAGES C CXX)
+project(RollerCoasters VERSION 0.2.0 LANGUAGES C CXX)
 
 # Windows x64 with MSVC or clang-cl (Win32 input, the bundled OpenGL import
 # libraries), or Linux on X11 (Wayland desktops through XWayland) with the
@@ -165,6 +165,7 @@ add_library(RollerCoastersCore STATIC
     src/Render/Common/ClassicFrame.h
     src/Track/ControlPoint.H src/Track/ControlPoint.cpp
     src/Edit/ControlPointShape.h src/Edit/ControlPointShape.cpp
+    src/Edit/DroneBuilder.h src/Edit/DroneBuilder.cpp
     src/Edit/EditKeys.h src/Edit/EditKeys.cpp
     src/Edit/EditOverlay.h src/Edit/EditOverlay.cpp
     src/App/Folders.h src/App/Folders.cpp
@@ -172,6 +173,9 @@ add_library(RollerCoastersCore STATIC
     src/Render/Common/Frustum.h src/Render/Common/Frustum.cpp
     src/App/GraphicsSettings.h src/App/GraphicsSettings.cpp
     src/App/GameMenu.h src/App/GameMenu.cpp
+    src/App/ExpeditionCutscene.h src/App/ExpeditionCutscene.cpp
+    src/App/JourneyHud.h src/App/JourneyHud.cpp
+    src/App/JourneyPlay.h src/App/JourneyPlay.cpp src/App/JourneyBuild.cpp
     src/Render/Common/Headlight.h
     src/Edit/KeyBinds.h src/Edit/KeyBinds.cpp
     src/World/LandTextures.h src/World/LandTextures.cpp
@@ -182,6 +186,9 @@ add_library(RollerCoastersCore STATIC
     src/World/LandGrid.h src/World/LandGrid.cpp
     src/World/LandMesh.h src/World/LandMesh.cpp src/World/LandFluidMesh.cpp
     src/World/LandScene.h src/World/LandMoving.cpp src/World/LandSupports.cpp
+    src/World/Archipelago.h src/World/Archipelago.cpp
+    src/World/EraLayer.h src/World/EraLayer.cpp
+    src/World/JourneyMap.h src/World/JourneyMap.cpp
     src/World/LandShape.h src/World/LandShape.cpp
     src/World/LandWorld.h src/World/LandWorld.cpp
     src/Render/Common/MaterialLighting.h
@@ -201,6 +208,7 @@ add_library(RollerCoastersCore STATIC
     src/Perf/PerfOverlay.h src/Perf/PerfOverlay.cpp
     src/Perf/PerfStats.h src/Perf/PerfStats.cpp
     src/World/PixelArt.h src/World/PixelArt.cpp
+    src/Edit/PlayerController.h src/Edit/PlayerController.cpp
     src/Edit/PointEditor.h src/Edit/PointEditor.cpp
     src/Edit/SceneCameras.h src/Edit/SceneCameras.cpp src/Edit/SceneView.h
     src/Render/OpenGL/GlProgram.h src/Render/OpenGL/GlProgram.cpp
@@ -222,6 +230,12 @@ add_library(RollerCoastersCore STATIC
     src/Track/TrackRenderer.H src/Track/TrackRenderer.cpp
     src/Track/TrackSampling.h src/Track/TrackSampling.cpp
     src/Track/GrandTour.h src/Track/GrandTour.cpp
+    src/Track/ExpeditionPuzzles.h src/Track/ExpeditionPuzzles.cpp
+    src/Track/JourneyGame.h src/Track/JourneyGame.cpp
+    src/Track/JourneyWake.h src/Track/JourneyWake.cpp
+    src/Track/JourneySound.h src/Track/JourneySound.cpp
+    src/Track/RailNetwork.h src/Track/RailNetwork.cpp
+    src/Track/RailRoute.h src/Track/RailRoute.cpp
     src/Track/TourShow.h src/Track/TourShow.cpp
     src/Track/TourStory.h src/Track/TourStory.cpp
     src/Track/TourAudio.h src/Track/TourScore.cpp
@@ -265,6 +279,9 @@ add_library(RollerCoastersCore STATIC
     src/World/WaterFlow.h src/World/WaterFlow.cpp
     src/Render/OpenGL/WaterSurface.h src/Render/OpenGL/WaterSurface.cpp
     src/Render/Common/WaterWaves.h src/Render/Common/WaterWaves.cpp
+    src/World/Realm.h src/World/RealmShape.cpp src/World/RealmRails.h src/World/RealmRails.cpp
+    src/World/RealmLand.h src/World/RealmLand.cpp src/World/RealmSites.cpp
+    src/World/RealmFar.h src/World/RealmFar.cpp
     src/World/WorldShape.h src/World/WorldShape.cpp
     src/World/ZipArchive.h src/World/ZipArchive.cpp)
 include(src/IncludeFolders.cmake)

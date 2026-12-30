@@ -252,7 +252,53 @@ inline bool oneIn(int bx, int bz, unsigned int seed, unsigned int n)
     return PixelArt::hash(bx, bz, seed) % n == 0;
 }
 
-struct Grid
+// The columns and layers a grid holds: blocks x from x0 up to (not including)
+// x1, the same for z, and layers y0 to y1. The Grand Tour's island unless
+// said otherwise (Archipelago's pieces of land have their own).
+struct Extent
+{
+    int x0 = kMinBX, x1 = kMaxBX, z0 = kMinBZ, z1 = kMaxBZ;
+    int y0 = kMinY, y1 = kMaxY;
+
+    int wide() const
+    {
+        return x1 - x0;
+    }
+    int deep() const
+    {
+        return z1 - z0;
+    }
+    int tall() const
+    {
+        return y1 - y0 + 1;
+    }
+    size_t columns() const
+    {
+        return static_cast<size_t>(wide()) * static_cast<size_t>(deep());
+    }
+    bool insideColumn(int bx, int bz) const
+    {
+        return bx >= x0 && bx < x1 && bz >= z0 && bz < z1;
+    }
+    bool inside(int bx, int j, int bz) const
+    {
+        return insideColumn(bx, bz) && j >= y0 && j <= y1;
+    }
+    size_t index(int bx, int j, int bz) const
+    {
+        return (static_cast<size_t>(bx - x0) * static_cast<size_t>(tall()) +
+                static_cast<size_t>(j - y0)) *
+                   static_cast<size_t>(deep()) +
+               static_cast<size_t>(bz - z0);
+    }
+    size_t column(int bx, int bz) const
+    {
+        return static_cast<size_t>(bx - x0) * static_cast<size_t>(deep()) +
+               static_cast<size_t>(bz - z0);
+    }
+};
+
+struct Grid : Extent
 {
     std::vector<unsigned char> block;
     std::vector<unsigned char> plant;
@@ -265,36 +311,18 @@ struct Grid
                                        // lava: its height (setLavaHeight())
     std::vector<unsigned char> biome;  // per column
 
-    Grid()
-        : block(static_cast<size_t>(kSizeX) * kSizeY * kSizeZ, AIR), plant(block.size(), NO_PLANT),
-          sky(block.size(), 0), warm(block.size(), 0), cool(block.size(), 0),
-          carved(block.size(), 0), level(block.size(), 0),
-          biome(static_cast<size_t>(kSizeX) * kSizeZ, MEADOW)
+    explicit Grid(const Extent &extent = Extent())
+        : Extent(extent), block(columns() * static_cast<size_t>(tall()), AIR),
+          plant(block.size(), NO_PLANT), sky(block.size(), 0), warm(block.size(), 0),
+          cool(block.size(), 0), carved(block.size(), 0), level(block.size(), 0),
+          biome(columns(), MEADOW)
     {
     }
 
-    static bool insideColumn(int bx, int bz)
-    {
-        return bx >= kMinBX && bx < kMaxBX && bz >= kMinBZ && bz < kMaxBZ;
-    }
-    static bool inside(int bx, int j, int bz)
-    {
-        return insideColumn(bx, bz) && j >= kMinY && j <= kMaxY;
-    }
-    static size_t index(int bx, int j, int bz)
-    {
-        return (static_cast<size_t>(bx - kMinBX) * kSizeY + static_cast<size_t>(j - kMinY)) *
-                   kSizeZ +
-               static_cast<size_t>(bz - kMinBZ);
-    }
-    static size_t column(int bx, int bz)
-    {
-        return static_cast<size_t>(bx - kMinBX) * kSizeZ + static_cast<size_t>(bz - kMinBZ);
-    }
     int get(int bx, int j, int bz) const
     {
         if (!inside(bx, j, bz))
-            return (j < kMinY && insideColumn(bx, bz)) ? STONE : AIR;
+            return (j < y0 && insideColumn(bx, bz)) ? STONE : AIR;
         return block[index(bx, j, bz)];
     }
     void put(int bx, int j, int bz, int b)
@@ -317,7 +345,7 @@ struct Grid
     }
     int skyAt(int bx, int j, int bz) const
     {
-        return inside(bx, j, bz) ? sky[index(bx, j, bz)] : (j < kMinY ? 0 : 15);
+        return inside(bx, j, bz) ? sky[index(bx, j, bz)] : (j < y0 ? 0 : 15);
     }
     int warmAt(int bx, int j, int bz) const
     {
@@ -327,21 +355,21 @@ struct Grid
     {
         return inside(bx, j, bz) ? cool[index(bx, j, bz)] : 0;
     }
-    // Highest layer of the ground in a column (not counting trees), or kMinY - 1.
+    // Highest layer of the ground in a column (not counting trees), or y0 - 1.
     int top(int bx, int bz) const
     {
-        for (int j = kMaxY; j >= kMinY; --j)
+        for (int j = y1; j >= y0; --j)
         {
             const int b = get(bx, j, bz);
             if (b != AIR && !isGrowth(b))
                 return j;
         }
-        return kMinY - 1;
+        return y0 - 1;
     }
     // Clears a column above layer j.
     void clearAbove(int bx, int j, int bz)
     {
-        for (int k = j + 1; k <= kMaxY; ++k)
+        for (int k = j + 1; k <= y1; ++k)
             put(bx, k, bz, AIR);
     }
 };
@@ -349,13 +377,13 @@ struct Grid
 // For every column: the lowest and highest the ride passes within reach of
 // it. Nothing may be built or planted in that band; trees keep away from a
 // wider one.
-struct Clearance
+struct Clearance : Extent
 {
     std::vector<float> low, high;         // the train itself
     std::vector<float> nearLow, nearHigh; // room for a tree's crown
 
-    Clearance()
-        : low(static_cast<size_t>(kSizeX) * kSizeZ, 1.0e9f), high(low.size(), -1.0e9f),
+    explicit Clearance(const Extent &extent = Extent())
+        : Extent(extent), low(columns(), 1.0e9f), high(low.size(), -1.0e9f),
           nearLow(low.size(), 1.0e9f), nearHigh(low.size(), -1.0e9f)
     {
     }
@@ -365,20 +393,22 @@ struct Clearance
         for (size_t i = 0; i + 2 < ride.size(); i += 3)
         {
             const float x = ride[i], y = ride[i + 1], z = ride[i + 2];
-            if (x < kGridLo[0] - wide || x > kGridHi[0] + wide || z < kGridLo[1] - wide ||
-                z > kGridHi[1] + wide)
+            if (x < static_cast<float>(x0) * kBlock - wide ||
+                x > static_cast<float>(x1) * kBlock + wide ||
+                z < static_cast<float>(z0) * kBlock - wide ||
+                z > static_cast<float>(z1) * kBlock + wide)
                 continue;
             for (int bx = blockOf(x - wide); bx <= blockOf(x + wide); ++bx)
                 for (int bz = blockOf(z - wide); bz <= blockOf(z + wide); ++bz)
                 {
-                    if (!Grid::insideColumn(bx, bz))
+                    if (!insideColumn(bx, bz))
                         continue;
-                    const size_t c = Grid::column(bx, bz);
+                    const size_t c = column(bx, bz);
                     // distance to the column's square
-                    const float x0 = static_cast<float>(bx) * kBlock;
-                    const float z0 = static_cast<float>(bz) * kBlock;
-                    const float nx = fmaxf(x0, fminf(x, x0 + kBlock));
-                    const float nz = fmaxf(z0, fminf(z, z0 + kBlock));
+                    const float left = static_cast<float>(bx) * kBlock;
+                    const float back = static_cast<float>(bz) * kBlock;
+                    const float nx = fmaxf(left, fminf(x, left + kBlock));
+                    const float nz = fmaxf(back, fminf(z, back + kBlock));
                     const float d2 = (x - nx) * (x - nx) + (z - nz) * (z - nz);
                     if (d2 < kTrainReach * kTrainReach)
                     {
@@ -396,18 +426,18 @@ struct Clearance
     // Would a block in this cell be in the train's way?
     bool blocks(int bx, int j, int bz) const
     {
-        if (!Grid::insideColumn(bx, bz))
+        if (!insideColumn(bx, bz))
             return false;
-        const size_t c = Grid::column(bx, bz);
+        const size_t c = column(bx, bz);
         const float bottom = static_cast<float>(j) * kBlock;
         return bottom + kBlock > low[c] && bottom < high[c];
     }
     // May something as tall as a tree stand on layer j of this column?
     bool roomForTree(int bx, int j, int bz) const
     {
-        if (!Grid::insideColumn(bx, bz))
+        if (!insideColumn(bx, bz))
             return false;
-        const size_t c = Grid::column(bx, bz);
+        const size_t c = column(bx, bz);
         if (nearHigh[c] < -1.0e8f)
             return true;
         const float ground = static_cast<float>(j + 1) * kBlock;

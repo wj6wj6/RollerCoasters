@@ -40,8 +40,10 @@
 *************************************************************************/
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "BlockMesh.h"
@@ -55,6 +57,11 @@ class Pack;
 }
 
 class Frustum;
+
+namespace Land
+{
+struct Grid; // LandGrid.h
+}
 
 class LandWorld
 {
@@ -92,6 +99,7 @@ class LandWorld
     // once every chunk has been handed over. No OpenGL; use one LandWorld
     // either for this or for drawing, not both.
     using PackedChunk = BlockMesh::PackedChunk;
+
     bool takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks);
 
     // How far the island is from ready, 0..1, for a loading screen (which
@@ -139,7 +147,22 @@ class LandWorld
     // stand on it) or when there are none. Like takePacked(), for a
     // LandWorld that is not drawn with OpenGL (drawSupports() would plan
     // and build its own again after it).
-    bool supportsPacked(const std::vector<float> &path, PackedChunk &out);
+    // (`others`: more track below or above, which gets none here but whose
+    // room their posts keep out of)
+    bool supportsPacked(const std::vector<float> &path, PackedChunk &out,
+                        const std::vector<float> &others = {});
+    // Other ground for them than this scenery's, which is not needed then
+    // (the map of Light the Archipelago): the top of what a post stands on
+    // at (x, z) under `from`, and the biome there (Land::Biome, -1 at sea).
+    struct Footing
+    {
+        std::function<float(float x, float z, float from)> top;
+        std::function<int(float x, float z)> biome;
+    };
+    void standOn(Footing footing)
+    {
+        m_footing = std::move(footing);
+    }
 
     // Step 10b of the move to Vulkan: what moves on the scenery island (the
     // windmill's sails, the animals, the hot-air balloons, the cherry
@@ -222,6 +245,8 @@ class LandWorld
         bool post[2];    // a post would pass through other track: left out
     };
     float postGround(float x, float z, float from) const;
+    int biomeAt(float x, float z) const;
+    Footing m_footing;
     void planSupports(const std::vector<float> &path);
     struct TrestleRuns;    // which trestles stand together, and where the lanterns hang
     struct DressedTrestle; // one trestle and its parts
@@ -230,7 +255,8 @@ class LandWorld
     BlockMesh::Batches supportBatches(BlockMesh::Batches *plants = nullptr) const;
     std::vector<Trestle> m_trestles;
     std::vector<float> m_supportPath;
-    struct Supports; // their mesh
+    std::vector<float> m_supportOthers; // more track to keep out of the way of
+    struct Supports;                    // their mesh
     std::unique_ptr<Supports> m_supports;
 
     struct Scene;

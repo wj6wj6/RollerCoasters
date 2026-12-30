@@ -56,11 +56,12 @@ VulkanScene *VulkanGame::enterWorld(bool flat, std::shared_ptr<const TexturePack
                                     int shadowFineSize, int shadowFarSize)
 {
     finishLoading();
-    if (m_scene && m_flat == flat)
+    if (m_scene && m_flat == flat && !m_archipelago)
         return m_scene.get();
     // the other island: the one left is let go of first, as TrainView's
     leaveWorld();
     m_flat = flat;
+    m_archipelago = false;
     m_worldError.clear();
     m_scene = std::make_unique<VulkanScene>();
     ++m_generation;
@@ -88,6 +89,7 @@ void VulkanGame::loadWorld(const VulkanScene::Order &order)
         leaveWorld(); // (the other island asked for while this one loads)
     std::unique_ptr<VulkanScene> left = std::move(m_scene);
     m_flat = order.setup.flat;
+    m_archipelago = order.setup.archipelago;
     m_worldError.clear();
     ++m_generation;
     m_scene = std::make_unique<VulkanScene>();

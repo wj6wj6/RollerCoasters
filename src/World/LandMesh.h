@@ -12,6 +12,7 @@
 
 #include "BlockMesh.h"
 #include "LandGrid.h"
+#include "LandTextures.h"
 
 namespace Land
 {
@@ -99,7 +100,8 @@ void addLavaFaces(const Grid &g, int bx, int j, int bz, Batches &batches);
 // the see-through batch with the water, so they are blended over what is
 // behind them (the dark of a room, the trees beyond); none between two
 // panes of glass.
-void addGlassFaces(const Grid &g, int bx, int j, int bz, Batches &batches);
+void addGlassFaces(const Grid &g, int bx, int j, int bz, Batches &batches,
+                   int texture = LandTextures::WINDOW);
 
 // A snow layer: a thin slab on the block below, its top and the parts of
 // its sides that stand above the snow (or the open air) next to it. Drawn

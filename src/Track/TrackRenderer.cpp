@@ -400,7 +400,7 @@ float TrackArcTable::parameterAtDistance(float distance) const
 bool TrackMesh::update(const CTrack &track, TrackSplineType splineType, bool adaptive)
 {
     bool same = m_built && splineType == m_splineType && adaptive == m_adaptive &&
-                track.points.size() == m_points.size();
+                track.open == m_open && track.points.size() == m_points.size();
     for (size_t i = 0; same && i < m_points.size(); ++i)
     {
         const Pnt3f &a = track.points[i].pos, &b = m_points[i];
@@ -412,6 +412,7 @@ bool TrackMesh::update(const CTrack &track, TrackSplineType splineType, bool ada
     m_built = true;
     m_splineType = splineType;
     m_adaptive = adaptive;
+    m_open = track.open;
     m_points.clear();
     for (const ControlPoint &p : track.points)
         m_points.push_back(p.pos);

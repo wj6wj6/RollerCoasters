@@ -732,6 +732,27 @@ Image makeWool(int r, int g, int b, unsigned int seed)
 // little more than half opaque (it is blended over what is behind it, and
 // the shader cuts out anything less than half), with a few glints; it
 // does not shine by itself.
+// The panes of the tunnel under the sea: a thin iron bar along two edges (the
+// next pane has the others) and a glint, the rest a hole. (Glass that is
+// blended would hide the water behind it, which is drawn later by how deep
+// everything lies.)
+Image makeSeaGlass()
+{
+    Image p = PixelArt::blank(S);
+    for (int y = 0; y < S; ++y)
+        for (int x = 0; x < S; ++x)
+        {
+            const int s = shadeOf(x, y, 563u, 5);
+            if (x < 1 || y < 1)
+                set(p, x, y, 92 + s, 104 + s, 108 + s);
+            else if (x + y == 13 && x > 4 && x < 9)
+                set(p, x, y, 176, 206, 214);
+            else
+                set(p, x, y, 92, 104, 108, 0);
+        }
+    return p;
+}
+
 Image makeWindow()
 {
     Image p = PixelArt::blank(S);
@@ -1415,6 +1436,8 @@ Image make(int texture)
         return makeRoof();
     case WINDOW:
         return makeWindow();
+    case SEA_GLASS:
+        return makeSeaGlass();
     case DOOR:
         return makeDoor(false);
     case DOOR_TOP:

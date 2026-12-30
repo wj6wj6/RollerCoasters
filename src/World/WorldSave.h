@@ -20,6 +20,7 @@
 *************************************************************************/
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -92,7 +93,9 @@ class Writer
         std::error_code error;
         std::filesystem::create_directories(kFolder, error);
         const std::string target = path(name);
-        const std::string temporary = target + ".tmp";
+        // (a name of its own: another copy of the program may be saving too)
+        const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::string temporary = target + "." + std::to_string(now) + ".tmp";
         FILE *file = nullptr;
 #ifdef _MSC_VER
         if (fopen_s(&file, temporary.c_str(), "wb") != 0)

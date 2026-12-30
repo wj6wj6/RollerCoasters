@@ -120,7 +120,7 @@ bool LandWorld::solidAt(bool flat, float x, float y, float z) const
     // island's grid out at sea is open water, whose sea bed is the sea's
     // (OceanWorld::solidAt()).
     const int bx = blockOf(x), j = blockOf(y), bz = blockOf(z);
-    if (!Grid::inside(bx, j, bz))
+    if (!s->grid.inside(bx, j, bz))
         return false;
     const int b = s->grid.get(bx, j, bz);
     return b != AIR && b != WATER;
@@ -188,9 +188,9 @@ int LandWorld::rideObstructions(const std::vector<float> &path)
             for (int bz = blockOf(z - 4.0f); bz <= blockOf(z + 4.0f) && !hit; ++bz)
                 for (int j = blockOf(y - 0.3f); j <= blockOf(y + 5.0f) && !hit; ++j)
                 {
-                    if (!Grid::inside(bx, j, bz))
+                    if (!g.inside(bx, j, bz))
                         continue;
-                    const size_t cell = Grid::index(bx, j, bz);
+                    const size_t cell = g.index(bx, j, bz);
                     const bool plant = g.block[cell] == AIR && g.plant[cell] != NO_PLANT;
                     if (g.block[cell] == AIR && !plant)
                         continue;
@@ -223,20 +223,19 @@ int LandWorld::waterNearRide(const std::vector<float> &path)
 
 namespace
 {
+const char *saveName(bool flat)
+{
+    return flat ? "flat" : "island";
+}
+
 // What a save of this island must have been made by (WorldSave.h): the
 // files that shape it, built when they were.
 std::string saveKey(bool flat)
 {
-    return std::string(flat ? "flat " : "island ") + __DATE__ " " __TIME__ + " | " +
-           Land::buildStamps() + " | " + OceanWorld::buildStamp() + " | " +
-           WorldShape::buildStamp() + " | " + WaterFlow::buildStamp() + " | " +
-           PixelArt::buildStamp() + " | " + std::to_string(kSizeX) + "x" + std::to_string(kSizeY) +
-           "x" + std::to_string(kSizeZ);
-}
-
-const char *saveName(bool flat)
-{
-    return flat ? "flat" : "island";
+    return std::string(saveName(flat)) + " " + __DATE__ " " __TIME__ + " | " + Land::buildStamps() +
+           " | " + OceanWorld::buildStamp() + " | " + WorldShape::buildStamp() + " | " +
+           WaterFlow::buildStamp() + " | " + PixelArt::buildStamp() + " | " +
+           std::to_string(kSizeX) + "x" + std::to_string(kSizeY) + "x" + std::to_string(kSizeZ);
 }
 
 std::vector<std::vector<unsigned char> *> gridLayers(Grid &g)
@@ -301,6 +300,67 @@ void saveGrid(Grid &g, const Extras &e, bool flat)
 }
 } // namespace
 
+// The faces of the blocks and plants of one chunk.
+bool LandWorld::Scene::meshChunk(int column, int row, MeshedChunk &chunk) const
+{
+    const int cx = kMinBX + column * kChunk, cz = kMinBZ + row * kChunk;
+    chunk.solids.resize(LandTextures::TEXTURE_COUNT);
+    chunk.plants.resize(LandTextures::TEXTURE_COUNT);
+    chunk.water.resize(LandTextures::TEXTURE_COUNT);
+    chunk.glass.resize(LandTextures::TEXTURE_COUNT);
+    int low = kMaxY + 1, high = kMinY - 1;
+    for (int bx = cx; bx < cx + kChunk && bx < kMaxBX; ++bx)
+        for (int bz = cz; bz < cz + kChunk && bz < kMaxBZ; ++bz)
+            for (int j = kMinY; j <= kMaxY; ++j)
+            {
+                const size_t cell = grid.index(bx, j, bz);
+                const int b = grid.block[cell];
+                if (b == AIR && grid.plant[cell] == NO_PLANT)
+                    continue;
+                if (b == AIR && !garden.empty() && garden.count(cell))
+                    continue; // drawn with the moving things, even outside Auto Ride
+                low = j < low ? j : low;
+                // (a lava surface may rise into the cell above)
+                const int reach = b == LAVA ? j + 1 : j;
+                high = reach > high ? reach : high;
+                if (b == WATER)
+                {
+                    addWaterFaces(grid, bx, j, bz, chunk.water);
+                    if (grid.plant[cell] == LILY_PAD)
+                        addLilyPad(grid, bx, j, bz, chunk.plants);
+                }
+                else if (b == WINDOW)
+                    addGlassFaces(grid, bx, j, bz, chunk.glass);
+                else if (b == LAVA)
+                    addLavaFaces(grid, bx, j, bz, chunk.solids);
+                else if (b == DOOR)
+                    addDoor(grid, bx, j, bz, chunk.solids);
+                else if (b != AIR)
+                    addBlockFaces(grid, bx, j, bz, chunk.solids);
+                else if (grid.plant[cell] == SNOW_LAYER)
+                    addSnowLayer(grid, bx, j, bz, chunk.solids);
+                else if (grid.plant[cell] == FENCE)
+                    addFence(grid, bx, j, bz, chunk.solids);
+                else if (grid.plant[cell] == LAMP)
+                    addLantern(grid, bx, j, bz, chunk.solids);
+                else if (grid.plant[cell] >= STAIRS && grid.plant[cell] <= POT)
+                    addShape(grid, bx, j, bz, chunk.solids);
+                else
+                    addPlant(grid, bx, j, bz, chunk.plants);
+            }
+    if (high < low)
+        return false;
+    chunk.lo[0] = static_cast<float>(cx) * kBlock;
+    chunk.lo[1] = static_cast<float>(low) * kBlock;
+    chunk.lo[2] = static_cast<float>(cz) * kBlock;
+    chunk.hi[0] = static_cast<float>(cx + kChunk) * kBlock;
+    chunk.hi[1] = static_cast<float>(high + 1) * kBlock + 1.0f; // plants sway a little
+    chunk.hi[2] = static_cast<float>(cz + kChunk) * kBlock;
+    chunk.hasWater =
+        BlockMesh::bounds(chunk.water, BlockMesh::kWaterMotion, chunk.waterLo, chunk.waterHi);
+    return true;
+}
+
 // Runs on the worker thread: reads the grid from its save, or makes it and
 // saves it, unless it is already there; then meshes it chunk by chunk and
 // hands each chunk over.
@@ -346,67 +406,16 @@ void LandWorld::buildScene(Scene &s, bool flat)
         s.gridReady = true;
     }
 
-    for (int cx = kMinBX; cx < kMaxBX; cx += kChunk)
-        for (int cz = kMinBZ; cz < kMaxBZ; cz += kChunk)
+    for (int cx = 0; cx < kChunksX; ++cx)
+        for (int cz = 0; cz < kChunksZ; ++cz)
         {
             if (s.cancel)
                 return;
             MeshedChunk chunk;
-            chunk.solids.resize(LandTextures::TEXTURE_COUNT);
-            chunk.plants.resize(LandTextures::TEXTURE_COUNT);
-            chunk.water.resize(LandTextures::TEXTURE_COUNT);
-            chunk.glass.resize(LandTextures::TEXTURE_COUNT);
-            int low = kMaxY + 1, high = kMinY - 1;
-            for (int bx = cx; bx < cx + kChunk && bx < kMaxBX; ++bx)
-                for (int bz = cz; bz < cz + kChunk && bz < kMaxBZ; ++bz)
-                    for (int j = kMinY; j <= kMaxY; ++j)
-                    {
-                        const size_t cell = Grid::index(bx, j, bz);
-                        const int b = s.grid.block[cell];
-                        if (b == AIR && s.grid.plant[cell] == NO_PLANT)
-                            continue;
-                        if (b == AIR && !s.garden.empty() && s.garden.count(cell))
-                            continue; // drawn with the moving things, even outside Auto Ride
-                        low = j < low ? j : low;
-                        // (a lava surface may rise into the cell above)
-                        const int reach = b == LAVA ? j + 1 : j;
-                        high = reach > high ? reach : high;
-                        if (b == WATER)
-                        {
-                            addWaterFaces(s.grid, bx, j, bz, chunk.water);
-                            if (s.grid.plant[cell] == LILY_PAD)
-                                addLilyPad(s.grid, bx, j, bz, chunk.plants);
-                        }
-                        else if (b == WINDOW)
-                            addGlassFaces(s.grid, bx, j, bz, chunk.glass);
-                        else if (b == LAVA)
-                            addLavaFaces(s.grid, bx, j, bz, chunk.solids);
-                        else if (b == DOOR)
-                            addDoor(s.grid, bx, j, bz, chunk.solids);
-                        else if (b != AIR)
-                            addBlockFaces(s.grid, bx, j, bz, chunk.solids);
-                        else if (s.grid.plant[cell] == SNOW_LAYER)
-                            addSnowLayer(s.grid, bx, j, bz, chunk.solids);
-                        else if (s.grid.plant[cell] == FENCE)
-                            addFence(s.grid, bx, j, bz, chunk.solids);
-                        else if (s.grid.plant[cell] == LAMP)
-                            addLantern(s.grid, bx, j, bz, chunk.solids);
-                        else if (s.grid.plant[cell] >= STAIRS && s.grid.plant[cell] <= POT)
-                            addShape(s.grid, bx, j, bz, chunk.solids);
-                        else
-                            addPlant(s.grid, bx, j, bz, chunk.plants);
-                    }
+            const bool any = s.meshChunk(cx, cz, chunk);
             ++s.chunksMeshed;
-            if (high < low)
+            if (!any)
                 continue; // nothing in it
-            chunk.lo[0] = static_cast<float>(cx) * kBlock;
-            chunk.lo[1] = static_cast<float>(low) * kBlock;
-            chunk.lo[2] = static_cast<float>(cz) * kBlock;
-            chunk.hi[0] = static_cast<float>(cx + kChunk) * kBlock;
-            chunk.hi[1] = static_cast<float>(high + 1) * kBlock + 1.0f; // plants sway a little
-            chunk.hi[2] = static_cast<float>(cz + kChunk) * kBlock;
-            chunk.hasWater = BlockMesh::bounds(chunk.water, BlockMesh::kWaterMotion, chunk.waterLo,
-                                               chunk.waterHi);
             std::lock_guard<std::mutex> hold(s.lock);
             s.meshed.push_back(std::move(chunk));
         }
@@ -423,16 +432,34 @@ void LandWorld::begin(bool flat)
         slot->worker = std::thread(&LandWorld::buildScene, std::ref(*slot), flat);
 }
 
+namespace
+{
+// A meshed chunk as packed vertices, each range with its LandTextures number.
+LandWorld::PackedChunk packed(const MeshedChunk &meshed)
+{
+    std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
+    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
+        numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
+    LandWorld::PackedChunk chunk;
+    for (int k = 0; k < 3; ++k)
+    {
+        chunk.lo[k] = meshed.lo[k];
+        chunk.hi[k] = meshed.hi[k];
+    }
+    chunk.solid = BlockMesh::pack(meshed.solids, numbers, landMaterials());
+    chunk.plant = BlockMesh::pack(meshed.plants, numbers, landMaterials());
+    chunk.water = BlockMesh::pack(meshed.water, numbers, landMaterials());
+    chunk.glass = BlockMesh::pack(meshed.glass, numbers, landMaterials());
+    return chunk;
+}
+} // namespace
+
 bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &chunks)
 {
     begin(flat);
     Scene &s = *(flat ? m_flat : m_scenery);
     if (s.built)
         return true;
-    // the textures by number: each range keeps its batch's LandTextures index
-    std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);
-    for (int t = 0; t < LandTextures::TEXTURE_COUNT; ++t)
-        numbers[static_cast<size_t>(t)] = static_cast<unsigned int>(t);
     const auto until = std::chrono::steady_clock::now() +
                        std::chrono::microseconds(static_cast<long long>(seconds * 1e6f));
     for (;;)
@@ -446,18 +473,7 @@ bool LandWorld::takePacked(bool flat, float seconds, std::vector<PackedChunk> &c
         }
         for (size_t i = 0; i < ready.size(); ++i)
         {
-            const MeshedChunk &meshed = ready[i];
-            PackedChunk chunk;
-            for (int k = 0; k < 3; ++k)
-            {
-                chunk.lo[k] = meshed.lo[k];
-                chunk.hi[k] = meshed.hi[k];
-            }
-            chunk.solid = BlockMesh::pack(meshed.solids, numbers, landMaterials());
-            chunk.plant = BlockMesh::pack(meshed.plants, numbers, landMaterials());
-            chunk.water = BlockMesh::pack(meshed.water, numbers, landMaterials());
-            chunk.glass = BlockMesh::pack(meshed.glass, numbers, landMaterials());
-            chunks.push_back(std::move(chunk));
+            chunks.push_back(packed(ready[i]));
             ++s.packed;
             if (std::chrono::steady_clock::now() > until && i + 1 < ready.size())
             {

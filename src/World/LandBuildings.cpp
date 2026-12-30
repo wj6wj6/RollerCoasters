@@ -67,7 +67,7 @@ void buildTower(Grid &g, int x0, int z0, int size, int floor, int height)
         // an odd tower has a middle: a block at the point, a lantern on it
         const int peak = top + (size + 1) / 2, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
         g.put(mx, peak, mz, ROOF);
-        g.plant[Grid::index(mx, peak, mz)] = NO_PLANT;
+        g.plant[g.index(mx, peak, mz)] = NO_PLANT;
         putLamp(g, mx, peak + 1, mz);
     }
     else
@@ -91,7 +91,7 @@ bool buildCastle(Grid &g, const Clearance &clear, int at[2])
             // not in the gorge or on the fall's cliff
             if (x1 >= cx - 18 && x0 <= cx + 18 && z1 >= kFallLipZ - 8)
                 continue;
-            int high = kMinY - 1, low = kMaxY + 1;
+            int high = g.y0 - 1, low = g.y1 + 1;
             bool land = true;
             for (int bx = x0; bx <= x1 && land; ++bx)
                 for (int bz = z0; bz <= z1; ++bz)
@@ -109,7 +109,7 @@ bool buildCastle(Grid &g, const Clearance &clear, int at[2])
                     low = top < low ? top : low;
                 }
             const int floor = high + 1;
-            if (!land || high - low > 9 || floor <= 2 || floor > kMaxY - 28)
+            if (!land || high - low > 9 || floor <= 2 || floor > g.y1 - 28)
                 continue;
             const int away = abs(x0 + width / 2 - cx) + abs(z0 + depth / 2 - kFallLipZ);
             const int score = (high - low) * 6 + abs(floor - lip) + away;
@@ -169,7 +169,7 @@ bool buildCastle(Grid &g, const Clearance &clear, int at[2])
     for (int d = 2; d <= 14; ++d)
     {
         const int bz = gz + out * d;
-        const int top = Grid::insideColumn(gx, bz) ? g.top(gx, bz) : kMinY - 1;
+        const int top = g.insideColumn(gx, bz) ? g.top(gx, bz) : g.y0 - 1;
         if (top < floor - 5 || top > floor)
             break;
         for (int w = -1; w <= 1; ++w)
@@ -267,19 +267,19 @@ bool buildLighthouse(Grid &g, const Clearance &clear, const int away[2])
         while (r < edge + 40.0f && WorldShape::inland(dx * r, dz * r) > 7.0f)
             r += kBlock;
         const int bx = blockOf(dx * r), bz = blockOf(dz * r);
-        if (!Grid::insideColumn(bx, bz) || r - edge <= bestReach ||
+        if (!g.insideColumn(bx, bz) || r - edge <= bestReach ||
             (bx - away[0]) * (bx - away[0]) + (bz - away[1]) * (bz - away[1]) < 60 * 60)
             continue;
         const int top = g.top(bx, bz);
         const int b = g.get(bx, top, bz);
         if (top < 0 || top > 6 || (b != GRASS && b != SAND && b != STONE && b != GRAVEL) ||
-            g.biome[Grid::column(bx, bz)] != MEADOW)
+            g.biome[g.column(bx, bz)] != MEADOW)
             continue;
         // on a green headland, well away from the lava rivers
         bool lava = false;
         for (int lx = bx - 12; lx <= bx + 12 && !lava; ++lx)
             for (int lz = bz - 12; lz <= bz + 12; ++lz)
-                if (Grid::insideColumn(lx, lz) && g.get(lx, g.top(lx, lz), lz) == LAVA)
+                if (g.insideColumn(lx, lz) && g.get(lx, g.top(lx, lz), lz) == LAVA)
                 {
                     lava = true;
                     break;
@@ -356,7 +356,7 @@ bool buildLighthouse(Grid &g, const Clearance &clear, const int away[2])
         int bx = hx + 2, bz = hz + 4;
         for (int step = 0; step < 40; ++step)
         {
-            if (Grid::insideColumn(bx, bz))
+            if (g.insideColumn(bx, bz))
                 putPath(g, clear, bx, g.top(bx, bz), bz, false);
             if (bx == x && bz == z + 4)
                 break;
@@ -403,20 +403,10 @@ void buildBridge(Grid &g, const Clearance &clear)
     for (int bx = x0; bx <= x1; ++bx)
         if (bx == x0 + 1 || bx == x1 - 1)
             for (int bz = z0 - 1; bz <= z1 + 1; bz += z1 + 2 - z0)
-                if (Grid::inside(bx, deck + 1, bz) &&
-                    g.plant[Grid::index(bx, deck + 1, bz)] == FENCE)
+                if (g.inside(bx, deck + 1, bz) && g.plant[g.index(bx, deck + 1, bz)] == FENCE)
                     putLamp(g, bx, deck + 2, bz);
 }
 
-namespace
-{
-// A log cabin: spruce log walls on a cobble footing course, a door in the
-// middle of the front (the z1 side, or z0 if frontZ0) under a step, a
-// lantern under the eaves at each front corner (not in the doorway), a
-// window on a trapdoor sill either side of the door and
-// two at the back, a gable roof of dark oak steps with spruce plank gables,
-// overhanging by a block, and a cobble chimney. Spruce, dark oak and
-// cobble. w should be even, so the door has a middle.
 void buildCabin(Grid &g, int x0, int z0, int w, int d, int floor, bool frontZ0)
 {
     const int x1 = x0 + w, z1 = z0 + d, wallTop = floor + 2;
@@ -443,10 +433,12 @@ void buildCabin(Grid &g, int x0, int z0, int w, int d, int floor, bool frontZ0)
     for (int j = wallTop + 1; j <= wallTop + 5; ++j) // the chimney
     {
         g.put(x0 + 1, j, z0 + 1, COBBLE);
-        g.plant[Grid::index(x0 + 1, j, z0 + 1)] = NO_PLANT;
+        g.plant[g.index(x0 + 1, j, z0 + 1)] = NO_PLANT;
     }
 }
 
+namespace
+{
 // A camp in the spruce forest at the foot of the snow mountain, where the
 // train passes in sight of it: log cabins round a campfire, lanterns on
 // posts and by the doors, warm against the blue of dusk.
@@ -459,8 +451,8 @@ bool buildTaigaCamp(Grid &g, const Clearance &clear)
 {
     const int radius = 10;
     int bestX = 0, bestZ = 0, bestFloor = 0, bestScore = 1 << 30;
-    for (int bx = kMinBX + radius + 2; bx < kMaxBX - radius - 2; bx += 2)
-        for (int bz = kMinBZ + radius + 2; bz < kMaxBZ - radius - 2; bz += 2)
+    for (int bx = g.x0 + radius + 2; bx < g.x1 - radius - 2; bx += 2)
+        for (int bz = g.z0 + radius + 2; bz < g.z1 - radius - 2; bz += 2)
         {
             // at the snow mountain's foot, in the first layout's units
             const float mx = centerOf(bx) / kScale - kAlpineX;
@@ -562,7 +554,7 @@ void buildFarms(Grid &g, const Clearance &clear)
                 else
                 {
                     g.put(x, level, z, FARMLAND);
-                    g.plant[Grid::index(x, level + 1, z)] = WHEAT;
+                    g.plant[g.index(x, level + 1, z)] = WHEAT;
                 }
             }
         g.put(x1 + 2, level + 1, z0, HAY);
@@ -578,10 +570,10 @@ void buildJungleTemple(Grid &g, const Clearance &clear, Extras &extras)
     const int tiers = 4;  // each 3 high, 2 narrower than the one below
     const int stair = 10; // how far south of the middle the stair starts
     int bestX = 0, bestZ = 0, bestFloor = 0, bestScore = 1 << 30;
-    for (int bx = kMinBX + 12; bx < kMaxBX - 12; bx += 2)
-        for (int bz = kMinBZ + 12; bz < kMaxBZ - 12; bz += 2)
+    for (int bx = g.x0 + 12; bx < g.x1 - 12; bx += 2)
+        for (int bz = g.z0 + 12; bz < g.z1 - 12; bz += 2)
         {
-            if (g.biome[Grid::column(bx, bz)] != BAMBOO_JUNGLE)
+            if (g.biome[g.column(bx, bz)] != BAMBOO_JUNGLE)
                 continue;
             int low, high;
             if (!openGround(g, bx, bz, base + 1, BAMBOO_JUNGLE, low, high) || high - low > 5)
@@ -685,8 +677,8 @@ void buildJungleTemple(Grid &g, const Clearance &clear, Extras &extras)
                 for (int k = 0; k < length; ++k)
                 {
                     const int j = edgeY - k;
-                    const size_t cell = Grid::index(x + dx, j, z + dz);
-                    if (!Grid::inside(x + dx, j, z + dz) || g.block[cell] != AIR ||
+                    const size_t cell = g.index(x + dx, j, z + dz);
+                    if (!g.inside(x + dx, j, z + dz) || g.block[cell] != AIR ||
                         clear.blocks(x + dx, j, z + dz))
                         break;
                     g.plant[cell] = VINES;

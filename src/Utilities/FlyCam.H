@@ -61,6 +61,9 @@ class FlyCam
     // pitch looks up. Angles are in degrees.
     void setPose(float x, float y, float z, float yawDegrees, float pitchDegrees);
 
+    // Only elsewhere: the way it looks and the keys held stay.
+    void moveTo(float x, float y, float z);
+
     // Take the pose of an OpenGL column-major modelview matrix, such as the
     // world camera's current view. Roll is dropped so the horizon stays level.
     // If that view used another field of view (degrees), the camera slides along
@@ -133,6 +136,14 @@ class FlyCam
     {
         groundY = y;
     }
+    // How far from the middle it may go (|x| and |z|), how fast and how high.
+    void setReach(float distance, float speed = maxSpeed, float height = maxHeight)
+    {
+        reach = distance;
+        fastest = speed;
+        highest = height;
+        setSpeed(moveSpeed);
+    }
     float ground() const
     {
         return groundY;
@@ -179,8 +190,8 @@ class FlyCam
     static constexpr float turnDegreesPerSecond = 90.0f;
     static constexpr float turnSeconds = .35f;    // lookAt() duration
     static constexpr float minHeight = 1.0f;      // eye height above setGround()
-    static constexpr float maxHeight = 600.0f;    // highest the camera can go
-    static constexpr float maxDistance = 1000.0f; // |x| and |z| limit
+    static constexpr float maxHeight = 600.0f;    // highest the camera can go until setReach()
+    static constexpr float maxDistance = 1000.0f; // |x| and |z| limit until setReach()
 
   private:
     static void tick(void *data);
@@ -195,6 +206,9 @@ class FlyCam
     // level: forward stays parallel to the ground instead of following the pitch.
     void move(float forwardDistance, float rightDistance, float upDistance, bool level = false);
     void redraw() const;
+    float reach = maxDistance;
+    float fastest = maxSpeed;
+    float highest = maxHeight;
 
     bool held[KeyCount];
     int keys[CommandCount][2]; // setKeys()

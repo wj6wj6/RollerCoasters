@@ -33,19 +33,34 @@ using PixelArt::hash;
 // the post goes down to the sea bed.
 float LandWorld::postGround(float x, float z, float from) const
 {
+    if (m_footing.top)
+        return m_footing.top(x, z, from);
     const int bx = blockOf(x), bz = blockOf(z);
-    if (!Grid::insideColumn(bx, bz) || !onIsland(bx, bz) || !m_scenery || !m_scenery->gridReady)
+    if (WorldShape::inland(centerOf(bx), centerOf(bz)) <= 0.0f || !m_scenery ||
+        !m_scenery->gridReady || !m_scenery->grid.insideColumn(bx, bz))
         return OceanWorld::seaFloor(x, z);
     const Grid &g = m_scenery->grid;
     int j = blockOf(from);
-    j = j > kMaxY ? kMaxY : j;
-    for (; j >= kMinY; --j)
+    j = j > g.y1 ? g.y1 : j;
+    for (; j >= g.y0; --j)
     {
         const int b = g.get(bx, j, bz);
         if (b != AIR && b != WATER && !isGrowth(b))
             return static_cast<float>(j + 1) * kBlock;
     }
     return OceanWorld::seaFloor(x, z);
+}
+
+// The biome at (x, z), or -1 out at sea.
+int LandWorld::biomeAt(float x, float z) const
+{
+    if (m_footing.biome)
+        return m_footing.biome(x, z);
+    const int bx = blockOf(x), bz = blockOf(z);
+    const Grid &g = m_scenery->grid;
+    return g.insideColumn(bx, bz) && WorldShape::inland(centerOf(bx), centerOf(bz)) > 0.0f
+               ? g.biome[g.column(bx, bz)]
+               : -1;
 }
 
 // Works out the trestles for a track: one every 13 to 19 units along it,
@@ -77,6 +92,13 @@ void LandWorld::planSupports(const std::vector<float> &path)
             if (ty + 5.6f > y0 && ty - 0.6f < y1) // the train's room there
                 return true;
         }
+        for (size_t k = 0; k + 2 < m_supportOthers.size(); k += 3)
+        {
+            const float dx = m_supportOthers[k] - x, dz = m_supportOthers[k + 2] - z;
+            const float ty = m_supportOthers[k + 1];
+            if (dx * dx + dz * dz < 3.4f * 3.4f && ty + 5.6f > y0 && ty - 0.6f < y1)
+                return true;
+        }
         return false;
     };
     // not quite evenly: each gap 13 to 19 units, from where it starts
@@ -86,6 +108,8 @@ void LandWorld::planSupports(const std::vector<float> &path)
         const size_t next = (n + 1) % count;
         float ax = path[3 * next] - path[3 * n], az = path[3 * next + 2] - path[3 * n + 2];
         const float length = sqrtf(ax * ax + az * az);
+        if (length > 4.0f)
+            continue; // the end of an open line: the next point is its start
         travelled += length;
         if (travelled < gap || length < 1.0e-4f)
             continue;
@@ -604,13 +628,6 @@ float dice(int px, int pz, int seed)
     return static_cast<float>(hash(px, pz, static_cast<unsigned int>(seed)) % 1000u) / 1000.0f;
 }
 
-// The biome at (x, z), or -1 out at sea.
-int biomeAt(const Grid &g, float x, float z)
-{
-    const int bx = blockOf(x), bz = blockOf(z);
-    return Grid::insideColumn(bx, bz) && onIsland(bx, bz) ? g.biome[Grid::column(bx, bz)] : -1;
-}
-
 // Where the jungle and the swamp grow over everything.
 bool isOvergrown(int biome)
 {
@@ -768,9 +785,9 @@ LandWorld::DressedTrestle::DressedTrestle(const LandWorld &world, BlockMesh::Bat
                                           size_t which, float waterLevel)
     : land(world), batches(out), t(world.m_trestles[which]), n(which), water(waterLevel),
       px(static_cast<int>(floorf(t.x * 2.0f))), pz(static_cast<int>(floorf(t.z * 2.0f))),
-      biome(biomeAt(world.m_scenery->grid, t.x, t.z)), wood(timberIn(biome).wood),
-      planks(timberIn(biome).planks), overgrown(isOvergrown(biome)), snowy(biome == ALPINE),
-      both(t.post[0] && t.post[1]), post(0.25f + 0.07f * roll(1)),
+      biome(world.biomeAt(t.x, t.z)), wood(timberIn(biome).wood), planks(timberIn(biome).planks),
+      overgrown(isOvergrown(biome)), snowy(biome == ALPINE), both(t.post[0] && t.post[1]),
+      post(0.25f + 0.07f * roll(1)),
       f{t.x, t.z, cosf(t.yaw / 57.29578f), sinf(t.yaw / 57.29578f), 0.95f}
 {
     // Where each post goes into the ground or the sea bed (a little below
@@ -1096,7 +1113,7 @@ void LandWorld::addSleeperVines(BlockMesh::Batches &batches) const
                     z = m_supportPath[3 * n + 2];
         const int px = static_cast<int>(floorf(x * 2.0f)), pz = static_cast<int>(floorf(z * 2.0f));
         auto roll = [&](int k) { return dice(px, pz, 900 + k); };
-        const bool overgrown = isOvergrown(biomeAt(m_scenery->grid, x, z));
+        const bool overgrown = isOvergrown(biomeAt(x, z));
         if (!overgrown || roll(0) >= 0.12f) // only where the jungle and the swamp grow
             continue;
         const float dx = m_supportPath[3 * (n + 1)] - x, dz = m_supportPath[3 * (n + 1) + 2] - z;
@@ -1184,11 +1201,14 @@ BlockMesh::Batches LandWorld::supportBatches(BlockMesh::Batches *plants) const
     return batches;
 }
 
-bool LandWorld::supportsPacked(const std::vector<float> &path, PackedChunk &out)
+bool LandWorld::supportsPacked(const std::vector<float> &path, PackedChunk &out,
+                               const std::vector<float> &others)
 {
-    if (!m_scenery || !m_scenery->gridReady)
+    if (!m_footing.top && (!m_scenery || !m_scenery->gridReady))
         return false;
+    m_supportOthers = others;
     planSupports(path);
+    m_supportOthers.clear();
     if (m_supports)
         m_supports->built = false; // drawSupports() builds its own again
     std::vector<unsigned int> numbers(LandTextures::TEXTURE_COUNT);

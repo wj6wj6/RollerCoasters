@@ -10,13 +10,28 @@ layout(set = 0, binding = 0, std140) uniform SeaData
     float uVibrance;
     float uUnder;
     float uEntry;
+    int uEraOn;
+    vec4 uEra;
+    int uWakeOn;
+    float uWakeSky;
+    vec4 uWake[4];
+    vec4 uWakeRim[4];
+    vec4 uWakeArea;
+    mat4 uInvViewProj;
 };
 layout(set = 0, binding = 1) uniform sampler2D uScene;
 layout(set = 0, binding = 2) uniform sampler2D uBloom;
 layout(set = 0, binding = 3) uniform sampler2D uRays;
+layout(set = 0, binding = 4) uniform sampler2D uWakeMap;
+layout(set = 0, binding = 5) uniform sampler2D uDepth;
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 glFragColor;
 
+// ADR 0045: a map that sleeps in grey but for the circles woken on it (x, z,
+// radius, how soft the edge is), each with a rim of light (its colour, and
+// how strong), and for what has been woken before (uWakeMap, over a square:
+// its middle, 1 / its side, whether there is one); uWakeOn 0 in every other
+// world.
 
 // Narkowicz's fit of the ACES filmic curve. (AgX was tried in this PR: it
 // greyed the sea and the shallows into a milky haze, so ACES stays.)
@@ -25,7 +40,7 @@ vec3 aces(vec3 x)
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
-void main()
+void glMain()
 {
     vec2 uv = vUv;
     if (uEntry > 0.0 && uEntry < 1.0) {
@@ -52,6 +67,40 @@ void main()
     c = aces(c * uExposure);
     c = pow(c, vec3(1.0 / 2.2));
     c = clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uVibrance), 0.0, 1.0);
+    if (uEraOn != 0) {
+        // Preserve local colour. Cool, diffuse light gives way to warm
+        // highlights as towns return. Keep the underwater grade separate.
+        vec3 lit = c * mix(vec3(0.90, 0.96, 1.01), vec3(1.055, 1.015, 0.955), uEra.x);
+        lit = mix(lit, vec3(0.62, 0.70, 0.77), uEra.y);
+        lit += vec3(0.005, 0.065, 0.045) * uEra.z * (1.0 - c);
+        c = mix(lit, c, uUnder);
+    } else if (uWakeOn != 0) {
+        float depth = texture(uDepth, uv).r;
+        float awake = uWakeSky;
+        vec3 rim = vec3(0.0);
+        if (depth < 1.0) {
+            // (the land and the sea do not wake by the sky, but at the end)
+            awake = smoothstep(0.92, 1.0, awake);
+            vec4 at = uInvViewProj * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
+            at.xyz /= at.w;
+            vec2 on = (at.xz - uWakeArea.xy) * uWakeArea.z + 0.5;
+            if (uWakeArea.w > 0.0 && all(greaterThan(on, vec2(0.0))) && all(lessThan(on, vec2(1.0))))
+                awake = max(awake, texture(uWakeMap, on).r);
+            for (int i = 0; i < 4; ++i) {
+                float away = distance(at.xz, uWake[i].xy);
+                float edge = uWake[i].z - away;
+                awake = max(awake, smoothstep(0.0, uWake[i].w, edge));
+                float band = edge / 9.0 - 1.0;
+                rim += uWakeRim[i].rgb * (uWakeRim[i].a * exp(-band * band));
+            }
+        }
+        // Asleep: grey with a little of the night's blue, and dim; what
+        // shines by itself still does.
+        float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        vec3 asleep = mix(vec3(grey), c, 0.16) * vec3(0.74, 0.84, 1.02) + vec3(0.012, 0.018, 0.030);
+        awake = max(awake, smoothstep(0.80, 1.0, grey) * 0.8);
+        c = clamp(mix(asleep, c, awake) + rim, 0.0, 1.0);
+    }
     // A gentle grade, as the shader packs that look natural do: a green
     // that reads as neon (grass and leaves in the sun) is taken a little
     // towards olive and grey, and the turquoise of the shallows a little
@@ -89,5 +138,14 @@ void main()
     // Subtle 8-bit IGN dithering to eliminate banding in smooth sky gradients.
     float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     c = clamp(c + (dither - 0.5) / 255.0, 0.0, 1.0);
+    if (uEraOn != 0)
+        c *= 1.0 - uEra.w;
     glFragColor = vec4(c, 1.0);
+}
+
+// the scene's depth for what is drawn over the picture
+void main()
+{
+    glMain();
+    gl_FragDepth = texture(uDepth, vUv).r;
 }

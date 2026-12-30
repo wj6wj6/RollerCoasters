@@ -322,6 +322,12 @@ void SceneCameras::cameraMatrices(CameraMatrices &result)
     const float aspect =
         static_cast<float>(m_view.viewWidth()) / static_cast<float>(m_view.viewHeight());
 
+    if (m_held)
+    {
+        perspective(m_heldFov, aspect, 0.5f, kFarPlane, result.projection);
+        lookFrom(m_heldEye, m_heldEye + m_heldForward, Pnt3f(0.0f, 1.0f, 0.0f), -1.0f, result.view);
+        return;
+    }
     // Check whether we use the world camp
     if (settings().camera == CameraView::World)
         arcball.matrices(result);
@@ -333,6 +339,14 @@ void SceneCameras::cameraMatrices(CameraMatrices &result)
         topMatrices(aspect, result);
     else
         rideMatrices(aspect, result);
+}
+
+void SceneCameras::hold(const Pnt3f &eye, const Pnt3f &forward, float fovDegrees)
+{
+    m_held = true;
+    m_heldEye = eye;
+    m_heldForward = forward;
+    m_heldFov = fovDegrees;
 }
 
 //************************************************************************

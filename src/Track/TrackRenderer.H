@@ -170,6 +170,7 @@ class TrackMesh
     TrackArcTable m_arcTable;
     std::vector<TrackArcSample> m_railSamples;
     bool m_adaptive = true;
+    bool m_open = false;
     std::vector<TrackVertex> m_vertices;
     int m_sleeperVertices = 0;
     int m_plateVertices = 0;

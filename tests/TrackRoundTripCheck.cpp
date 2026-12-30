@@ -91,9 +91,10 @@ int main()
 
         CTrack restored;
         restored.trainU = 2.5f;
+        restored.open = true; // (as one with two ends was)
         const bool read = restored.readPoints(filename, error);
         pass &= report(written && read && error.empty() && samePoints(original, restored) &&
-                           restored.trainU == 0,
+                           restored.trainU == 0 && !restored.open,
                        "track positions, orientations and reset survive a real file round trip");
     }
 

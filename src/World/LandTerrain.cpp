@@ -50,25 +50,25 @@ int stoneOrOre(int bx, int j, int bz, bool rich)
 
 void buildTerrain(Grid &g)
 {
-    std::vector<int> tops(static_cast<size_t>(kSizeX) * kSizeZ, 0);
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
+    std::vector<int> tops(g.columns(), 0);
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
         {
             const Site site = siteAt(centerOf(bx), centerOf(bz));
             int top = static_cast<int>(floorf(site.height / kBlock + 0.5f)) - 1;
-            top = top < kMinY ? kMinY : (top > kMaxY - 1 ? kMaxY - 1 : top);
-            tops[Grid::column(bx, bz)] = top;
-            g.biome[Grid::column(bx, bz)] = static_cast<unsigned char>(site.biome);
+            top = top < g.y0 ? g.y0 : (top > g.y1 - 1 ? g.y1 - 1 : top);
+            tops[g.column(bx, bz)] = top;
+            g.biome[g.column(bx, bz)] = static_cast<unsigned char>(site.biome);
         }
 
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
         {
             if (!onIsland(bx, bz))
                 continue; // the ring over the sea stays open
             const float cx = centerOf(bx), cz = centerOf(bz);
-            const int top = tops[Grid::column(bx, bz)];
-            const int biome = g.biome[Grid::column(bx, bz)];
+            const int top = tops[g.column(bx, bz)];
+            const int biome = g.biome[g.column(bx, bz)];
             const float topY = static_cast<float>(top + 1) * kBlock;
             const float coast = WorldShape::inland(cx, cz);
 
@@ -78,14 +78,14 @@ void buildTerrain(Grid &g)
             {
                 const int nx = bx + (k == 0 ? 1 : (k == 1 ? -1 : 0));
                 const int nz = bz + (k == 2 ? 1 : (k == 3 ? -1 : 0));
-                if (!Grid::insideColumn(nx, nz) || !onIsland(nx, nz))
+                if (!g.insideColumn(nx, nz) || !onIsland(nx, nz))
                     continue;
-                const int d = top - tops[Grid::column(nx, nz)];
+                const int d = top - tops[g.column(nx, nz)];
                 steep = d > steep ? d : (-d > steep ? -d : steep);
             }
             const float patch = valueNoise(cx * 0.13f, cz * 0.13f, 53u);
 
-            for (int j = kMinY; j <= top; ++j)
+            for (int j = g.y0; j <= top; ++j)
             {
                 const int depth = top - j;
                 int b = STONE;
@@ -189,7 +189,7 @@ const float kLakeLava = 0.9f; // the still lake, like a block game's source
 void setLavaHeight(Grid &g, int bx, int j, int bz, float height)
 {
     const float h = height < 0.12f ? 0.12f : (height > 1.0f ? 1.0f : height);
-    g.level[Grid::index(bx, j, bz)] = static_cast<unsigned char>(lroundf(h * kLavaLevels));
+    g.level[g.index(bx, j, bz)] = static_cast<unsigned char>(lroundf(h * kLavaLevels));
 }
 
 bool inCrater(int bx, int bz)
@@ -202,8 +202,8 @@ bool inCrater(int bx, int bz)
 
 void buildLavaLake(Grid &g)
 {
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
         {
             if (!inCrater(bx, bz))
                 continue;
@@ -269,7 +269,7 @@ void traceLava(Grid &g, const float *points, int count, bool wide)
     auto visit = [&](int bx, int bz) {
         if (started && bx == lastX && bz == lastZ)
             return;
-        if (!Grid::insideColumn(bx, bz))
+        if (!g.insideColumn(bx, bz))
         {
             started = false;
             return;
@@ -278,7 +278,7 @@ void traceLava(Grid &g, const float *points, int count, bool wide)
         const int here = top < level ? top : level;
         g.clearAbove(bx, here, bz);
         g.put(bx, here, bz, LAVA);
-        if (here - 1 >= kMinY && g.get(bx, here - 1, bz) == AIR)
+        if (here - 1 >= g.y0 && g.get(bx, here - 1, bz) == AIR)
             g.put(bx, here - 1, bz, STONE);
         cells.push_back(bx);
         cells.push_back(bz);
@@ -313,12 +313,12 @@ void traceLava(Grid &g, const float *points, int count, bool wide)
             const int bx = cells[i] + (k == 0 ? 1 : (k == 1 ? -1 : 0));
             const int bz = cells[i + 1] + (k == 2 ? 1 : (k == 3 ? -1 : 0));
             const int here = cells[i + 2];
-            if (!Grid::insideColumn(bx, bz) || g.top(bx, bz) < here || g.get(bx, here, bz) == LAVA)
+            if (!g.insideColumn(bx, bz) || g.top(bx, bz) < here || g.get(bx, here, bz) == LAVA)
                 continue;
             g.clearAbove(bx, here, bz);
             g.put(bx, here, bz, LAVA);
             // as high as the lava beside it
-            g.level[Grid::index(bx, here, bz)] = g.level[Grid::index(cells[i], here, cells[i + 1])];
+            g.level[g.index(bx, here, bz)] = g.level[g.index(cells[i], here, cells[i + 1])];
             river.push_back(bx);
             river.push_back(bz);
             river.push_back(here);
@@ -365,7 +365,7 @@ void buildRiver(Grid &g, const float *points, int count, int level, int width)
         for (int w = 0; w < width; ++w)
         {
             const int x = bx + w;
-            if (!Grid::insideColumn(x, bz) || !onIsland(x, bz))
+            if (!g.insideColumn(x, bz) || !onIsland(x, bz))
                 continue;
             const int top = g.top(x, bz);
             level = top < level ? top : level;
@@ -406,13 +406,13 @@ void buildWaterfall(Grid &g)
         const int half = width + 3 + (bz - kFallLipZ) / 3;
         for (int bx = cx - half - 3; bx <= cx + half + 3; ++bx)
         {
-            if (!Grid::insideColumn(bx, bz))
+            if (!g.insideColumn(bx, bz))
                 continue;
             const int top = g.top(bx, bz);
             if (bx >= cx - half && bx <= cx + half)
             {
                 g.clearAbove(bx, pool, bz);
-                for (int j = kMinY; j <= pool; ++j)
+                for (int j = g.y0; j <= pool; ++j)
                     if (g.get(bx, j, bz) == AIR)
                         g.put(bx, j, bz, STONE);
                 g.put(bx, pool, bz, hash(bx, bz, 451u) % 3u == 0 ? GRAVEL : STONE);
@@ -473,6 +473,7 @@ const float kWaterAbove = 10.0f;
 std::vector<unsigned char> waterZone(const std::vector<float> &ride)
 {
     const float reach = kWaterReach;
+    const Extent island;
     std::vector<unsigned char> zone(static_cast<size_t>(kSizeX) * kSizeY * kSizeZ, 0);
     for (size_t i = 0; i + 2 < ride.size(); i += 3)
     {
@@ -480,7 +481,7 @@ std::vector<unsigned char> waterZone(const std::vector<float> &ride)
         for (int bx = blockOf(x - reach); bx <= blockOf(x + reach); ++bx)
             for (int bz = blockOf(z - reach); bz <= blockOf(z + reach); ++bz)
             {
-                if (!Grid::insideColumn(bx, bz))
+                if (!island.insideColumn(bx, bz))
                     continue;
                 const float x0 = static_cast<float>(bx) * kBlock;
                 const float z0 = static_cast<float>(bz) * kBlock;
@@ -489,8 +490,8 @@ std::vector<unsigned char> waterZone(const std::vector<float> &ride)
                 if ((x - nx) * (x - nx) + (z - nz) * (z - nz) >= reach * reach)
                     continue;
                 for (int j = blockOf(y - kWaterBelow); j <= blockOf(y + kWaterAbove); ++j)
-                    if (Grid::inside(bx, j, bz))
-                        zone[Grid::index(bx, j, bz)] = 1;
+                    if (island.inside(bx, j, bz))
+                        zone[island.index(bx, j, bz)] = 1;
             }
     }
     return zone;
@@ -498,13 +499,13 @@ std::vector<unsigned char> waterZone(const std::vector<float> &ride)
 
 void spreadWater(Grid &g)
 {
-    WaterFlow::Field field(kSizeX, kSizeY, kSizeZ);
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
-            for (int j = kMinY; j <= kMaxY; ++j)
+    WaterFlow::Field field(g.wide(), g.tall(), g.deep());
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
+            for (int j = g.y0; j <= g.y1; ++j)
             {
-                const size_t i = Grid::index(bx, j, bz);
-                const int x = bx - kMinBX, y = j - kMinY, z = bz - kMinBZ;
+                const size_t i = g.index(bx, j, bz);
+                const int x = bx - g.x0, y = j - g.y0, z = bz - g.z0;
                 const int b = g.block[i];
                 if (b == WATER)
                     field.addSource(x, y, z);
@@ -514,21 +515,21 @@ void spreadWater(Grid &g)
                     field.setCell(x, y, z, WaterFlow::SINK);
             }
     field.spread();
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
-            for (int j = kMinY; j <= kMaxY; ++j)
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
+            for (int j = g.y0; j <= g.y1; ++j)
             {
-                const int x = bx - kMinBX, y = j - kMinY, z = bz - kMinBZ;
+                const int x = bx - g.x0, y = j - g.y0, z = bz - g.z0;
                 if (field.cell(x, y, z) != WaterFlow::WATER)
                     continue;
-                const size_t i = Grid::index(bx, j, bz);
+                const size_t i = g.index(bx, j, bz);
                 g.block[i] = WATER;
                 g.level[i] = static_cast<unsigned char>(field.level(x, y, z));
                 // water falling into the sea reaches down to its surface
-                if (j == 0 && g.get(bx, -1, bz) == AIR && !g.carved[Grid::index(bx, -1, bz)])
+                if (j == 0 && g.get(bx, -1, bz) == AIR && !g.carved[g.index(bx, -1, bz)])
                 {
                     g.put(bx, -1, bz, WATER);
-                    g.level[Grid::index(bx, -1, bz)] = WaterFlow::FALLING;
+                    g.level[g.index(bx, -1, bz)] = WaterFlow::FALLING;
                 }
             }
 }
@@ -540,14 +541,14 @@ void buildSpringPool(Grid &g, float x, float z, float radius)
     for (int bx = blockOf(x - radius - 8.0f); bx <= blockOf(x + radius + 8.0f); ++bx)
         for (int bz = blockOf(z - radius - 8.0f); bz <= blockOf(z + radius + 8.0f); ++bz)
         {
-            if (!Grid::insideColumn(bx, bz))
+            if (!g.insideColumn(bx, bz))
                 continue;
             const float dx = centerOf(bx) - x, dz = centerOf(bz) - z;
             const float d = sqrtf(dx * dx + dz * dz) + (lattice(bx, bz, 497u) - 0.5f) * 1.5f;
             if (d > radius + 7.5f)
                 continue;
             g.clearAbove(bx, level, bz);
-            for (int j = kMinY; j <= level; ++j)
+            for (int j = g.y0; j <= level; ++j)
                 if (g.get(bx, j, bz) == AIR)
                     g.put(bx, j, bz, CLAY_ORANGE);
             if (d <= radius)
@@ -568,14 +569,14 @@ void buildPond(Grid &g, float x, float z, float radius)
     for (int bx = blockOf(x - radius - 4.0f); bx <= blockOf(x + radius + 4.0f); ++bx)
         for (int bz = blockOf(z - radius - 4.0f); bz <= blockOf(z + radius + 4.0f); ++bz)
         {
-            if (!Grid::insideColumn(bx, bz))
+            if (!g.insideColumn(bx, bz))
                 continue;
             const float dx = centerOf(bx) - x, dz = centerOf(bz) - z;
             const float d = sqrtf(dx * dx + dz * dz);
             if (d > radius + 3.0f)
                 continue;
             g.clearAbove(bx, level, bz);
-            for (int j = kMinY; j <= level; ++j)
+            for (int j = g.y0; j <= level; ++j)
                 if (g.get(bx, j, bz) == AIR)
                     g.put(bx, j, bz, DIRT);
             if (d <= radius)
@@ -624,7 +625,7 @@ void carveRide(Grid &g, const std::vector<float> &ride)
         for (int bx = blockOf(x - kCarveRadius); bx <= blockOf(x + kCarveRadius); ++bx)
             for (int bz = blockOf(z - kCarveRadius); bz <= blockOf(z + kCarveRadius); ++bz)
             {
-                if (!Grid::insideColumn(bx, bz))
+                if (!g.insideColumn(bx, bz))
                     continue;
                 const float dx = centerOf(bx) - x;
                 const float dz = centerOf(bz) - z;
@@ -633,24 +634,24 @@ void carveRide(Grid &g, const std::vector<float> &ride)
                 for (int j = jLow; j <= jHigh; ++j)
                 {
                     const float cy = centerOf(j);
-                    if (cy > y - kCarveBelow && cy <= y + kCarveAbove && Grid::inside(bx, j, bz))
+                    if (cy > y - kCarveBelow && cy <= y + kCarveAbove && g.inside(bx, j, bz))
                     {
                         g.put(bx, j, bz, AIR);
-                        g.plant[Grid::index(bx, j, bz)] = NO_PLANT;
-                        g.carved[Grid::index(bx, j, bz)] = 1;
+                        g.plant[g.index(bx, j, bz)] = NO_PLANT;
+                        g.carved[g.index(bx, j, bz)] = 1;
                     }
                 }
             }
     }
     // A thin roof left over a cutting would hang in the air: take it off.
-    for (int bx = kMinBX; bx < kMaxBX; ++bx)
-        for (int bz = kMinBZ; bz < kMaxBZ; ++bz)
-            for (int j = kMinY; j < kMaxY; ++j)
+    for (int bx = g.x0; bx < g.x1; ++bx)
+        for (int bz = g.z0; bz < g.z1; ++bz)
+            for (int j = g.y0; j < g.y1; ++j)
             {
-                if (!g.carved[Grid::index(bx, j, bz)] || g.get(bx, j + 1, bz) == AIR)
+                if (!g.carved[g.index(bx, j, bz)] || g.get(bx, j + 1, bz) == AIR)
                     continue;
                 int thick = 0;
-                while (j + 1 + thick <= kMaxY && g.get(bx, j + 1 + thick, bz) != AIR)
+                while (j + 1 + thick <= g.y1 && g.get(bx, j + 1 + thick, bz) != AIR)
                     ++thick;
                 if (thick > 4)
                     continue;
@@ -667,7 +668,7 @@ void carveRide(Grid &g, const std::vector<float> &ride)
             for (int bz = blockOf(z - 2.4f); bz <= blockOf(z + 2.4f); ++bz)
             {
                 const int j = blockOf(y - kCarveBelow - 0.01f);
-                if (!Grid::inside(bx, j, bz) || g.carved[Grid::index(bx, j, bz)])
+                if (!g.inside(bx, j, bz) || g.carved[g.index(bx, j, bz)])
                     continue;
                 const int b = g.get(bx, j, bz);
                 if (b != AIR && b != LAVA && b != WATER && !isGrowth(b))
@@ -678,10 +679,10 @@ void carveRide(Grid &g, const std::vector<float> &ride)
 
 void scatterBoulders(Grid &g, const Clearance &clear)
 {
-    for (int bx = kMinBX + 3; bx < kMaxBX - 3; ++bx)
-        for (int bz = kMinBZ + 3; bz < kMaxBZ - 3; ++bz)
+    for (int bx = g.x0 + 3; bx < g.x1 - 3; ++bx)
+        for (int bz = g.z0 + 3; bz < g.z1 - 3; ++bz)
         {
-            const int biome = g.biome[Grid::column(bx, bz)];
+            const int biome = g.biome[g.column(bx, bz)];
             const unsigned int h = hash(bx, bz, 817u);
             // on the beaches too, a few more than on the meadows, the sand
             // between them left open
@@ -710,7 +711,7 @@ void scatterBoulders(Grid &g, const Clearance &clear)
                         abs(t - top) <= 1;
                     for (int j = t + 1; j <= t + 3 && fits; ++j)
                         fits = g.get(bx + dx, j, bz + dz) == AIR &&
-                               !isFixture(g.plant[Grid::index(bx + dx, j, bz + dz)]) &&
+                               !isFixture(g.plant[g.index(bx + dx, j, bz + dz)]) &&
                                !clear.blocks(bx + dx, j, bz + dz);
                 }
             if (!fits)
@@ -725,7 +726,7 @@ void scatterBoulders(Grid &g, const Clearance &clear)
                 else
                     b = r < 6u ? STONE : COBBLE;
                 g.put(x, j, z, b);
-                g.plant[Grid::index(x, j, z)] = NO_PLANT;
+                g.plant[g.index(x, j, z)] = NO_PLANT;
             };
             // the middle, sunk a block, one or two high above the ground
             rock(bx, top, bz);
@@ -764,7 +765,7 @@ void lightTunnels(Grid &g, const std::vector<float> &along, const Clearance &cle
         const float lx = x + dz / step * s * (kCarveRadius + 1.6f);
         const float lz = z - dx / step * s * (kCarveRadius + 1.6f);
         const int bx = blockOf(lx), bz = blockOf(lz), j = blockOf(y + 4.0f);
-        if (!Grid::inside(bx, j, bz) || clear.blocks(bx, j, bz))
+        if (!g.inside(bx, j, bz) || clear.blocks(bx, j, bz))
             continue;
         const int here = g.get(bx, j, bz);
         if (here == AIR || here == LAVA || here == WATER)

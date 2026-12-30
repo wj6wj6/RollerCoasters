@@ -6,6 +6,7 @@ layout(set = 0, binding = 0, std140) uniform SeaData
 {
     mat4 glProjectionMatrix;
     mat4 glModelViewMatrix;
+    vec4 uCoastArea;
     int uWaveModel;
     vec4 uLayerA[3];
     vec4 uLayerB[3];
@@ -491,13 +492,13 @@ void main()
             disp.y += waveHeightVertex(base.xz, uTime, 3.0); // (SeaPlan::kGridCell)
     } else
         disp = vec3(0.0, waveHeightVertex(base.xz, uTime, glMultiTexCoord0.x), 0.0);
-    vec2 sdfUv = base.xz / 1280.0 + 0.5;
+    vec2 sdfUv = (base.xz - uCoastArea.xy) / uCoastArea.z + 0.5;
     vec2 coast = textureLod(uCoastSdf, sdfUv, 0.0).rg;
     float sd = coast.r;
     if (sd > -9.0 && sd < 36.0) {
         float cH, cDh, cCrest, cWake, cEnv;
         coastWave(base.xz, sd, coast.g, uTime, cH, cDh, cCrest, cWake, cEnv);
-        float du = 1.0 / 256.0;
+        float du = uCoastArea.w;
         vec2 g = vec2(textureLod(uCoastSdf, sdfUv + vec2(du, 0.0), 0.0).r -
                           textureLod(uCoastSdf, sdfUv - vec2(du, 0.0), 0.0).r,
                       textureLod(uCoastSdf, sdfUv + vec2(0.0, du), 0.0).r -

@@ -49,6 +49,8 @@ void CTrack::resetPoints()
 {
 
     points.clear();
+    open = false;
+    sidings.clear();
     points.push_back(ControlPoint(Pnt3f(50, 5, 0)));
     points.push_back(ControlPoint(Pnt3f(0, 5, 50)));
     points.push_back(ControlPoint(Pnt3f(-50, 5, 0)));
@@ -82,6 +84,16 @@ static float evaluateSplineComponent(float p0, float p1, float p2, float p3, flo
                 (1.0f + 3.0f * t + 3.0f * t2 - 3.0f * t3) * p2 + t3 * p3) /
                6.0f;
     }
+}
+
+// Its derivative, from the steps between the four points (d1 = p1 - p0, ...).
+static float splineSlope(float d1, float d2, float d3, float t, TrackSplineType splineType)
+{
+    if (splineType == TRACK_SPLINE_CARDINAL)
+        return 0.5f * (d1 + d2) + (-2.0f * d1 + 3.0f * d2 - d3) * t +
+               1.5f * (d1 - 2.0f * d2 + d3) * t * t;
+    const float s = 1.0f - t;
+    return 0.5f * (s * s * d1 + (1.0f + 2.0f * t - 2.0f * t * t) * d2 + t * t * d3);
 }
 
 Pnt3f CTrack::evaluatePosition(float u, TrackSplineType splineType) const
@@ -122,10 +134,33 @@ Pnt3f CTrack::evaluatePosition(float u, TrackSplineType splineType) const
 Pnt3f CTrack::evaluateTangent(float u, TrackSplineType splineType) const
 //============================================================================
 {
-    const float sampleStep = 0.001f;
-    const Pnt3f before = evaluatePosition(u - sampleStep, splineType);
-    const Pnt3f after = evaluatePosition(u + sampleStep, splineType);
-    Pnt3f tangent(after.x - before.x, after.y - before.y, after.z - before.z);
+    Pnt3f tangent;
+    const int pointCount = static_cast<int>(points.size());
+    if (splineType == TRACK_SPLINE_LINEAR || pointCount < 4)
+    {
+        // (at a corner: the mean of both sides)
+        const float sampleStep = 0.001f;
+        const Pnt3f before = evaluatePosition(u - sampleStep, splineType);
+        const Pnt3f after = evaluatePosition(u + sampleStep, splineType);
+        tangent = Pnt3f(after.x - before.x, after.y - before.y, after.z - before.z);
+    }
+    else
+    {
+        // The curve's derivative, from the differences of its points. (Two
+        // places close together on it would do near the origin; thousands of
+        // units away they are rounded to a few steps, and what stands on the
+        // track trembles.)
+        const float wrappedU = u - floorf(u / pointCount) * pointCount;
+        const int segment = static_cast<int>(wrappedU);
+        const float t = wrappedU - segment;
+        const auto point = [&](int i) -> const Pnt3f & {
+            return points[((segment + i) % pointCount + pointCount) % pointCount].pos;
+        };
+        const Pnt3f &p0 = point(-1), &p1 = point(0), &p2 = point(1), &p3 = point(2);
+        tangent.x = splineSlope(p1.x - p0.x, p2.x - p1.x, p3.x - p2.x, t, splineType);
+        tangent.y = splineSlope(p1.y - p0.y, p2.y - p1.y, p3.y - p2.y, t, splineType);
+        tangent.z = splineSlope(p1.z - p0.z, p2.z - p1.z, p3.z - p2.z, t, splineType);
+    }
     tangent.normalize();
     return tangent;
 }
@@ -253,6 +288,8 @@ bool CTrack::readPoints(const char *filename, std::string &error)
     }
 
     points.swap(loaded);
+    open = false; // (a file is a loop)
+    sidings.clear();
     trainU = 0;
     return true;
 }

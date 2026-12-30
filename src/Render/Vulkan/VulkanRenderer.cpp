@@ -962,7 +962,9 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
     depth.imageView = m_depthView;
     depth.imageLayout = depthLayout;
     depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; // not needed after the frame
+    // not needed after the frame (but by the renderings below that go on with it)
+    depth.storeOp =
+        m_generation.hasInputs() ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     depth.clearValue.depthStencil.depth = 1.0f;
     depth.clearValue.depthStencil.stencil = 0;
     VkRenderingInfo scene = rendering;
@@ -986,6 +988,7 @@ void VulkanRenderer::record(uint32_t image, const float rgba[4], int extraClears
             ui.imageView = uiView;
             ui.clearValue = {};
             scene.pColorAttachments = &ui;
+            depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; // the scene's, for the lights in it
             auto restart = [&]() {
                 barrier(commands, m_depth, depthLayout, depthLayout,
                         VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
@@ -1334,11 +1337,13 @@ bool VulkanRenderer::drawFrame(const float rgba[4], std::string &error, const Wo
     present.pSwapchains = &m_swapchain;
     present.pImageIndices = &image;
     m_generation.presentStart();
+    waitStart = Clock::now();
     {
         const PerfScope waiting(PerfStage::Swap); // (the driver may wait here)
         const std::lock_guard<std::mutex> hold(m_queueLock);
         result = vkQueuePresentKHR(m_queue, &present);
     }
+    m_info.presentWaitMs = millisecondsSince(waitStart);
     m_generation.presentEnd();
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
         m_resized = true;

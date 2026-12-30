@@ -163,8 +163,8 @@ void FlyCam::setSpeed(float unitsPerSecond)
 {
     if (unitsPerSecond < minSpeed)
         unitsPerSecond = minSpeed;
-    if (unitsPerSecond > maxSpeed)
-        unitsPerSecond = maxSpeed;
+    if (unitsPerSecond > fastest)
+        unitsPerSecond = fastest;
     moveSpeed = unitsPerSecond;
 }
 
@@ -172,16 +172,16 @@ void FlyCam::keepInBounds()
 {
     if (eyeY < groundY + minHeight)
         eyeY = groundY + minHeight;
-    if (eyeY > maxHeight)
-        eyeY = maxHeight;
-    if (eyeX < -maxDistance)
-        eyeX = -maxDistance;
-    if (eyeX > maxDistance)
-        eyeX = maxDistance;
-    if (eyeZ < -maxDistance)
-        eyeZ = -maxDistance;
-    if (eyeZ > maxDistance)
-        eyeZ = maxDistance;
+    if (eyeY > highest)
+        eyeY = highest;
+    if (eyeX < -reach)
+        eyeX = -reach;
+    if (eyeX > reach)
+        eyeX = reach;
+    if (eyeZ < -reach)
+        eyeZ = -reach;
+    if (eyeZ > reach)
+        eyeZ = reach;
 }
 
 void FlyCam::look(float yawDelta, float pitchDelta)
@@ -197,6 +197,14 @@ void FlyCam::look(float yawDelta, float pitchDelta)
         pitchDegrees = pitchLimit;
     if (pitchDegrees < -pitchLimit)
         pitchDegrees = -pitchLimit;
+}
+
+void FlyCam::moveTo(float x, float y, float z)
+{
+    eyeX = x;
+    eyeY = y;
+    eyeZ = z;
+    keepInBounds();
 }
 
 void FlyCam::move(float forwardDistance, float rightDistance, float upDistance, bool level)

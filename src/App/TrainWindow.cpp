@@ -423,7 +423,9 @@ void TrainWindow::run()
         const double frameDue = m_pacer.wait(now);
         // (not while minimised: nothing shows, and the swap may not wait)
         const bool shown = glfwGetWindowAttrib(window, GLFW_ICONIFIED) == 0;
-        m_moving = ((settings.run && !settings.frozen) || settings.graphics.lighting) && shown;
+        m_moving = ((settings.run && !settings.frozen) || settings.graphics.lighting ||
+                    journey.active()) &&
+                   shown;
         if (m_moving)
             wait = std::min(wait, frameDue);
         // the performance screen's numbers change even when nothing moves
@@ -476,6 +478,22 @@ void TrainWindow::run()
             else if (seconds > 0.0)
                 advanceTrain(static_cast<float>(seconds / kStepSeconds));
             damageMe();
+        }
+        // Light the Archipelago: its train and cameras move by its own rules
+        journey.sync(m_muted);
+        if (journey.active())
+        {
+            const double seconds = m_journeyAt > 0.0 ? now - m_journeyAt : 0.0;
+            m_journeyAt = now;
+            // (a picture is of one moment, however long it takes to draw)
+            const bool still = automated && trainView->automation &&
+                               trainView->automation->mode == AppControl::Mode::Screenshot;
+            if (trainView->frameShowsScene && shown && !menu.open() && !settings.frozen)
+            {
+                PerfScope update(PerfStage::Update);
+                journey.advance(still ? 0.0f : static_cast<float>(seconds));
+                damageMe();
+            }
         }
         // Start the show clock only after the first scene frame is on screen.
         // Otherwise its load time becomes a jump on the very next frame.
@@ -670,6 +688,8 @@ void TrainWindow::layOutInterface()
     // the editing aids under the menus (TrainView::layOutEditOverlay)
     if (trainView->frameShowsScene && showClock < 0)
         gui.shapes(trainView->m_editOverlay);
+    if (trainView->frameShowsScene && journey.active() && !menu.hudHidden && !menu.open())
+        journey.layOut(gui);
     // The Auto Ride's story, part of the show: in its pictures too.
     if (trainView->frameShowsScene && showClock >= 0)
     {
@@ -760,6 +780,7 @@ void TrainWindow::seekShow(double seconds)
 
 void TrainWindow::beginShow(float at, RideShot shot)
 {
+    journey.leave();
     // Enter the world on a direct --tour-at launch too, so Esc keeps it loaded.
     menu.show(*this, GameMenu::Screen::None);
     m_beforeShow = settings;
@@ -1284,6 +1305,13 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
                       ? RideShot::Auto
                       : (options.camera == AppControl::Camera::Chase ? RideShot::Chase
                                                                      : RideShot::Front));
+    if (options.journeyAt >= 0 && !vulkan)
+    {
+        error = "--journey needs the Vulkan renderer";
+        return false;
+    }
+    if (options.journeyAt >= 0)
+        journey.preview(options.journeyAt, options.journeyRide);
     if (options.flyPose)
         trainView->cameras.flyCam.setPose(options.fly[0], options.fly[1], options.fly[2],
                                           options.fly[3], options.fly[4]);

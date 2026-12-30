@@ -84,9 +84,9 @@ class VulkanGame
         return m_scene ? m_scene->loadStage() : "";
     }
     // Whether the island asked for is the one there (or loading).
-    bool hasWorld(bool flat) const
+    bool hasWorld(bool flat, bool archipelago = false) const
     {
-        return m_scene && m_flat == flat;
+        return m_scene && m_flat == flat && m_archipelago == archipelago;
     }
     // (while one loads, soon: it gives up after the piece it is at)
     void leaveWorld();
@@ -151,6 +151,7 @@ class VulkanGame
     VulkanRenderer::Mark m_guiBegin{PerfStage::Interface, true};
     VulkanRenderer::Mark m_guiEnd{PerfStage::Interface, false};
     std::unique_ptr<VulkanScene> m_scene; // while a world is played
+    bool m_archipelago = false;           // ADR 0045: the islands of the journey
     bool m_flat = false;                  // ... which island it has
     uint64_t m_generation = 0;
     std::string m_worldError;

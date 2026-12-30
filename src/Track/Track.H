@@ -64,11 +64,30 @@ class CTrack
     Pnt3f evaluatePosition(float u, TrackSplineType splineType = TRACK_SPLINE_BSPLINE) const;
     Pnt3f evaluateTangent(float u, TrackSplineType splineType = TRACK_SPLINE_BSPLINE) const;
 
+    // A track with two ends (ADR 0045) goes from its second control point to
+    // the last but one, as a B-spline: the first and the last only say which
+    // way it goes there. The usual one is a loop, from 0 to its number of
+    // points. Where the rails begin and end in u:
+    bool open = false;
+    float firstU() const
+    {
+        return open ? 1.0f : 0.0f;
+    }
+    float lastU() const
+    {
+        return static_cast<float>(points.size()) - (open ? 2.0f : 0.0f);
+    }
+
   public:
     // rather than have generic objects, we make a special case for these few
     // objects that we know that all implementations are going to need and that
     // we're going to have to handle specially
     vector<ControlPoint> points;
+
+    // More rails that are there but that this train is not on (ADR 0045: the
+    // other way of a fork, an old line not joined yet), each a track with two
+    // ends. Only drawn, with Vulkan.
+    vector<vector<ControlPoint>> sidings;
 
     // the state of the train - basically, all I need to remember is where
     // it is in parameter space

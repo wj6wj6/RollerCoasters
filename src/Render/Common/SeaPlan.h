@@ -77,7 +77,42 @@ FineSurface fineSurface(float waterLevel);
 // much the shore there faces open water (0 in a closed bay), alpha 1.
 const int kCoastSize = 256;
 const float kCoastSpan = 1280.0f;
-std::vector<float> coastField();
+// ADR 0045: another map's coast instead: where, how large, in how many
+// texels a side (as wide as above, for the shore's rollers to be as fine),
+// and its distance from the shore.
+struct CoastArea
+{
+    float x = 0.0f, z = 0.0f; // the middle
+    float span = kCoastSpan;
+    int size = kCoastSize;
+    float (*inland)(float x, float z) = nullptr; // none: WorldShape::inland
+};
+std::vector<float> coastField(const CoastArea &area = CoastArea());
+
+// Expedition colour after tone mapping. No depth or wake texture reads.
+struct EraGrade
+{
+    bool on = false;
+    float warmth = 0, mist = 0, aurora = 0, shade = 0;
+};
+
+// ADR 0045: a map that sleeps in grey until light is brought to it. What of
+// it is awake: circles (x, z, radius, how soft their edge is), each with a
+// rim of light (its colour, how strong), and how much of the sky's colour is
+// there; and a picture of what has been woken before (a byte each, row by row
+// from -z, over a square of `area`: its middle x, z and its side).
+struct Wake
+{
+    static constexpr int kCircles = 4;
+    bool on = false;
+    float sky = 1.0f;
+    float circles[kCircles][4] = {};
+    float rims[kCircles][4] = {};
+    const unsigned char *painted = nullptr;
+    int size = 0;
+    uint32_t version = 0; // another one whenever the picture is
+    float area[4] = {0.0f, 0.0f, 1.0f, 0.0f};
+};
 
 // The sun's colour for the sky and the sea: the light's while the sun's
 // square is still above the horizon (SkyState::sunUp), else none.

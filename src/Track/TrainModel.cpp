@@ -367,6 +367,11 @@ struct StaticMesh
 // How often the train's shapes are subdivided (setSubdivision()).
 // (set each frame by the window's thread, read by a loading one too)
 std::atomic<int> gSubdivision{0};
+// (and so is how much of a train there is: setVehicles())
+std::atomic<int> gVehicles{kVehicles};
+std::atomic<float> gLastSize{1.0f};
+std::atomic<bool> gLastSeated{true};
+std::atomic<unsigned int> gSeated{TrainModel::kAllSeated}; // setSeated()
 
 TrainModel::PlacementCache gPlacement;
 
@@ -1050,12 +1055,17 @@ void addPart(std::vector<TrainModel::Part> &out, const MeshRange &range, int pic
 // hangs from times its own turn, as glPushMatrix / glRotatef built them
 // before (MatrixMath's translate and rotate do the same sums).
 void addRider(std::vector<TrainModel::Part> &out, const Shapes &shapes, int who, const Pose &pose,
-              const float hips[16])
+              const float hips[16], float standing = 0.0f)
 {
     const RiderRanges &r = shapes.rider[gTextures.skinRows[who] > 32 ? 0 : 1];
     // legs: forward, splayed a little (fixed transforms baked into the mesh)
-    addPart(out, r.legsInner, who, hips);
-    addPart(out, r.legsOuter, who, hips, true);
+    float legs[16];
+    for (int k = 0; k < 16; ++k)
+        legs[k] = hips[k];
+    if (standing > 0.0f)
+        rotate(legs, 84.0f * standing, 1.0f, 0.0f, 0.0f);
+    addPart(out, r.legsInner, who, legs);
+    addPart(out, r.legsOuter, who, legs, true);
 
     float body[16];
     for (int k = 0; k < 16; ++k)
@@ -1134,14 +1144,28 @@ void material(int id)
         glMultiTexCoord1f(GL_TEXTURE2, Materials::tag(static_cast<Materials::Id>(id)));
 }
 
+// Where the rider of a cart has their hips: sitting on its floor, a little
+// back so the legs fit.
+void seatOf(const TrainModel::CarPlacement &place, float hips[16])
+{
+    for (int k = 0; k < 16; ++k)
+        hips[k] = place.frame[k];
+    translate(hips, 0.0f, (kRide + kHips) * kPx, -4.5f * kPx);
+}
+
 // A cart, the coupling to the one behind (a short dark bar) unless it is
 // the last, and in it the furnace (the first) or a rider.
 void addVehicle(std::vector<TrainModel::Part> &out, const Shapes &shapes, int car,
                 const TrainModel::CarPlacement &place, float time)
 {
-    addPart(out, shapes.minecart, TrainModel::kCartPicture, place.frame);
+    const bool last = car == gVehicles - 1;
+    float frame[16];
+    const float size = last ? gLastSize.load() : 1.0f;
+    for (int k = 0; k < 16; ++k)
+        frame[k] = place.frame[k] * (k < 12 ? size : 1.0f);
+    addPart(out, shapes.minecart, TrainModel::kCartPicture, frame);
     out.back().material = Materials::Iron;
-    if (car < kVehicles - 1)
+    if (!last)
     {
         addPart(out, shapes.coupling, -1, place.frame);
         out.back().material = Materials::Iron;
@@ -1162,18 +1186,17 @@ void addVehicle(std::vector<TrainModel::Part> &out, const Shapes &shapes, int ca
         out.back().warm = 0.0f; // (its own fire, not the lantern's light)
         return;
     }
-    // sitting on the floor, a little back so the legs fit
+    if ((last && !gLastSeated) || (gSeated >> car & 1u) == 0)
+        return;
     float hips[16];
-    for (int k = 0; k < 16; ++k)
-        hips[k] = place.frame[k];
-    translate(hips, 0.0f, (kRide + kHips) * kPx, -4.5f * kPx);
+    seatOf(place, hips);
     addRider(out, shapes, car - 1, poseFor(car - 1, place.climb, place.turn, time), hips);
 }
 
 // Every vehicle where gPlacement has it, made of these shapes.
 void addTrain(std::vector<TrainModel::Part> &out, const Shapes &shapes, float time)
 {
-    for (int car = 0; car < kVehicles; ++car)
+    for (int car = 0; car < gVehicles; ++car)
     {
         const size_t first = out.size();
         addVehicle(out, shapes, car, gPlacement.cars[car], time);
@@ -1418,6 +1441,9 @@ bool TrainModel::shadowSphere(const CTrack &track, TrackSplineType splineType, f
     }
     // (a smoother train casts another shadow; the plain one's key is as it was)
     key ^= static_cast<uint64_t>(gSubdivision) << 32;
+    // (nor do fewer carts cast the same one: none of it with all of them)
+    key ^= static_cast<uint64_t>(kVehicles - gVehicles) << 40;
+    key ^= static_cast<uint64_t>(~gSeated & ((1u << kVehicles) - 1u)) << 48;
     return true;
 }
 
@@ -1474,6 +1500,47 @@ void TrainModel::setSkyLight(const float (&perVehicle)[PlacementCache::kVehicleC
 void TrainModel::setSubdivision(int level)
 {
     gSubdivision = (std::min)((std::max)(level, 0), kMaxSubdivision);
+}
+
+void TrainModel::setVehicles(int count, float last, bool seated)
+{
+    gVehicles = (std::min)((std::max)(count, 1), kVehicles);
+    gLastSize = last;
+    gLastSeated = seated;
+}
+
+void TrainModel::setSeated(unsigned int cars)
+{
+    gSeated = cars;
+}
+
+void TrainModel::person(int who, const float hips[16], float sitting, float waving, float time,
+                        std::vector<Part> &out)
+{
+    ensureMesh();
+    if (gTextures.stale)
+        makePictures();
+    Pose pose = poseFor(who, 0.0f, 0.0f, time);
+    for (int arm = 0; arm < 2; ++arm)
+    {
+        // hanging down beside them, or over the rim
+        pose.arm[arm] = 68.0f * sitting + 4.0f * sinf(time * 1.7f + static_cast<float>(arm));
+        pose.spread[arm] = 5.0f;
+    }
+    pose.arm[who % 2] += (165.0f - pose.arm[who % 2]) * waving;
+    pose.spread[who % 2] += (10.0f + 24.0f * sinf(time * 8.0f) - pose.spread[who % 2]) * waving;
+    pose.headYaw *= 0.4f;
+    addRider(out, gMesh.shapes[gSubdivision], who, pose, hips, 1.0f - sitting);
+}
+
+float TrainModel::hipHeight()
+{
+    return 12.0f * kPx;
+}
+
+void TrainModel::seat(int car, float hips[16])
+{
+    seatOf(gPlacement.cars[(std::min)((std::max)(car, 0), kVehicles - 1)], hips);
 }
 
 int TrainModel::triangles(int level)

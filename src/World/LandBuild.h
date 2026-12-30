@@ -262,6 +262,15 @@ void buildLake(Grid &g, const Clearance &clear, Extras &extras);
 // of it: a trunk three blocks thick with roots, boughs and a broad crown.
 void buildGiantTree(Grid &g, const Clearance &clear, Extras &extras);
 
+// A log cabin: spruce log walls on a cobble footing course, a door in the
+// middle of the front (the z1 side, or z0 if frontZ0) under a step, a
+// lantern under the eaves at each front corner (not in the doorway), a
+// window on a trapdoor sill either side of the door and
+// two at the back, a gable roof of dark oak steps with spruce plank gables,
+// overhanging by a block, and a cobble chimney. Spruce, dark oak and
+// cobble. w should be even, so the door has a middle.
+void buildCabin(Grid &g, int x0, int z0, int w, int d, int floor, bool frontZ0);
+
 bool buildTaigaCamp(Grid &g, const Clearance &clear);
 
 // Fields round the village: a few plots of wheat on farmland with ditches

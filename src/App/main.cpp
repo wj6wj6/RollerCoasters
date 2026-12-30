@@ -488,9 +488,11 @@ int main(int argc, char **argv)
     // (data/options.txt); the automated runs draw with OpenGL unless told.
     SavedOptions saved;
     saved.loadFile();
-    AppControl::Renderer renderer = options.rendererGiven ? options.renderer
-                                    : automated           ? AppControl::Renderer::OpenGL
-                                                          : saved.renderer;
+    // (--journey is only there with Vulkan)
+    AppControl::Renderer renderer = options.rendererGiven    ? options.renderer
+                                    : options.journeyAt >= 0 ? AppControl::Renderer::Vulkan
+                                    : automated              ? AppControl::Renderer::OpenGL
+                                                             : saved.renderer;
     if (renderer == AppControl::Renderer::Vulkan && options.mode == AppControl::Mode::Doctor)
         return vulkanDoctor(AppControl::environmentChecks());
     std::string rendererNote; // shown once the window is up
@@ -566,7 +568,7 @@ int main(int argc, char **argv)
     tw.trainView->startAutomation(automated ? &options : nullptr);
     // A person starts on the title screen; a check goes straight to the ride,
     // with a game menu screen open over it when --menu asks for one.
-    if (!automated && options.tourAt < 0)
+    if (!automated && options.tourAt < 0 && options.journeyAt < 0)
     {
         tw.menu.show(tw, GameMenu::Screen::Title);
         if (!rendererNote.empty())

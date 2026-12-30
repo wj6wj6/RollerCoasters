@@ -50,10 +50,10 @@ class Output
     {
         return (queue[next].header.dwFlags & WHDR_INQUEUE) == 0;
     }
-    bool write(double seconds)
+    bool write(double seconds, TourAudio::Player::Render sound)
     {
         auto &block = queue[next];
-        TourAudio::render(seconds, block.samples.data());
+        sound(seconds, block.samples.data());
         next = (next + 1) % queue.size();
         return waveOutWrite(device, &block.header, sizeof(WAVEHDR)) == MMSYSERR_NOERROR;
     }
@@ -91,10 +91,10 @@ class Output
     {
         return true;
     }
-    bool write(double seconds)
+    bool write(double seconds, TourAudio::Player::Render sound)
     {
         Buffer block{};
-        TourAudio::render(seconds, block.data());
+        sound(seconds, block.data());
         return pa_simple_write(stream, block.data(), sizeof(block), nullptr) == 0;
     }
     void flush()
@@ -120,7 +120,7 @@ class Output
     {
         return false;
     }
-    bool write(double) const
+    bool write(double, TourAudio::Player::Render) const
     {
         return false;
     }
@@ -137,7 +137,7 @@ struct TourAudio::Player::Worker
     std::atomic<bool> restart{false};
     std::atomic<bool> exiting{false};
     std::thread thread;
-    Worker() : thread([this] { run(); })
+    explicit Worker(Render sound) : thread([this, sound] { run(sound); })
     {
     }
     ~Worker()
@@ -145,7 +145,7 @@ struct TourAudio::Player::Worker
         exiting = true;
         thread.join();
     }
-    void run()
+    void run(Render sound)
     {
         Output output;
         if (!output.open())
@@ -173,14 +173,16 @@ struct TourAudio::Player::Worker
             }
             if (cursor < 0)
                 cursor = now;
-            if (!output.write(cursor))
+            if (!output.write(cursor, sound))
                 return;
             cursor += block;
         }
     }
 };
 
-TourAudio::Player::Player() = default;
+TourAudio::Player::Player(Render render) : sound(render)
+{
+}
 TourAudio::Player::~Player() = default;
 
 void TourAudio::Player::update(double seconds, bool restart)
@@ -189,7 +191,7 @@ void TourAudio::Player::update(double seconds, bool restart)
     {
         try
         {
-            worker = std::make_unique<Worker>();
+            worker = std::make_unique<Worker>(sound);
         }
         catch (const std::system_error &)
         {
