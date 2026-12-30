@@ -5,6 +5,7 @@
 | 改到的程式 | 功能檔 |
 | --- | --- |
 | `main.cpp`、`TrainWindow.*`、`TourAudio.*`、`TourScore.*`、`GameMenu.*`、`KeyBinds.*`（`Controls` 畫面）、`WindowsKey.*`（遊戲中的 Windows 鍵）、`SceneSettings.h`、`CallBacks.cpp`（Run、Reset、Grand Tour）、`Platform.H`／`PlatformLoop.cpp`、`GlfwInput.*`、`Input.H`（`InputEvent`） | [startup-and-panel.md](startup-and-panel.md) |
+| `Showcase.*`、`ShowcasePages.*`（技術展示） | [showcase.md](showcase.md) |
 | `SceneCameras.*`、`ArcBallCam.*`、`FlyCam.*`、`HeadLook.*`、`ChaseRig.*`、`TouchpadGestures.*`、`TwoFingerGesture.*`、`3DUtils.*`、`SystemGL.h`（系統的 OpenGL 1.1／GLU 標頭）、`Pnt3f.*`、`TrainView.cpp` 的輸入處理 | [cameras-and-input.md](cameras-and-input.md) |
 | `PointEditor.*`、`SceneView.h`、`TransformGizmo.*`、`EditKeys.*`、`TrackInsert.*`、`TrackHistory.*`、`ControlPoint.*`、`ControlPointShape.*`、`EditOverlay.*` | [editing.md](editing.md) |
 | `Track.*`、`Folders.*`、`Utf8File.H`、`GameMenu.cpp` 的 Load Track／Save Track、`CallBacks.cpp` 的 `loadTrack`／`saveTrack` | [track-files.md](track-files.md) |

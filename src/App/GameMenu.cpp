@@ -337,6 +337,8 @@ void GameMenu::dropped(TrainWindow &tw, const std::vector<std::string> &paths)
 bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
 {
     ui::Gui &gui = tw.trainView->m_gui;
+    if (m_screen == Screen::Showcase && tw.showcase.input(e))
+        return true;
     switch (e.type)
     {
     case InputType::KeyDown: {
@@ -358,6 +360,11 @@ bool GameMenu::input(TrainWindow &tw, const InputEvent &e)
                 return true;
             if (tw.journey.active() && tw.journey.back())
                 return true;
+            if (tw.showcase.active()) // tried enough: its page again
+            {
+                tw.showcase.resume();
+                return true;
+            }
             show(tw, Screen::Pause);
             return true;
         }
@@ -562,7 +569,7 @@ void GameMenu::draw(TrainWindow &tw, ui::Gui &gui, double seconds)
     {
         // the world stays visible, darkened, as behind a paused game's menu;
         // with no world the dirt behind is already dark
-        if (inWorld())
+        if (inWorld() && m_screen != Screen::Showcase)
             gui.fill({0, 0, gui.width(), gui.height()}, ui::kDim);
         switch (m_screen)
         {
@@ -609,6 +616,11 @@ void GameMenu::draw(TrainWindow &tw, ui::Gui &gui, double seconds)
         case Screen::SaveTrack:
             drawSaveTrack(tw, gui);
             break;
+        case Screen::Showcase:
+            if (perfShown)
+                drawPerf(tw, gui);
+            tw.showcase.draw(gui);
+            break;
         case Screen::Notice:
             drawNotice(tw, gui);
             break;
@@ -653,7 +665,10 @@ void GameMenu::drawPerf(TrainWindow &tw, ui::Gui &gui)
         m_cardMemory = view.cardMemoryLine();
     }
     info.cardMemory = m_cardMemory;
-    PerfOverlay::draw(gui, view.perf, info, now);
+    if (m_screen == Screen::Showcase) // (its panel has the right side)
+        PerfOverlay::drawBrief(gui, view.perf, info, now);
+    else
+        PerfOverlay::draw(gui, view.perf, info, now);
 }
 
 void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)
@@ -681,7 +696,7 @@ void GameMenu::drawHud(TrainWindow &tw, ui::Gui &gui, double seconds)
     std::snprintf(speed, sizeof(speed), "%s %s  Speed %.1f", keys.keyText(Action::Slower).c_str(),
                   keys.keyText(Action::Faster).c_str(), static_cast<double>(s.speed));
     const std::vector<std::string> hints = {
-        "Esc  Menu",
+        tw.showcase.active() ? "Esc  Back to the page" : "Esc  Menu",
         keys.keyText(Action::Run) + (s.run ? "  Stop the train" : "  Run the train"),
         keys.keyText(Action::FreezeTime) + (s.frozen ? "  Resume time" : "  Freeze time"),
         speed,
@@ -854,9 +869,14 @@ void GameMenu::drawTitle(TrainWindow &tw, ui::Gui &gui)
         show(tw, Screen::SelectWorld);
         return;
     }
-    if (gui.button({cx - 100, y + 48, 200, kButtonH}, "Auto Ride", onGrandTour(tw), ui::kYellow))
+    if (gui.button({cx - 100, y + 48, 98, kButtonH}, "Auto Ride", onGrandTour(tw), ui::kYellow))
     {
         tw.beginShow();
+        return;
+    }
+    if (gui.button({cx + 2, y + 48, 98, kButtonH}, "Tech Showcase", true, ui::kYellow))
+    {
+        tw.showcase.enter();
         return;
     }
     if (gui.button({cx - 100, y + 72, 200, kButtonH}, "Load Track..."))
@@ -1059,19 +1079,27 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
         grandTourCB(&tw);
         show(tw, Screen::None);
     }
-    quitToTitle(tw, gui, y + 132);
+    if (gui.button({cx - 102, y + 120, 204, kButtonH}, "Tech Showcase"))
+    {
+        tw.showcase.enter();
+        return;
+    }
+    quitToTitle(tw, gui, y + 148);
 }
 
 // As a block game's: the program ends from the title.
 void GameMenu::quitToTitle(TrainWindow &tw, ui::Gui &gui, int y)
 {
     if (gui.button({gui.width() / 2 - 102, y, 204, kButtonH}, "Quit to Title"))
-    {
-        tw.journey.leave();
-        m_riding = false;
-        tw.settings.frozen = false; // the next world starts moving
-        show(tw, Screen::Title);
-    }
+        toTitle(tw);
+}
+
+void GameMenu::toTitle(TrainWindow &tw)
+{
+    tw.journey.leave();
+    m_riding = false;
+    tw.settings.frozen = false; // the next world starts moving
+    show(tw, Screen::Title);
 }
 
 void GameMenu::drawRide(TrainWindow &tw, ui::Gui &gui)

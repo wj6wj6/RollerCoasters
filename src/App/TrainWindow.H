@@ -28,6 +28,7 @@
 #include "Materials.h"
 #include "SavedOptions.h"
 #include "SceneSettings.h"
+#include "Showcase.h"
 #include "Track.H"
 #include "TrackHistory.h"
 #include "Utilities/GlfwInput.H"
@@ -159,6 +160,11 @@ class TrainWindow
         return showClock >= 0 && m_shot == RideShot::Auto;
     }
     void stopShow();
+    // A part of the Auto Ride within the Tech Showcase, from this cue, with
+    // its cameras: only the clock, so the settings are not kept (Showcase
+    // keeps its own); and out of it again.
+    void playShowPart(float at);
+    void endShowPart();
     // Which key does what (Options > Controls); read from data/keybinds.txt.
     KeyBinds keys;
     // The settings in data/options.txt (the renderer).
@@ -174,6 +180,8 @@ class TrainWindow
     GameMenu menu;
     // Light the Archipelago, while it is played (ADR 0045).
     JourneyPlay journey{*this};
+    // The technical document to present from, and the world it borrows.
+    Showcase showcase{*this};
 
     std::vector<std::string> texturePackNames; // "Built-in" first
     std::vector<std::string> texturePackPaths; // the same order; "" for built in

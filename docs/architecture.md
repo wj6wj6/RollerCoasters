@@ -162,6 +162,10 @@ flowchart LR
     Window --> Track[CTrack / 控制點與 trainU]
     Window --> Menu[GameMenu / Esc 選單、快捷欄、按鍵提示]
     Menu --> Callbacks
+    Menu -->|Tech Showcase| Showcase[Showcase / 技術展示：借用世界、翻頁、比較]
+    Showcase --> Pages[ShowcasePages / 每頁的文字、地點、設定與排版]
+    Showcase -->|設定、相機、列車位置，離開時還原| Settings
+    Showcase -->|playShowPart：播一段 Auto Ride| Window
     Menu --> Settings
     Menu --> Gui
     Glfw[GLFW 視窗事件 / 鍵盤、滑鼠、焦點] -->|GlfwInput| Input
@@ -252,7 +256,7 @@ flowchart LR
     Ocean -->|主場景與倒影：CullSolidBacks，陰影：兩面| BlockMesh
     View --> Effects[TrainViewEffects / 讀取光影設定]
     View --> Gui[Ui/Gui / 自己畫的方塊遊戲風介面：按鈕、滑桿、清單、像素字型]
-    Gui --> Atlas[Ui/UiAtlas + PixelFont / 程式畫的字型與元件貼圖]
+    Gui --> Atlas[Ui/UiAtlas + PixelFont + HanFont / 字型與元件貼圖]
     Gui -->|triangles + projection| GuiGl[Ui/GuiGl / 以 OpenGL 畫出]
     Gui -->|同一份頂點與矩陣| VkGui
     Effects --> Frame[renderAdvancedFrame]
@@ -405,10 +409,13 @@ flowchart LR
 | `src/App/TrainWindow.H/.cpp` | GLFW 視窗（OpenGL 相容 context，Renderer 是 Vulkan 時改成沒有 context 的視窗與 `VulkanGame`（步驟 10f，不交換緩衝區）、IME 關閉、Windows 上滾輪訊息先經自己的視窗程序；Linux 上以 `XMODIFIERS=@im=none` 關輸入法、F11 用 `glfwSetWindowMonitor`，見 [ADR 0033](adr/0033-linux-build.md)）與主迴圈 `run()`；持有唯一的 `CTrack`、`SceneSettings`、`GameMenu`、上一步歷史與 `advanceTrain()`。GLFW callback 經 `GlfwInput` 轉成 `InputEvent`，先給 `GameMenu`，沒用到才給 `TrainView`。見 [ADR 0010](adr/0010-glfw-window-and-game-menu.md)。 |
 | `src/App/WindowsKey.h/.cpp` | （`.cpp` 只在 Windows 建置）遊戲中（`TrainWindow::locksWindowsKey()`）的 Windows 鍵：`WindowsKeyGate` 決定每個按下／放開要不要吃掉（放開跟按下走同一邊，`WindowsKeyCheck` 測試），`WindowsKeyHook` 第一次遊戲中時在自己的執行緒掛 `WH_KEYBOARD_LL`，迴圈忙也不會逾時。見 [ADR 0019](adr/0019-windows-key-while-playing.md)。 |
 | `src/App/GameMenu.h/.cpp` | 用 `Ui/Gui` 畫出的介面：左上角按鍵提示、九格快捷欄、狀態列，啟動時的標題畫面（`Title`，泥土背景，不載入世界：`inWorld()` 為假時 `TrainView::worldReady()` 放掉兩個島與海床；`SelectWorld` 選島或平地，由 `CallBacks` 的 `playIsland()`／`playFlat()` 切換；`Options` 進設定畫面），以及 Esc 打開的選單（`Pause`、`Ride`、`Camera`、`Track`、`Lighting`、`World`、`Controls`、`Load Track`、`Save Track`），和取代系統訊息視窗的 `notify()`（訊息與 OK）、`confirm()`（Yes／No）；全部只讀寫 `SceneSettings` 與呼叫 `CallBacks`。 |
+| `src/App/Showcase.h/.cpp` | 技術展示（`GameMenu::Screen::Showcase`）：`enter()` 收起設定、軌道與歷史，`leave()` 放回；翻頁時套用那一頁的設定與相機、每幀讓列車或 Auto Ride 的片段循環、定時丟石頭；畫右側面板與目錄。`covers()` 告訴相機被蓋住多少（`SceneCameras::coverRight()`）。見 [ADR 0049](adr/0049-tech-showcase.md)。 |
+| `src/App/ShowcasePages.h/.cpp` | 技術展示的內容：每頁的章節、標題、說明、公式、程式位置、地點、選項與需要的 renderer，以及面板與文字的排版計算。不需視窗，由 `ShowcaseCheck` 測試。 |
 | `src/App/SceneSettings.h` | 控制項目前的值：Run、速度、ArcLength、相機（`CameraView`）、曲線種類、Edit、光影開關、時間、時間停止、水、雨、景物。介面（`GameMenu`）、`TrainView` 與 callback 都只讀寫這裡。 |
 | `src/App/CallBacks.H/.cpp` | 選單按鈕與快捷欄的動作：新增刪除控制點、步進、軌道載入儲存、Reset、Grand Tour、材質包。 |
 | `src/Ui/Gui.h/.cpp` | 方塊遊戲風的即時模式介面：每幀呼叫 `button()`、`toggle()`、`cycle()`、`slider()`、`list()` 同時畫出元件並回報是否被使用；滑鼠以 `feed()` 在幀之間送入（按下即觸發），`feed()` 回報介面是否吃掉事件；GUI 縮放照方塊遊戲的 Auto（至少留 320 x 240 單位）。`shapes()` 收別人排好的三角形（步驟 10g 的編輯輔助線），`ui::triangles(gui)` 先輸出它們再輸出元件。`backdrop()`（步驟 10h）把整個視窗鋪成暗的泥土（atlas 裡的 DIRT 格），標題與載入畫面用，兩個 renderer 相同。滾輪換成整列捲動（`wheelRows()`）。不需 OpenGL，由 `GuiCheck` 測試。見 [ADR 0009](adr/0009-own-block-game-style-ui.md)。 |
-| `src/Ui/PixelFont.h/.cpp`、`UiAtlas.h/.cpp` | 自己畫的 ASCII 像素字型（最寬 5、高 7 加一行下伸）與元件貼圖（按鈕三態、滑桿槽、面板、快捷欄格子、快捷欄圖示），合成一張 256 x 256 atlas，以九宮格伸縮。 |
+| `src/Ui/PixelFont.h/.cpp`、`UiAtlas.h/.cpp` | 自己畫的 ASCII 像素字型（最寬 5、高 7 加一行下伸）與元件貼圖（按鈕三態、滑桿槽、面板、快捷欄格子、快捷欄圖示），合成一張 1024 x 1024 atlas，以九宮格伸縮。 |
+| `src/Ui/HanFont.h/.cpp`、`HanFontData.h` | 含中文的像素字型（Cubic 11，OFL 1.1）：Big5 常用字 5,401 個、ASCII 與公式符號，`scripts/han-font.py` 產生點陣。讀 UTF-8、量寬度、依寬度斷行（句號不放行首）；`Gui::hanText()` 畫它，一個字型像素可以比 GUI 單位細。見 [ADR 0049](adr/0049-tech-showcase.md)。 |
 | `src/Ui/GuiGl.h/.cpp` | 上傳 atlas（nearest 取樣），每幀把 `ui::triangles()` 的頂點放進 vertex buffer，用小 shader（矩陣是 `Gui::projection()`）一次畫完；GL context 重建時 `forget()`。載入畫面、選單與快捷欄都由它畫。Vulkan 版是 `VulkanGui`。 |
 | `src/App/TrainView.H/.cpp` | OpenGL 畫面：場景繪製（`setProjection()` 把 `SceneCameras` 算的矩陣交給 OpenGL）、滑鼠鎖定、把輸入分給控制點編輯（`PointEditor`）與相機（`SceneCameras`），實作它們要的 `SceneView`、觸控板與滾輪訊息；狀態文字交給 `GameMenu` 畫在快捷欄上方。 |
 | `src/App/TrainViewEffects.cpp` | 把 `SceneSettings` 的光影設定轉成 `LightingFrame`，並呼叫 `renderAdvancedFrame()`。 |

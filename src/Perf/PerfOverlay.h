@@ -71,4 +71,9 @@ std::string limitedBy(const PerfStats::Summary &s, const PerfInfo &info);
 std::vector<std::string> leftLines(const PerfStats::Summary &s, const PerfInfo &info, int pixelW,
                                    int pixelH);
 void draw(ui::Gui &gui, const PerfStats &stats, const PerfInfo &info, double now);
+// The frame rate, the costs and the table alone, down the left side: where
+// something else has the right one (the Tech Showcase's panel). As wide as
+// kBriefW.
+void drawBrief(ui::Gui &gui, const PerfStats &stats, const PerfInfo &info, double now);
+constexpr int kBriefW = 168;
 } // namespace PerfOverlay

@@ -16,6 +16,8 @@
                   - F3 switches the performance screen on and off
                     (PerfOverlay.h), in place of the key hints, as a block
                     game's debug screen;
+                  - Tech Showcase, from the title and the game menu, is the
+                    technical document to present from (Showcase.h);
                   - Esc opens the game menu, whose screens (Ride, Camera,
                     Track, Video Settings, World) hold every control the
                     old side panel had. Esc goes back a screen;
@@ -87,8 +89,9 @@ class GameMenu
         Controls, // the key binds, from Options and the game menu
         LoadTrack,
         SaveTrack,
-        Notice, // notify(): a message and OK
-        Confirm // confirm(): a question, Yes and No
+        Showcase, // the Tech Showcase, beside the world it shows (Showcase.h)
+        Notice,   // notify(): a message and OK
+        Confirm   // confirm(): a question, Yes and No
     };
     static constexpr int kSlots = 9;
     static constexpr int kJourney = 2; // in Select World: Light the Archipelago
@@ -115,6 +118,9 @@ class GameMenu
     // Esc: a settings screen goes back to the game menu (or to Options before
     // the ride), the game menu to the ride. The title stays.
     void back(TrainWindow &tw);
+
+    // Out of the world, to the title (its world is let go).
+    void toTitle(TrainWindow &tw);
 
     // An event before the view sees it: true when the interface took it.
     bool input(TrainWindow &tw, const InputEvent &e);

@@ -31,6 +31,7 @@
 | `WaterSurface`、`WaterWaves` | 高度圖 3D 貼圖、GPU 波動方程、列車與雨的漣漪 |
 | `Materials`、`MaterialOptics.h` | 特殊材質（GGX、clear coat、薄膜干涉） |
 | `Ui/`、`GameMenu`、`KeyBinds` | 方塊遊戲風介面、選單、自訂按鍵 |
+| `Showcase`、`ShowcasePages` | 遊戲裡的技術展示：本文件的重點做成 27 頁，旁邊就是即時畫面 |
 | `PerfStats`、`PerfGpu`、`PerfOverlay` | F3 效能畫面（CPU 計時與 GPU timestamp query） |
 | `Vulkan*` | Vulkan 後端（同一套場景與 shader 轉成 SPIR-V） |
 

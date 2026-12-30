@@ -479,6 +479,8 @@ void TrainWindow::run()
                 advanceTrain(static_cast<float>(seconds / kStepSeconds));
             damageMe();
         }
+        if (shown)
+            showcase.advance(now);
         // Light the Archipelago: its train and cameras move by its own rules
         journey.sync(m_muted);
         if (journey.active())
@@ -501,8 +503,10 @@ void TrainWindow::run()
         m_running = settings.run && !settings.frozen &&
                     (showClock < 0 || (trainView->frameShowsScene && shown));
         if (!automated)
-            audio.update(m_running && !m_muted && showClock >= 0 ? TourShow::elapsedAt(showClock)
-                                                                 : -1,
+            // (not under someone presenting)
+            audio.update(m_running && !m_muted && showClock >= 0 && !showcase.active()
+                             ? TourShow::elapsedAt(showClock)
+                             : -1,
                          restartAudio && m_running);
         if (perfShown && now - m_lastDraw >= kPerfRefreshSeconds)
             trainView->damage(1);
@@ -546,6 +550,7 @@ void TrainWindow::drawNow()
         trainView->automation && trainView->automation->mode == AppControl::Mode::Benchmark;
     perf.setEnabled(benchmark || (menu.perfShown && !automated));
     perf.beginFrame(PerfStats::clock(), benchmark || m_moving);
+    trainView->cameras.coverRight(showcase.covers());
     trainView->draw();
     // (Vulkan shows its frame in draw(): VulkanRenderer::drawFrame)
     if (!vulkan)
@@ -691,7 +696,7 @@ void TrainWindow::layOutInterface()
     if (trainView->frameShowsScene && journey.active() && !menu.hudHidden && !menu.open())
         journey.layOut(gui);
     // The Auto Ride's story, part of the show: in its pictures too.
-    if (trainView->frameShowsScene && showClock >= 0)
+    if (trainView->frameShowsScene && showClock >= 0 && !showcase.active())
     {
         if (!menu.hudHidden)
             drawCaption(gui);
@@ -818,9 +823,28 @@ void TrainWindow::stopShow()
     setCamera(settings.camera);
 }
 
+void TrainWindow::playShowPart(float at)
+{
+    m_shot = RideShot::Auto;
+    settings.run = true;
+    TourShow::elapsedAt(at); // (as in beginShow())
+    seekShow(at);
+    trainView->cameraChanged();
+    m_running = false;
+}
+
+void TrainWindow::endShowPart()
+{
+    if (showClock < 0)
+        return;
+    showClock = -1;
+    chaseBlend = 0;
+    m_running = false;
+}
+
 void TrainWindow::input(const InputEvent &e)
 {
-    if (showClock >= 0)
+    if (showClock >= 0 && !showcase.active())
     {
         if (e.type == InputType::KeyDown)
         {
@@ -1052,6 +1076,7 @@ void TrainWindow::dropCallback(GLFWwindow *w, int count, const char **paths)
     if (tw->automated || !tw->trainView->frameShowsScene)
         return; // no interface yet to show what was added
     tw->stopShow();
+    tw->showcase.leave();
     tw->menu.dropped(*tw, std::vector<std::string>(paths, paths + count));
 }
 
@@ -1312,6 +1337,13 @@ bool TrainWindow::applyOptions(const AppControl::Options &options, std::string &
     }
     if (options.journeyAt >= 0)
         journey.preview(options.journeyAt, options.journeyRide);
+    if (options.showcasePage >= 0)
+    {
+        showcase.enter();
+        showcase.go(options.showcasePage - 1);
+        if (options.showcaseChoice > 0)
+            showcase.choose(options.showcaseChoice - 1);
+    }
     if (options.flyPose)
         trainView->cameras.flyCam.setPose(options.fly[0], options.fly[1], options.fly[2],
                                           options.fly[3], options.fly[4]);

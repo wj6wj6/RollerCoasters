@@ -145,6 +145,19 @@ int main()
                options.menu == AppControl::Menu::Track,
            "--menu opens a game menu screen for the screenshot");
     expect(refused({"--menu", "inventory"}), "an unknown menu screen is refused");
+    expect(parses({"--showcase", "0"}, options, error) && options.showcasePage == 0,
+           "--showcase 0 opens the Tech Showcase's contents, for a person too");
+    expect(parses({"--screenshot", "a.png", "--showcase", "1:3"}, options, error) &&
+               options.showcasePage == 1 && options.showcaseChoice == 3,
+           "--showcase opens a page with one of its choices");
+    expect(refused({"--showcase", "999"}) && refused({"--showcase", "1:9"}) &&
+               refused({"--showcase", "0:1"}) && refused({"--showcase", "1:"}) &&
+               refused({"--showcase", "x"}),
+           "a page or a choice there is not is refused");
+    expect(refused({"--showcase", "2", "--time", "3"}) &&
+               refused({"--showcase", "2", "--menu", "pause"}) &&
+               parses({"--showcase", "2", "--fly", "0,100,0,0,0"}, options, error),
+           "a page has its own hour and screen, but can be looked at from elsewhere");
     expect(parses({"--screenshot", "a.png", "--menu", "materials"}, options, error) &&
                options.menu == AppControl::Menu::Materials,
            "--menu materials opens Video Settings > Materials");

@@ -173,6 +173,8 @@ add_library(RollerCoastersCore STATIC
     src/Render/Common/Frustum.h src/Render/Common/Frustum.cpp
     src/App/GraphicsSettings.h src/App/GraphicsSettings.cpp
     src/App/GameMenu.h src/App/GameMenu.cpp
+    src/App/Showcase.h src/App/Showcase.cpp
+    src/App/ShowcasePages.h src/App/ShowcasePages.cpp
     src/App/ExpeditionCutscene.h src/App/ExpeditionCutscene.cpp
     src/App/JourneyHud.h src/App/JourneyHud.cpp
     src/App/JourneyPlay.h src/App/JourneyPlay.cpp src/App/JourneyBuild.cpp
@@ -248,6 +250,7 @@ add_library(RollerCoastersCore STATIC
     src/Edit/TransformGizmo.h src/Edit/TransformGizmo.cpp
     src/Ui/Gui.h src/Ui/Gui.cpp
     src/Ui/GuiGl.h src/Ui/GuiGl.cpp
+    src/Ui/HanFont.h src/Ui/HanFontData.h src/Ui/HanFont.cpp
     src/Ui/PixelFont.h src/Ui/PixelFont.cpp
     src/Ui/UiAtlas.h src/Ui/UiAtlas.cpp
     src/Render/Common/UnderwaterOptics.h
@@ -413,6 +416,7 @@ endif()
 # project's documents stay in the repository.
 install(TARGETS RollerCoasters RUNTIME DESTINATION .)
 install(FILES docs/player-guide.txt DESTINATION . RENAME 使用說明.txt)
+install(FILES docs/licenses/Cubic-11-OFL.txt DESTINATION licenses) # HanFont's glyphs
 install(DIRECTORY DESTINATION TrackFiles)
 # where the user puts texture packs (TexturePack.h); none is shipped
 install(DIRECTORY DESTINATION texturepacks)

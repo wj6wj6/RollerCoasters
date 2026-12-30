@@ -2,14 +2,14 @@
 
 ## 有什麼
 
-- 啟動時先出現標題畫面：方塊字的 `RollerCoasters`、`Play`、`Load Track...`、`Options...`（Ride、Camera、Lighting、World 設定）、`Quit`，左下角版本。`Play` 打開 `Select World`：`Grand Tour Island` 與 `Flat Island` 兩列（小圖、名稱、說明、是否已有存檔），點選有白框，雙擊、Enter 或 `Play Selected World` 進入，`Cancel`／Esc 回標題。像方塊遊戲，標題與 `Play` 之前的畫面不載入世界，背景是深色泥土；進入世界時才從存檔讀入（沒有存檔就生成）並顯示載入畫面，`Quit to Title` 後放掉整個世界，`Scenery` 切換時放掉另一個島，記憶體只留正在玩的世界（F3 的 `Mem` 看得到下降）。自動化模式（`--screenshot`、`--doctor` 等）不顯示標題畫面。
+- 啟動時先出現標題畫面：方塊字的 `RollerCoasters`、`Play`、`Tech Showcase`、`Load Track...`、`Options...`（Ride、Camera、Lighting、World 設定）、`Quit`，左下角版本。`Play` 打開 `Select World`：`Grand Tour Island` 與 `Flat Island` 兩列（小圖、名稱、說明、是否已有存檔），點選有白框，雙擊、Enter 或 `Play Selected World` 進入，`Cancel`／Esc 回標題。像方塊遊戲，標題與 `Play` 之前的畫面不載入世界，背景是深色泥土；進入世界時才從存檔讀入（沒有存檔就生成）並顯示載入畫面，`Quit to Title` 後放掉整個世界，`Scenery` 切換時放掉另一個島，記憶體只留正在玩的世界（F3 的 `Mem` 看得到下降）。自動化模式（`--screenshot`、`--doctor` 等）不顯示標題畫面。
 - Windows 上從檔案總管點兩下只出現遊戲視窗，沒有終端；從終端執行時（例如 `--version`、`--doctor`）文字印在那個終端。
 - 世界沒建好就進入會出現載入畫面（深色泥土背景、階段文字、綠色進度條）；生成好的世界存在 exe 旁的 `data\saves\*.world`，下次啟動直接讀檔。
 - 選 `Grand Tour Island` 進入 `Grand Tour` 展示：`Train` 相機、`Run` 沒有開、列車停在上岸處。
 - 全畫面場景，GLFW 視窗；左上角按鍵提示（Esc、`P`、`T`、`[ ]`、`1-9`、F1），下方九格快捷欄（`1`–`5` 相機、`6` Edit、`7` 新增點、`8` 刪除點、`9` Run），快捷欄上方是狀態列與剛選的格子名稱。
 - F3 切換效能畫面（見 [performance.md](performance.md)），開著時取代左上角按鍵提示；F1 連它一起隱藏。
 - F11 切換全螢幕（視窗所在的螢幕、原生解析度），再按一次回到原本的視窗位置與大小（原本最大化的話仍最大化）；`Lighting` 有同一個 `Fullscreen` 開關。
-- Esc 選單：`Back to Ride`、`Ride`、`Camera`、`Track`、`Lighting`、`World`、`Grand Tour`、`Quit to Title`；子畫面各有 `Done`，Esc 回上一層。
+- Esc 選單：`Back to Ride`、`Ride`、`Camera`、`Track`、`Lighting`、`World`、`Grand Tour`、`Tech Showcase`（見 [showcase.md](showcase.md)）、`Quit to Title`；子畫面各有 `Done`，Esc 回上一層。
 - Renderer（Vulkan 搬遷步驟 2，[ADR 0022](../../../../../docs/adr/0022-vulkan-alongside-opengl.md)）：`Lighting` 的 `Renderer: OpenGL / Vulkan` 像方塊遊戲的畫面設定，選了立刻存進 exe 旁的 `data\options.txt`（`renderer:vulkan`），選的和這次在畫的不同時問 `Restart now to draw with Vulkan?`（或 `... with OpenGL?`），Yes 關掉並重開程式，No 則下次啟動生效（旁邊顯示 `Next start`；Vulkan 在畫時顯示 `The default`（步驟 10f 時是 `No editing yet`，10g–10n 是 `A few effects later`），OpenGL 時 `Draws everything`）。沒有 `data\options.txt` 時預設 Vulkan（步驟 10 結束時改的）。步驟 10f 起 Vulkan 畫的是遊戲本身（見下面「遊戲用 Vulkan 畫」）；步驟 2–10e 時是 Vulkan 預覽：另一個視窗（沒有 OpenGL），把畫面清成天空色、48 秒過一天，上面用 Vulkan 畫方塊遊戲風的設定畫面（步驟 4）：左上角四行數字，下方按鈕 `Frames in Flight: 1/2/3`、`VSync: ON/OFF`、`CPU Work 8 ms: ON/OFF`、`GPU Work: 0/4/8/16 ms`、`Back to OpenGL`，滑鼠移上去變色、按下和對應按鍵效果相同，F1 隱藏與顯示。
 - 預覽的標題也顯示時刻、fps、幾幀在跑與 vsync、CPU 假負載、GPU 時間、CPU 等 fence／acquire 的毫秒數、顯卡與按鍵提示；`1`／`2`／`3` 切幾幀同時在跑，`C` 讓 CPU 每幀在等完 fence 之後忙 8 ms，`G` 讓 GPU 每幀約忙 0／4／8／16 ms（標題 `gpu X ms (work Y ms)`），`V` 切 vsync（關掉時標題顯示 `MAILBOX` 或 `IMMEDIATE`）；Esc 在同一次執行改開 OpenGL 並把設定改回 OpenGL，關掉視窗則結束程式、設定保留。Vulkan 開不起來時也改開 OpenGL，標題畫面先顯示 `Renderer` 通知與原因。命令列 `--renderer opengl|vulkan` 優先於存檔；自動模式沒給 `--renderer` 時一律 OpenGL。
 - 方塊島（步驟 5）：預覽一開先在畫面中間顯示 `Building the island NN%`，建好後介面下面是整座島（方塊與植物，像 Lighting 關掉時的燈光；還沒有水、玻璃、太陽與陰影，海的地方是天空色），相機像方塊遊戲標題畫面一樣慢慢繞著島轉，左上角多一行 `island: N of M chunks, D draws, X MB of vertices`。`--doctor` 多一項 `vulkan island`（畫了幾個分塊、幾次 draw call），它的 60 幀從島建好才開始算。

@@ -38,7 +38,7 @@ pwsh -File scripts/check.ps1 -Stage all -Config Release
 
 交付 `out/package/Release/`。目標機器需 Windows x64、支援 OpenGL 的顯示驅動，以及 Microsoft Visual C++ x64 Runtime（2015 之後的 v14 系列，需不舊於建置所用的 Visual Studio 版本）。
 使用 Clang 封裝時加上 `-Compiler clang`，交付目錄改為 `out/package/clang/Release/`，執行期前置需求相同。
-交付目錄只有程式、它要讀的檔案、`licenses/`（NVIDIA 元件的授權）與一頁 `使用說明.txt`（來源是 `docs/player-guide.txt`，啟動方式、按鍵或 DLSS 訊息改變時一起改）。README、`docs/` 與其他開發文件不會放進去。安裝不會刪掉舊檔，以前封裝過的 `out/package/` 可能還留著舊文件；要發布時安裝到新的空資料夾。
+交付目錄只有程式、它要讀的檔案、`licenses/`（中文像素字型 Cubic 11 與 NVIDIA 元件的授權）與一頁 `使用說明.txt`（來源是 `docs/player-guide.txt`，啟動方式、按鍵或 DLSS 訊息改變時一起改）。README、`docs/` 與其他開發文件不會放進去。安裝不會刪掉舊檔，以前封裝過的 `out/package/` 可能還留著舊文件；要發布時安裝到新的空資料夾。
 目前未包含安裝程式、程式簽章與自動更新；正式對外發布前應另行規劃。
 交付目錄不含任何材質包，只有空的 `texturepacks/` 資料夾，使用者把自己的材質包放進去（見 README「材質包」）。
 `assets/` 隨建置（post-build 複製到 exe 旁）與安裝一起交付，目前只有海面 `Height Map` 模式的 `assets/heightmaps/waves.png`；少了它程式仍可執行，只是 `Height Map` 改用程式產生的替代圖並在 stderr 說明。

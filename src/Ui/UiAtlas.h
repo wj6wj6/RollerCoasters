@@ -2,7 +2,8 @@
      File:        UiAtlas.h
 
      Comment:     One RGBA texture with everything the interface draws:
-                  the pixel font (PixelFont.h), the widget skins (buttons,
+                  the pixel font (PixelFont.h), the one with
+                  Chinese (HanFont.h), the widget skins (buttons,
                   slider, panels, hotbar slots) and the hotbar's icons, all
                   drawn in code in the program's own slate-grey style. Gui.h turns
                   widgets into quads that sample this atlas; GuiGl.h
@@ -20,7 +21,7 @@ namespace ui
 {
 namespace UiAtlas
 {
-constexpr int kSize = 256; // the atlas is kSize x kSize texels
+constexpr int kSize = 1024; // the atlas is kSize x kSize texels
 
 // The font: character c's cell is at fontCell(c), PixelFont::kCell square.
 void fontCell(char c, int &x, int &y);
@@ -69,6 +70,11 @@ void iconCell(IconId id, int &x, int &y);
 // top left at (kDirtX, kDirtY): the backdrop behind the title and the
 // loading screen (Gui::backdrop), the same for OpenGL and Vulkan.
 constexpr int kDirtX = 0, kDirtY = 128, kDirtSize = 32;
+
+// HanFont's glyphs, white: the top left texel of a cell, its columns from
+// the glyph's own left. The ASCII and signs are right of the skins, the
+// Chinese below everything else.
+void hanCell(int cell, int &x, int &y);
 
 // The atlas as RGBA, row 0 at the top, kSize x kSize.
 std::vector<unsigned char> build();

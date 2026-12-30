@@ -574,7 +574,7 @@ void TrainView::layOutEditOverlay()
     const bool building = editor.flyBuilding();
     const int aimed = building ? editor.crosshairPoint() : -1;
     editor.paintPlacing(painter, building, aimed);
-    if (tw->settings.camera == CameraView::Fly)
+    if (tw->settings.camera == CameraView::Fly && !tw->showcase.presenting())
         paintCrosshair(painter, w(), h());
 
     // the interface shows it above the hotbar (GameMenu.cpp)

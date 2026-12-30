@@ -114,7 +114,7 @@ bool VulkanGui::makeAtlas(std::string &error)
     std::memcpy(mapped, pixels.data(), pixels.size());
     vkUnmapMemory(m_device, stagingMemory);
 
-    // 2. The image: 256 x 256 RGBA, to be copied into and then sampled.
+    // 2. The image: UiAtlas::kSize square, RGBA, to be copied into and then sampled.
     //    UNORM, as the swapchain: the atlas's bytes are used as they are.
     VkImageCreateInfo image{};
     image.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;

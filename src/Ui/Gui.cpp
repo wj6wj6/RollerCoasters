@@ -6,6 +6,7 @@
 *************************************************************************/
 
 #include "Gui.h"
+#include "HanFont.h"
 #include "PixelFont.h"
 #include "../Render/Common/MatrixMath.h"
 
@@ -448,6 +449,35 @@ bool ui::Gui::textField(const Rect &r, std::string &value, size_t maxLength)
     const int y = r.y + (r.h - PixelFont::kAscent) / 2;
     text(r.x + 4, y, shown + "_", kWhite);
     return value != before;
+}
+
+void ui::Gui::hanText(float x, float y, const std::string &utf8, int dot, Color c)
+{
+    const float unit = static_cast<float>(dot) / static_cast<float>(m_scale);
+    // on whole window pixels, or nearest sampling drops rows
+    const float scale = static_cast<float>(m_scale);
+    const float left = std::floor(x * scale) / scale, top = std::floor(y * scale) / scale;
+    for (int pass = 0; pass < 2; ++pass) // the shadow under all of it, then the text
+    {
+        const float shift = pass == 0 ? unit : 0.0f;
+        const Color tint = pass == 0 ? Color{0, 0, 0, static_cast<unsigned char>(c.a * 3 / 4)} : c;
+        float pen = left;
+        for (size_t at = 0; at < utf8.size();)
+        {
+            const char32_t code = HanFont::next(utf8, at);
+            const HanFont::Glyph glyph = HanFont::glyph(code);
+            if (code != U' ')
+            {
+                int u = 0, v = 0;
+                UiAtlas::hanCell(glyph.cell, u, v);
+                quad(pen + static_cast<float>(glyph.left) * unit + shift, top + shift,
+                     static_cast<float>(HanFont::kColumns) * unit,
+                     static_cast<float>(glyph.rows) * unit, u, v, HanFont::kColumns, glyph.rows,
+                     tint);
+            }
+            pen += static_cast<float>(glyph.advance) * unit;
+        }
+    }
 }
 
 void ui::Gui::backdrop()

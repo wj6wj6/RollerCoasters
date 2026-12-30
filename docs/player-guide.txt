@@ -3,6 +3,7 @@
 開始玩
 1. 把整個 zip 解壓縮，不要在 zip 裡直接執行，也不要只拿出 RollerCoasters.exe。
 2. 執行 RollerCoasters.exe，按 Play 選世界，或按 Auto Ride 看自動展示。
+3. 想看遊戲用了哪些技術，按 Tech Showcase。左右鍵換頁，上下鍵切換比較，Esc 離開。
 
 群島遠征（Light the Archipelago，需 Vulkan）
   在 Play 選擇群島。沿舊鐵路修橋、接回旅人，讓各地重新亮起。
@@ -24,7 +25,7 @@
   TrackFiles     自己的軌道檔
   texturepacks   材質包（.zip 或資料夾）
   data           設定與世界存檔，第一次執行後出現
-  licenses       NVIDIA 元件的授權
+  licenses       字型與 NVIDIA 元件的授權
 
 開啟 DLSS（要 NVIDIA RTX 顯示卡）
   Esc → Video Settings → DLSS & Scaling，DLSS 選 Quality。

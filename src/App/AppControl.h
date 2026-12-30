@@ -125,7 +125,12 @@ struct Options
     int smoothTrain = -1;
     Switch cage = Switch::Keep; // Ride > Cage
     Menu menu = Menu::None;     // --menu: a game menu screen left open
-    int waves = -1;             // --waves: World > Waves (WaveModel), negative keeps it
+    // --showcase: the Tech Showcase open at a page from 1 (0 its contents; no
+    // more than there are), and that page's choice from 1 (0 the one it opens
+    // with); negative: not
+    int showcasePage = -1;
+    int showcaseChoice = 0;
+    int waves = -1; // --waves: World > Waves (WaveModel), negative keeps it
     // --materials: the special materials off, or their reflections from the
     // sky only or traced on screen (Materials::Reflections); negative keeps it
     int materials = -1;

@@ -379,6 +379,14 @@ int main()
     for (const ui::Quad &q : gui.quads())
         inside = inside && q.x0 >= 0 && q.y0 >= 0 && q.x1 <= 640.0f && q.y1 <= 480.0f;
     expect(inside, "the F3 screen draws inside a 320 x 240 unit window");
+    ui::Gui brief;
+    brief.beginFrame(640, 480, 2);
+    PerfOverlay::drawBrief(brief, perf, info, 300 / 60.0);
+    bool atLeft = !brief.quads().empty();
+    for (const ui::Quad &q : brief.quads())
+        atLeft = atLeft && q.x0 >= 0 && q.y0 >= 0 && q.y1 <= 480.0f &&
+                 q.x1 <= 2.0f * PerfOverlay::kBriefW + 2.0f;
+    expect(atLeft, "the short F3 screen keeps to the left side of that window");
     const std::vector<std::string> left =
         PerfOverlay::leftLines(perf.summary(300 / 60.0, 1.0), info, 640, 480);
     expect(left.size() > 5 && left[1].find("fps") != std::string::npos &&
