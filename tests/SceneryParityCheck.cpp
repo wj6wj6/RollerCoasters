@@ -39,6 +39,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -406,7 +407,9 @@ int main(int argc, char **argv)
     const CTrack track = demoRide();
     const std::vector<float> path = pathEveryUnit(track, kSpline);
     std::vector<LandWorld::PackedChunk> chunks;
-    LandWorld::PackedChunk trestles{}, moving{};
+    // These snapshots outlive the temporary world. Keep them off the test stack.
+    const auto snapshots = std::make_unique<std::array<LandWorld::PackedChunk, 2>>();
+    auto &[trestles, moving] = *snapshots;
     std::vector<VulkanTerrain::Picture> movingPictures;
     {
         LandWorld world;
@@ -448,7 +451,8 @@ int main(int argc, char **argv)
                 moved = std::memcmp(moving.solid.memory[i].pos, later.solid.memory[i].pos,
                                     sizeof(moving.solid.memory[i].pos)) != 0;
             expect(asMany && moved, "half a second on, as many vertices, and they have moved");
-            LandWorld::PackedChunk blossoms{}, replay{}, birds{};
+            const auto frames = std::make_unique<std::array<LandWorld::PackedChunk, 3>>();
+            auto &[blossoms, replay, birds] = *frames;
             LandWorld::movingPacked(*movers, kSeconds, blossoms, 57.2f);
             LandWorld::movingPacked(*movers, kSeconds, birds, 46.2f);
             LandWorld::movingPacked(*movers, kSeconds, replay, 57.2f);
