@@ -1097,10 +1097,22 @@ void VulkanTerrain::showPieces(const std::vector<int> &numbers, float dt)
 
 void VulkanTerrain::copyBatch(VkCommandBuffer commands, VkBuffer staging)
 {
+    // All destinations are new spans or have retired after every reader's
+    // fence. The copies wait for the last frame's vertices to be read all the
+    // same (an execution dependency, nothing to flush): the validation layer
+    // takes an indexed draw to read the whole of its vertex buffer, and calls
+    // a copy to any other part of it a hazard.
+    VkMemoryBarrier2 read{};
+    read.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+    read.srcStageMask = VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT;
+    read.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    VkDependencyInfo before{};
+    before.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    before.memoryBarrierCount = 1;
+    before.pMemoryBarriers = &read;
+    vkCmdPipelineBarrier2(commands, &before);
     vkCmdCopyBuffer(commands, staging, m_vertexBuffer, static_cast<uint32_t>(m_copies.size()),
                     m_copies.data());
-    // All destinations are new spans or have retired after every reader's
-    // fence. Only the transfer -> reader dependency is needed.
     VkBufferMemoryBarrier2 written[2] = {};
     VkBufferMemoryBarrier2 &b = written[0];
     b.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
