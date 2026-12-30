@@ -621,7 +621,7 @@ void JourneyGame::changed()
     m_route.follow(m_net); // (a train that stands goes on standing: see lay())
 }
 
-int JourneyGame::lay(const RailNetwork::Plan &wanted)
+int JourneyGame::addRails(const RailNetwork::Plan &wanted)
 {
     const RailNetwork::Plan plan = allowed(wanted);
     if (!plan.ok())
@@ -631,10 +631,52 @@ int JourneyGame::lay(const RailNetwork::Plan &wanted)
     if (end < 0)
         m_undo.pop_back();
     changed();
+    return end;
+}
+
+int JourneyGame::lay(const RailNetwork::Plan &wanted)
+{
+    const int end = addRails(wanted);
     // Whatever it was about to do, a train at rest or with nobody on it does
     // not set off because there are rails: it waits for its driver's lever.
     if (end >= 0 && (!manned() || fabsf(m_speed) <= kAtRest))
         stand();
+    return end;
+}
+
+RailNetwork::Plan JourneyGame::cabPlan(float heading, bool straight) const
+{
+    RailNetwork::Spot from;
+    from.anchor = railsEnd();
+    if (!manned() || meeting() || from.none() || stoppedBy() >= 0)
+        return {};
+    // Looking ahead snaps to the matching abutment, even over open water.
+    if (straight)
+        for (const Crossing &bridge : m_crossings)
+            if (from.anchor == bridge.from || from.anchor == bridge.to)
+            {
+                RailNetwork::Spot to;
+                to.anchor = from.anchor == bridge.from ? bridge.to : bridge.from;
+                if (m_net.there(to))
+                    return allowed(m_net.plan(from, to));
+            }
+    const Pnt3f end = m_net.at(from).at;
+    constexpr float reach = 120.0f;
+    return allowed(m_net.planAbout(
+        from, Pnt3f(end.x + reach * cosf(heading), 0.0f, end.z + reach * sinf(heading))));
+}
+
+int JourneyGame::layFromCab(const RailNetwork::Plan &plan)
+{
+    if (!manned() || meeting() || !plan.ok() || plan.from.anchor < 0 ||
+        plan.from.anchor != railsEnd() || stoppedBy() >= 0)
+        return -1;
+    const bool waiting = standing() && m_route.length() - distance() <= 1.2f;
+    // W may have opened the throttle in this very frame, before any movement.
+    // Only construction away from the cab has the automatic parking rule.
+    const int end = addRails(plan);
+    if (end >= 0 && waiting && m_route.length() - distance() > 1.2f)
+        go();
     return end;
 }
 

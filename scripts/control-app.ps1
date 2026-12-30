@@ -74,6 +74,7 @@ $Scenarios = @(
     @{ Name = 'ride-expedition-start'; Args = @('--journey-ride', '2', '--frames', '4', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'ride-expedition-approach'; Args = @('--journey-ride', '1', '--frames', '4', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'ride-expedition-bridge'; Args = @('--journey-ride', '6', '--frames', '4', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
+    @{ Name = 'ride-expedition-build'; Args = @('--journey-ride', '15', '--test-steps', 'left-down,0.5,left-up,2', '--frames', '4', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'ride-expedition-wait'; Args = @('--journey-ride', '15', '--frames', '4', '--graphics', 'high', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'journey-start'; Args = @('--journey', '2', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }
     @{ Name = 'journey-wheels'; Args = @('--journey', '11', '--frames', '90', '--graphics', 'medium', '--renderer', 'vulkan'); Expect = 0; Shot = $true }

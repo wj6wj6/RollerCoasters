@@ -1092,7 +1092,7 @@ void GameMenu::drawPause(TrainWindow &tw, ui::Gui &gui)
         constexpr const char *kHints[3][3] = {
             {"P: Auto Ride   W S: speed   X: brake   C: roll   Shift: steam",
              "A D: forks   R: turn round   H: whistle   E: step off",
-             "Tab: build with the drone   M: map   V: view   G: look round"},
+             "Hold left: build   Tab: drone   M: map   V: view   G: look"},
             {"Shift: run   Space: jump, again: glide   E: board",
              "Hold F: anchor   Hold R: call the train   B: throw a stone",
              "Tab: build with the drone   M: map   Hold T: pocket watch"},

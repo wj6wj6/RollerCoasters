@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(RollerCoasters VERSION 0.2.0 LANGUAGES C CXX)
+project(RollerCoasters VERSION 0.2.1 LANGUAGES C CXX)
 
 # Windows x64 with MSVC or clang-cl (Win32 input, the bundled OpenGL import
 # libraries), or Linux on X11 (Wayland desktops through XWayland) with the

@@ -1179,6 +1179,8 @@ std::string JourneyHud::help(const View &v)
             return v.guide ? "[W]  Drive on      [P]  Auto Ride      [E]  Step off"
                            : "[W]  Start the train      [P]  Auto Ride";
         return "The great lamps have gone dark.  [W]  Start the train";
+    case Step::Lay:
+        return "[Left click] Build and ride   Hold to keep building   [Tab] Drone";
     case Step::Turn:
         return "The end of the line.  [R]  Turn the train round";
     case Step::Faster: // (on an expedition a great lamp wakes with its town)

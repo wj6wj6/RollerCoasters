@@ -204,6 +204,7 @@ void JourneyPlay::enter(bool again)
     m_time = 0.0f;
     m_wasPouring = false;
     m_wasLit = 0;
+    m_laying = false;
     m_showsMap = false;
     m_byHand = 0;
     m_driven = 0.0f;
@@ -406,6 +407,7 @@ void JourneyPlay::change(Mode to)
     m_tw.trainView->cameras.flyCam.stop();
     if (to != Mode::Ride)
         m_autoRide = false;
+    m_laying = false;
     m_mode = to;
     if (to == Mode::Ride)
         sitBack();
@@ -653,7 +655,10 @@ void JourneyPlay::sync(bool muted)
     const bool playing = m_begun && !m_tw.menu.open() && !m_away && !m_tw.settings.frozen;
     const bool wanted = playing && !m_tw.automated && !m_tests.opened();
     if (!playing)
+    {
+        m_laying = false;
         m_cutscene.hold(false);
+    }
     if (wanted != view.mouseIsCaptured())
         view.setMouseCaptured(wanted);
     if (m_tw.automated)
@@ -765,15 +770,9 @@ void JourneyPlay::play(float seconds)
     }
     const int lamps = m_game.seaLampsLit();
     m_game.advance(seconds);
-    // Over where the rails end: they are laid from the drone, and a train that
-    // stands waits for its driver.
-    if (m_autoRide && seconds > 0.0f && !m_game.autoRide())
-    {
+    // Leave cruise armed at a break, but yield at a closed obstacle.
+    if (m_autoRide && seconds > 0.0f && !m_game.autoRide() && !endsHere())
         m_autoRide = false;
-        // (what is shut says so itself: see worksGoOn())
-        if (endsHere())
-            m_hud.say("Auto Ride stops where the rails end   [Tab] Build", 4.0f);
-    }
     m_cutscene.watch(m_game, seconds);
     if (m_game.expedition())
     {
@@ -874,8 +873,14 @@ void JourneyPlay::advance(float seconds)
     showWorld();
     showRails(false);
     showTrestles();
+    if (m_cutscene.playing() || m_game.meeting() || m_tests.opened() || m_showsMap)
+        m_laying = false;
     if (!m_playsItself && !m_cutscene.playing())
+    {
         aim();
+        if (m_laying && seconds > 0.0f && m_mode == Mode::Ride)
+            extendFromCab(false);
+    }
     if (m_time - m_keptAt > 15.0f)
         keep();
 }
@@ -1872,6 +1877,7 @@ bool JourneyPlay::key(const InputEvent &e)
     // (at any time, in a scene too; once, however long it is held)
     if (e.type == InputType::KeyDown && ((key == Key::F + 9 && key == m_down) || m_tests.key(key)))
     {
+        m_laying = false;
         m_down = key == Key::F + 9 ? key : m_down;
         m_tw.damageMe();
         return true;
@@ -1929,6 +1935,7 @@ bool JourneyPlay::key(const InputEvent &e)
         sendDrone();
         return true;
     case 'm':
+        m_laying = false;
         m_showsMap = !m_showsMap;
         return true;
     case 't': // (an ordinary journey has no watch: there it stops the time)
@@ -2065,7 +2072,7 @@ bool JourneyPlay::drive(int key)
         }
         else if (m_game.meeting() || !m_game.autoRide())
         {
-            m_hud.say(endsHere() ? "No track ahead.  [Tab] Build   [R] Turn around"
+            m_hud.say(endsHere() ? "[Left click] Build and ride   [Tab] Drone"
                       : m_game.stoppedBy() >= 0
                           ? "The way is shut.  [E] Step off and open it by hand"
                           : "Wait until the train is ready to move forward");
@@ -2097,6 +2104,7 @@ bool JourneyPlay::drive(int key)
         m_game.slower();
         break;
     case 'x':
+        m_laying = false;
         m_game.brake();
         break;
     case ' ':
@@ -2150,6 +2158,7 @@ bool JourneyPlay::mouse(const InputEvent &e)
     case InputType::Unfocus:
     case InputType::Hide:
         m_away = true;
+        m_laying = false;
         // (the keys that are held never come up here)
         m_down = 0;
         std::fill(std::begin(m_held), std::end(m_held), false);
@@ -2219,6 +2228,11 @@ bool JourneyPlay::mouse(const InputEvent &e)
         }
         else if (m_mode == Mode::Look || m_showsMap || m_cutscene.playing())
             return true; // (nothing to be seen there to click at)
+        else if (m_begun && m_mode == Mode::Ride && e.button == Mouse::Left)
+        {
+            m_laying = true;
+            extendFromCab(true);
+        }
         else if (!chooses() && !(m_mode == Mode::Foot && e.button == Mouse::Right))
             return true; // (nor is anything built by who only rides or walks)
         else if (m_begun && e.button == Mouse::Left)
@@ -2246,6 +2260,8 @@ bool JourneyPlay::mouse(const InputEvent &e)
             raise(e.dy < 0.0f ? 1 : -1); // (away from you is -dy)
         return true;
     case InputType::Release:
+        if (e.button == Mouse::Left)
+            m_laying = false;
         return true;
     case InputType::KeyDown:
         // (what key() has no use for is not for the editor or the waves)

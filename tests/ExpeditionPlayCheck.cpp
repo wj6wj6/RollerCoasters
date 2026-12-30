@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -682,6 +683,27 @@ void checkKept()
     }
 }
 
+// Test the driver on a copy, leaving the same break for the drone checks.
+void checkCab(const JourneyGame &game, RailNetwork::Spot farBank, bool moving)
+{
+    auto cab = std::make_unique<JourneyGame>(game);
+    if (moving)
+    {
+        cab->go();
+        for (int i = 0; i < 20; ++i)
+            cab->advance(kFrame);
+    }
+    const float speed = cab->speed();
+    const auto repair = cab->cabPlan(0.0f, true);
+    expect(repair.ok() && repair.to == farBank && cab->layFromCab(repair) >= 0,
+           "left click snaps the break to the opposite bank");
+    if (moving)
+        expect(speed > 0.0f && cab->speed() == speed, "building preserves the moving cart's speed");
+    cab->advance(kFrame);
+    expect(cab->speed() > 0.0f, "build and ride without another key");
+    expect(cab->layFromCab(repair) < 0, "cannot repeat a stale repair");
+}
+
 // P: the train by itself on the rails there are, and no further.
 void checkAutoRide()
 {
@@ -711,6 +733,7 @@ void checkAutoRide()
     RailNetwork::Spot from, to;
     from.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, false);
     to.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::BROOK_BRIDGE, true);
+    checkCab(game, to, false);
     const Pnt3f bridge = game.front().at;
     expect(game.lay(game.net().plan(from, to)) >= 0, "repair without touching the throttle");
     for (float t = 0; t < 6; t += kFrame)
@@ -728,6 +751,17 @@ void checkAutoRide()
     from.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::HARBOUR_BRIDGE, false);
     to.anchor = JourneyMap::crossingEnd(game.net(), RealmRails::HARBOUR_BRIDGE, true);
     expect(before(game, from.anchor, 60.0f), "approach the half-sunken bridge");
+    checkCab(game, to, true);
+    {
+        auto cab = std::make_unique<JourneyGame>(game);
+        cab->go();
+        cab->faster();
+        const int lever = cab->lever();
+        expect(cab->layFromCab(cab->cabPlan(0.0f, true)) >= 0 && cab->lever() == lever,
+               "clicking before the first moving frame preserves the driver's throttle");
+        cab->advance(kFrame);
+        expect(cab->speed() > 0.0f, "click and accelerate together at the sea break");
+    }
     active = game.autoRide();
     for (float t = 0; t < 30 && active; t += kFrame)
     {
@@ -735,6 +769,7 @@ void checkAutoRide()
         active = game.autoRide();
     }
     expect(!active && game.standing() && game.railsEnd() == from.anchor, "stop at the sea break");
+    checkCab(game, to, false);
     const Pnt3f sea = game.front().at;
     expect(game.lay(game.net().plan(from, to)) >= 0, "repair the half-sunken bridge");
     for (float t = 0; t < 6; t += kFrame)

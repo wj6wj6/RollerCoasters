@@ -18,9 +18,9 @@
                     Ride      W and S: the lever; X: hard brakes; A and D choose
                               at a fork; C rolls freely; Shift: a rush of steam;
                               H: the whistle; R turns the train round where it
-                              stands. The mouse looks round. Where the rails end
-                              it only comes to a stand: nothing is built from
-                              the train but with the drone.
+                              stands. The mouse looks round. Left click lays
+                              ahead, held it keeps building while the train
+                              moves. The drone holds the train still.
                               E steps off (slow, or at an anchor); Space, under
                               way, jumps off with all the train's speed
                     Foot      W A S D walk, Shift runs; Space jumps, and in the
@@ -329,7 +329,8 @@ class JourneyPlay
     void toEcho();
 
     // Building (JourneyBuild.cpp)
-    void build();        // left click
+    void build(); // left click
+    void extendFromCab(bool pressed);
     void lay();          // m_plan
     bool chooses() const // is one building? Only then are there marks and new rails to be seen
     {
@@ -422,11 +423,13 @@ class JourneyPlay
     bool m_sawRope = false;
     int m_glance = -1; // where the eyes go when the train is stopped by that
     float m_glanceFor = 0.0f, m_glances = 0.0f; // so long still; and how much, 0 to 1
-    float m_backs = 0.0f;             // how much the eyes look down behind a train that backs
-    bool m_stepHolds = false;         // --test-steps: E is down
-    bool m_dome = false;              // from the observation car, while m_inside
-    bool m_inside = false;            // seen from the train's front
-    float m_seat = 0.0f;              // ... 1: all of it
+    float m_backs = 0.0f;     // how much the eyes look down behind a train that backs
+    bool m_stepHolds = false; // --test-steps: E is down
+    bool m_dome = false;      // from the observation car, while m_inside
+    bool m_inside = false;    // seen from the train's front
+    float m_seat = 0.0f;      // ... 1: all of it
+    bool m_laying = false;    // left mouse button, only while riding
+    float m_nextRail = 0.0f;
     int m_byHand = 0;                 // pieces laid with a click
     RailNetwork::Spot m_from, m_over; // chosen; and pointed at
     float m_raise = 0.0f;             // the new rails' end over the ground

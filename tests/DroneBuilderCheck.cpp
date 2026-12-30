@@ -3,7 +3,7 @@
 // stops there; rails are green, amber or red; what is laid and taken away comes
 // back whole (RailLedger with JourneyGame's own undo); the train comes when it is
 // called (TrainCall); and where the rails end it just stands, nobody waits, and
-// nobody is told to build (JourneyPlay without its travelers, JourneyHud).
+// the cart offers to build only at a gap (JourneyPlay, JourneyHud).
 #include "DroneBuilder.h"
 #include "JourneyHud.h"
 #include "Realm.h"
@@ -467,7 +467,7 @@ void nobodyWaits()
     JourneyHud::View view{game, player, drone, ledger, none, plan};
     view.driven = 1.0e3f;
     game.go();
-    bool stopped = false, met = false, told = false, laid = false;
+    bool stopped = false, met = false, wrongHint = false, laid = false;
     float jolt = 0.0f, before = 0.0f;
     for (float t = 0.0f; t < 60.0f; t += kFrame)
     {
@@ -476,7 +476,11 @@ void nobodyWaits()
         stopped = stopped || (t > 1.0f && !end && game.standing());
         met = met || game.meeting() || game.newTraveler() >= 0;
         laid = laid || game.step() == JourneyGame::Step::Lay;
-        told = told || !JourneyHud::help(view).empty();
+        const std::string hint = JourneyHud::help(view);
+        wrongHint |= game.step() == JourneyGame::Step::Lay
+                         ? hint.find("[Left click]") == std::string::npos ||
+                               hint.find("[Tab]") == std::string::npos
+                         : !hint.empty();
         jolt = (std::max)(jolt, before - game.speed());
         before = game.speed();
     }
@@ -486,7 +490,7 @@ void nobodyWaits()
            "and each town wakes as it comes by");
     expect(game.standing() && laid && jolt < 3.0f,
            "where the rails end it gently comes to a stand");
-    expect(!told, "and nobody says what to do there");
+    expect(!wrongHint, "offer both cab and drone at a gap and keep the rest of the ride quiet");
 
     // under the sea and far on, with nobody aboard
     const RailNetwork::Spot from = on(game.railsEnd());
@@ -494,6 +498,19 @@ void nobodyWaits()
     expect(deep.ok() && game.allowed(deep).ok(), "rails may go under the sea");
     game.progress().blueprints.setSandbox(false);
     expect(!game.allowed(deep).ok(), "which took a traveler before");
+
+    game.progress().blueprints.setSandbox(true);
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int tick = 0; tick < 150 && game.route().length() - game.distance() > 135.0f; ++tick)
+            game.advance(0.05f);
+        const float length = game.laidLength();
+        const int end = game.layFromCab(game.cabPlan(0.0f, true));
+        expect(end >= 0 && game.laidLength() > length,
+               "holding left extends the open end again in the direction of travel");
+        game.advance(0.1f);
+        expect(game.speed() > 0.0f, "the newly extended line keeps the cart moving");
+    }
 }
 } // namespace
 

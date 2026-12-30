@@ -298,6 +298,9 @@ int main()
                       options, error) &&
                !options.testMode && options.tests(),
            "the test mode, and its buttons by name");
+    expect(
+        parses({"--journey-ride", "15", "--test-steps", "left-down,0.5,left-up,2"}, options, error),
+        "the ride preview can exercise holding and releasing the left mouse button");
     expect(parses({"--screenshot", "a.png", "--test-steps",
                    "to-bell,at=1/-2.5/3,turn=-90,tilt=4,e,2,e,m,-,page=3"},
                   options, error) &&

@@ -164,6 +164,14 @@ void JourneyPlay::playSteps()
     m_steps.clear();
     for (std::string word; std::getline(words, word, ',');)
     {
+        if (word == "left-down" || word == "left-up")
+        {
+            InputEvent event{};
+            event.button = Mouse::Left;
+            event.type = word == "left-down" ? InputType::Push : InputType::Release;
+            mouse(event);
+            continue;
+        }
         if (const JourneyTestMode::Item *const item = JourneyTestMode::find(word))
         {
             test(*item);

@@ -466,6 +466,35 @@ void JourneyPlay::build()
     JourneySound::ring(JourneySound::Bell::Laid);
 }
 
+void JourneyPlay::extendFromCab(bool pressed)
+{
+    // A quick click always buys just one piece, even if it ends close by.
+    if (!pressed && m_time < m_nextRail)
+        return;
+    if (pressed)
+        m_nextRail = m_time + 0.25f;
+    const float ahead = m_game.route().length() - m_game.distance();
+    if (m_game.railsEnd() < 0 || ahead > (pressed ? 330.0f : 135.0f))
+    {
+        if (pressed)
+            m_hud.say("Hold [Left click] to build at the next gap", 2.0f);
+        return;
+    }
+    m_plan = m_game.cabPlan(m_heading + m_turn, fabsf(m_turn) < 0.70f);
+    if (!m_plan.ok())
+    {
+        m_hud.say(m_plan.why ? m_plan.why : "Cannot build here.  [Tab] Drone");
+        m_laying = false;
+        return;
+    }
+    if (!pressed)
+        m_nextRail = m_time + 0.15f;
+    const int before = m_byHand;
+    lay();
+    if (m_byHand == before)
+        m_laying = false;
+}
+
 void JourneyPlay::lay()
 {
     const bool room = static_cast<int>(m_stood.size()) + m_plan.spans < 2000;
@@ -478,16 +507,16 @@ void JourneyPlay::lay()
     }
     const RailNetwork::Plan plan = m_plan;
     const bool joins = !plan.to.none();
-    const int end = m_game.lay(plan);
+    const bool driving = m_mode == Mode::Ride;
+    const int end = driving ? m_game.layFromCab(plan) : m_game.lay(plan);
     if (end < 0)
     {
         JourneySound::ring(JourneySound::Bell::Refused);
         m_aimed = -1;
         return;
     }
-    // (one builds from the drone or on foot: nobody has a hand on the lever, so
-    // the train stands, whatever it was about, until its driver presses [W])
-    m_game.stand();
+    if (!driving)
+        m_game.stand();
     if (m_call.coming())
         m_hud.say("The train waits.  Hold [R]: it comes on", 4.0f);
     m_call.stop();
@@ -495,7 +524,7 @@ void JourneyPlay::lay()
     railsChanged();
     // on from there; but where it has joined others it is done
     m_from = RailNetwork::Spot();
-    if (!joins)
+    if (!driving && !joins)
         m_from.anchor = end;
     ++m_byHand;
     JourneySound::ring(joins ? JourneySound::Bell::Joined : JourneySound::Bell::Laid);

@@ -214,7 +214,8 @@ bool readTestSteps(const char *text, std::string &value)
     for (std::string word; std::getline(words, word, ',');)
     {
         float seconds = 0.0f;
-        if (!JourneyTestMode::find(word) && !readNumber(word.c_str(), 0.0f, 600.0f, seconds) &&
+        if (word != "left-down" && word != "left-up" && !JourneyTestMode::find(word) &&
+            !readNumber(word.c_str(), 0.0f, 600.0f, seconds) &&
             !(word.size() == 1 && std::strchr("wasdem_-", word[0])) && !readPlace(word))
             return false;
     }

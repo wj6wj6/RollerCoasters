@@ -503,6 +503,9 @@ class JourneyGame
     // until its driver moves it. lay() gives the anchor at the far end; the
     // others say why not, or null: done.
     int lay(const RailNetwork::Plan &plan);
+    // A driver can extend the very end of the current route without getting out.
+    RailNetwork::Plan cabPlan(float heading, bool straight) const;
+    int layFromCab(const RailNetwork::Plan &plan);
     int flag(const Pnt3f &at);
     const char *removeEdge(int edge);
     const char *removeAnchor(int anchor);
@@ -645,6 +648,7 @@ class JourneyGame
     float stationsAwake() const;
     float slope() const;
     float bend() const;
+    int addRails(const RailNetwork::Plan &wanted);
     void changed(); // the rails
     void remember();
     const char *goBack(std::vector<RailNetwork::State> &from, std::vector<RailNetwork::State> &to);
