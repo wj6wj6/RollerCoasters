@@ -78,6 +78,40 @@ void skyLight(bool tunnel)
     TrainModel::setSkyLight(sky);
 }
 
+// The cutout pass draws both sides. A mirrored copy in the same plane
+// competes for depth when the plant moves or the camera is jittered.
+void checkFootPlants(const BlockMesh::Mesh &plants)
+{
+    int count = 0;
+    bool crossed = true, skyLit = true;
+    for (const auto &range : plants.ranges)
+    {
+        if (range.texture == LandTextures::VINES)
+            continue;
+        crossed = crossed && range.count % 8 == 0;
+        for (int j = 0; j + 8 <= range.count; j += 8)
+        {
+            const auto *p = plants.memory.data() + range.first + j;
+            // Both planes grow from one stem, with perpendicular bottom edges.
+            float dot = 0.0f;
+            for (int k : {0, 2})
+            {
+                dot += (p[1].pos[k] - p[0].pos[k]) * (p[5].pos[k] - p[4].pos[k]);
+                crossed = crossed && std::fabs((p[0].pos[k] + p[1].pos[k]) -
+                                               (p[4].pos[k] + p[5].pos[k])) < 0.001f;
+            }
+            crossed = crossed && std::fabs(dot) < 0.001f;
+            for (int i = 0; i < 8; ++i)
+                skyLit = skyLit && p[i].normal[1] == 127;
+            ++count;
+        }
+    }
+    expect(count > 0 && crossed,
+           "each trestle foot plant has two crossed planes without reverse copies");
+    expect(count > 0 && skyLit,
+           "both planes of the trestle flowers and grass face the sky for lighting");
+}
+
 // The demo ride, the train where the camera sees it.
 CTrack demoRide()
 {
@@ -378,6 +412,7 @@ int main(int argc, char **argv)
         {
         }
         expect(world.supportsPacked(path, trestles), "the demo ride stands on trestles");
+        checkFootPlants(trestles.plant);
         // A low stretch in the mangroves has room for a vine but no posts.
         const std::vector<float> low = {265, 3.75f, -320, 266, 3.75f, -320,
                                         267, 3.75f, -320, 268, 3.75f, -320};
